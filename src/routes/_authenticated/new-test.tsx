@@ -47,6 +47,16 @@ const STEP2_CMS: Array<{ specialty: string; tag: string; forms: number[] }> = [
   { specialty: "Family Medicine",    tag: "FM",   forms: [2, 3, 5] },
   { specialty: "Emergency Medicine", tag: "EM",   forms: [1, 2, 3] },
 ];
+// Amboss Step 2 CK: main bank plus its High Yield study-plan sets (question source tags in the database).
+const AMBOSS_HIGH_YIELD: Array<{ source: string; name: string; count: number }> = [
+  { source: "AMB_HY_ETHICS", name: "Ethics", count: 114 },
+  { source: "AMB_HY_RISK", name: "Risk Factors", count: 108 },
+  { source: "AMB_HY_SAFETY", name: "Patient Safety & Quality Improvement", count: 46 },
+  { source: "AMB_HY_200", name: "200 Concepts in Every Step 2 Exam", count: 200 },
+  { source: "AMB_HY_SCREEN_DO", name: "Screening & Vaccination (DO)", count: 86 },
+  { source: "AMB_HY_NUTRITION_DO", name: "Nutrition (DO)", count: 61 },
+  { source: "AMB_HY_TABLES_DO", name: "Table-Based Questions (DO)", count: 94 },
+];
 const CMS_COUNTS: Record<string, number> = { CMS_IM6: 49 };
 
 const QBANK_OPTIONS: QbankOption[] = ALL_QBANKS.flatMap((q) => {
@@ -68,6 +78,10 @@ const QBANK_OPTIONS: QbankOption[] = ALL_QBANKS.flatMap((q) => {
       { id: "step2:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 157 },
       { id: "step2:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 159 },
       { id: "step2:SA3", qbankId: q.id, name: "UWorld Self Assessment 3", source: "SA3", count: 160 },
+      { id: "step2:AMB_main", qbankId: q.id, name: "Amboss Step 2 CK — Main QBank", source: "AMB_main", count: 3509 },
+      ...AMBOSS_HIGH_YIELD.map((h) => ({
+        id: `step2:${h.source}`, qbankId: q.id, name: `Amboss High Yield — ${h.name}`, source: h.source, count: h.count,
+      })),
       ...STEP2_NBMES.map((n) => ({
         id: `step2:NBME${n}`, qbankId: q.id, name: `NBME ${n}`,
         source: `NBME${n}`, count: NBME_COUNTS[`NBME${n}`] ?? 200,
