@@ -12,7 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import {
   ChevronUp, Search, Clock, GraduationCap, ClipboardCheck,
-  Sparkles, SlidersHorizontal,
+  Sparkles, SlidersHorizontal, BookOpen, Flame, Award, FileStack, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { TestCreationOverlay } from "@/components/loader";
@@ -28,7 +28,18 @@ type Difficulty = "all" | "easy" | "medium" | "hard";
 const COURSES = ALL_QBANKS.map((q) => ({ id: q.slug, qbankId: q.id, name: q.name }));
 
 type CmsForm = { source: string; formNumber: number; count: number };
-type QbankOption = { id: string; qbankId: number; name: string; source: string; count: number; cmsSpecialty?: string; cmsForms?: CmsForm[] };
+type QbankGroup = "uworld" | "amboss" | "self-assessments" | "cms";
+type QbankOption = {
+  id: string;
+  qbankId: number;
+  name: string;
+  source: string;
+  count: number;
+  group: QbankGroup;
+  subgroup?: string;
+  cmsSpecialty?: string;
+  cmsForms?: CmsForm[];
+};
 const STEP1_NBMES = [25, 26, 27, 28, 29, 30, 31, 32, 33];
 const STEP2_NBMES = [8, 9, 10, 11, 12, 13, 14, 15, 16];
 const NBME_COUNTS: Record<string, number> = {
@@ -37,40 +48,63 @@ const NBME_COUNTS: Record<string, number> = {
   NBME8: 200, NBME9: 200, NBME10: 200, NBME11: 200, NBME12: 200,
   NBME13: 200, NBME14: 200, NBME15: 200, NBME16: 200,
 };
+const STEP2_AMBOSS: Array<{ source: string; name: string; count: number; subgroup: string }> = [
+  { source: "AMB_main",            name: "AMBOSS Step 2 CK QBank",       count: 3509, subgroup: "Main QBank" },
+  { source: "AMB_HY_200",          name: "200 High-Yield Concepts",      count: 200,  subgroup: "High-Yield" },
+  { source: "AMB_HY_ETHICS",       name: "High-Yield Ethics",            count: 114,  subgroup: "High-Yield" },
+  { source: "AMB_HY_RISK",         name: "High-Yield Risk Factors",      count: 108,  subgroup: "High-Yield" },
+  { source: "AMB_HY_TABLES_DO",    name: "High-Yield Tables",            count: 94,   subgroup: "High-Yield" },
+  { source: "AMB_HY_SCREEN_DO",    name: "High-Yield Screening & Vaccines", count: 86, subgroup: "High-Yield" },
+  { source: "AMB_HY_NUTRITION_DO", name: "High-Yield Nutrition",         count: 61,   subgroup: "High-Yield" },
+  { source: "AMB_HY_SAFETY",       name: "High-Yield Quality & Safety",  count: 46,   subgroup: "High-Yield" },
+];
 const STEP2_CMS: Array<{ specialty: string; tag: string; forms: number[] }> = [
-  { specialty: "Psychiatry",         tag: "PSY",  forms: [5, 6, 7, 8] },
-  { specialty: "Pediatrics",         tag: "PEDS", forms: [5, 6, 7, 8, 9] },
-  { specialty: "Surgery",            tag: "SUR",  forms: [5, 6, 7, 8, 9] },
-  { specialty: "Neurology",          tag: "NEU",  forms: [5, 6, 7, 8, 9] },
   { specialty: "Internal Medicine",  tag: "IM",   forms: [5, 6, 7, 8, 9, 10] },
+  { specialty: "Surgery",            tag: "SUR",  forms: [5, 6, 7, 8, 9] },
+  { specialty: "Pediatrics",         tag: "PEDS", forms: [5, 6, 7, 8, 9] },
   { specialty: "Ob/Gyn",             tag: "OBG",  forms: [5, 6, 7, 8, 9, 10] },
+  { specialty: "Neurology",          tag: "NEU",  forms: [5, 6, 7, 8, 9] },
+  { specialty: "Psychiatry",         tag: "PSY",  forms: [5, 6, 7, 8] },
   { specialty: "Family Medicine",    tag: "FM",   forms: [2, 3, 5] },
   { specialty: "Emergency Medicine", tag: "EM",   forms: [1, 2, 3] },
 ];
 const CMS_COUNTS: Record<string, number> = { CMS_IM6: 49 };
 
+const QBANK_GROUP_META: Array<{ id: QbankGroup; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: "uworld",           label: "UWorld",           icon: BookOpen },
+  { id: "amboss",           label: "AMBOSS",           icon: Flame },
+  { id: "self-assessments", label: "Self-Assessments", icon: Award },
+  { id: "cms",              label: "CMS Forms",        icon: FileStack },
+];
+
 const QBANK_OPTIONS: QbankOption[] = ALL_QBANKS.flatMap((q) => {
   if (q.slug === "step1") {
     return [
-      { id: "step1:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 3659 },
-      { id: "step1:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 160 },
-      { id: "step1:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 159 },
-      { id: "step1:SA3", qbankId: q.id, name: "UWorld Self Assessment 3", source: "SA3", count: 158 },
+      { id: "step1:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 3659, group: "uworld" as const },
+      { id: "step1:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
+      { id: "step1:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 159, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
+      { id: "step1:SA3", qbankId: q.id, name: "UWorld Self Assessment 3", source: "SA3", count: 158, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
       ...STEP1_NBMES.map((n) => ({
         id: `step1:NBME${n}`, qbankId: q.id, name: `NBME ${n}`,
         source: `NBME${n}`, count: NBME_COUNTS[`NBME${n}`] ?? 200,
+        group: "self-assessments" as const, subgroup: "NBME Practice Exams",
       })),
     ];
   }
   if (q.slug === "step2") {
     return [
-      { id: "step2:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 4089 },
-      { id: "step2:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 157 },
-      { id: "step2:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 159 },
-      { id: "step2:SA3", qbankId: q.id, name: "UWorld Self Assessment 3", source: "SA3", count: 160 },
+      { id: "step2:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 4089, group: "uworld" as const },
+      ...STEP2_AMBOSS.map((a) => ({
+        id: `step2:${a.source}`, qbankId: q.id, name: a.name,
+        source: a.source, count: a.count, group: "amboss" as const, subgroup: a.subgroup,
+      })),
+      { id: "step2:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 157, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
+      { id: "step2:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 159, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
+      { id: "step2:SA3", qbankId: q.id, name: "UWorld Self Assessment 3", source: "SA3", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
       ...STEP2_NBMES.map((n) => ({
         id: `step2:NBME${n}`, qbankId: q.id, name: `NBME ${n}`,
         source: `NBME${n}`, count: NBME_COUNTS[`NBME${n}`] ?? 200,
+        group: "self-assessments" as const, subgroup: "NBME Practice Exams",
       })),
       ...STEP2_CMS.map(({ specialty, tag, forms }) => {
         const cmsForms: CmsForm[] = forms.map((n) => ({
@@ -81,9 +115,10 @@ const QBANK_OPTIONS: QbankOption[] = ALL_QBANKS.flatMap((q) => {
         return {
           id: `step2:CMS_${tag}`,
           qbankId: q.id,
-          name: `CMS ${specialty} Forms`,
+          name: `CMS ${specialty}`,
           source: `CMS_${tag}`,
           count: cmsForms.reduce((s, f) => s + f.count, 0),
+          group: "cms" as const,
           cmsSpecialty: specialty,
           cmsForms,
         };
@@ -92,12 +127,12 @@ const QBANK_OPTIONS: QbankOption[] = ALL_QBANKS.flatMap((q) => {
   }
   if (q.slug === "step3") {
     return [
-      { id: "step3:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 2136 },
-      { id: "step3:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 160 },
-      { id: "step3:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 160 },
+      { id: "step3:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 2136, group: "uworld" as const },
+      { id: "step3:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
+      { id: "step3:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
     ];
   }
-  return [{ id: `${q.slug}:main`, qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 0 }];
+  return [{ id: `${q.slug}:main`, qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 0, group: "uworld" as const }];
 });
 
 const COURSE_TOTALS: Record<number, number> = QBANK_OPTIONS.reduce((acc, o) => {
@@ -139,6 +174,7 @@ function NewTest() {
   }, [entitledSlugs, qbankId]);
 
   const [openTab, setOpenTab] = useState<Tab>("qbank");
+  const [activeQbankGroup, setActiveQbankGroup] = useState<QbankGroup>("uworld");
   const [selectionOpen, setSelectionOpen] = useState(true);
   const [courseIds, setCourseIds] = useState<string[]>([]);
   const [qbankIds, setQbankIds] = useState<string[]>([]);
@@ -367,13 +403,40 @@ function NewTest() {
     } finally { setLoading(false); }
   };
 
-  const qbankListItems = useMemo(
+  const courseQbankOptions = useMemo(
     () =>
       QBANK_OPTIONS.filter((q) =>
         courseIds.some((cid) => q.qbankId === COURSES.find((c) => c.id === cid)?.qbankId),
-      ).map((q) => ({ id: q.id, label: q.name, count: q.count })),
+      ),
     [courseIds],
   );
+
+  const availableQbankGroups = useMemo(
+    () => QBANK_GROUP_META.filter((g) => courseQbankOptions.some((o) => o.group === g.id)),
+    [courseQbankOptions],
+  );
+
+  useEffect(() => {
+    if (availableQbankGroups.length && !availableQbankGroups.some((g) => g.id === activeQbankGroup)) {
+      setActiveQbankGroup(availableQbankGroups[0].id);
+    }
+  }, [availableQbankGroups, activeQbankGroup]);
+
+  const activeGroupOptions = useMemo(
+    () => courseQbankOptions.filter((o) => o.group === activeQbankGroup),
+    [courseQbankOptions, activeQbankGroup],
+  );
+
+  const activeGroupSections = useMemo(() => {
+    const map = new Map<string, QbankOption[]>();
+    for (const opt of activeGroupOptions) {
+      const key = opt.subgroup ?? "";
+      const list = map.get(key) ?? [];
+      list.push(opt);
+      map.set(key, list);
+    }
+    return Array.from(map.entries()).map(([title, items]) => ({ title, items }));
+  }, [activeGroupOptions]);
 
   const cmsFormItems = useMemo(
     () =>
@@ -637,12 +700,127 @@ function NewTest() {
               />
             )}
             {openTab === "qbank" && (
-              <SelectionList
-                items={qbankListItems}
-                selected={qbankIds}
-                onToggle={(id) => setQbankIds((v) => v.includes(id as string) ? v.filter((x) => x !== id) : [...v, id as string])}
-                columns={3}
-              />
+              <div className="space-y-4">
+                {/* Category Tabs (UWorld / AMBOSS / Self-Assessments / CMS Forms) */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {availableQbankGroups.map((g) => {
+                    const Icon = g.icon;
+                    const groupOpts = courseQbankOptions.filter((o) => o.group === g.id);
+                    const selCount = groupOpts.filter((o) => qbankIds.includes(o.id)).length;
+                    const totalQ = groupOpts.reduce((sum, o) => sum + o.count, 0);
+                    const active = activeQbankGroup === g.id;
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setActiveQbankGroup(g.id)}
+                        className={cn(
+                          "inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs sm:text-sm font-semibold transition-all",
+                          active
+                            ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                            : "border-border bg-background text-foreground hover:bg-accent/50 hover:border-primary/40",
+                        )}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{g.label}</span>
+                        {selCount > 0 ? (
+                          <span
+                            className={cn(
+                              "rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums",
+                              active ? "bg-primary-foreground/20 text-primary-foreground" : "bg-primary/15 text-primary",
+                            )}
+                          >
+                            {selCount}
+                          </span>
+                        ) : (
+                          <span
+                            className={cn(
+                              "text-[11px] font-normal tabular-nums",
+                              active ? "text-primary-foreground/80" : "text-muted-foreground",
+                            )}
+                          >
+                            {totalQ.toLocaleString()}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Active Category Sections */}
+                <div className="space-y-4">
+                  {activeGroupSections.map((sec) => {
+                    const secIds = sec.items.map((i) => i.id);
+                    const allSecSelected = secIds.length > 0 && secIds.every((id) => qbankIds.includes(id));
+                    return (
+                      <div key={sec.title || "default"} className="space-y-2">
+                        {(sec.title || sec.items.length > 1) && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              {sec.title || availableQbankGroups.find((g) => g.id === activeQbankGroup)?.label}
+                            </span>
+                            {sec.items.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setQbankIds((prev) =>
+                                    allSecSelected
+                                      ? prev.filter((id) => !secIds.includes(id))
+                                      : Array.from(new Set([...prev, ...secIds])),
+                                  )
+                                }
+                                className="text-xs font-medium text-primary hover:underline"
+                              >
+                                {allSecSelected ? "Clear section" : "Select all"}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        <SelectionList
+                          items={sec.items.map((q) => ({ id: q.id, label: q.name, count: q.count }))}
+                          selected={qbankIds}
+                          onToggle={(id) =>
+                            setQbankIds((v) => (v.includes(id as string) ? v.filter((x) => x !== id) : [...v, id as string]))
+                          }
+                          columns={3}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Selected QBank Chips across all categories */}
+                {selectedQbankOptions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-border">
+                    <span className="text-xs font-medium text-muted-foreground mr-1">Selected:</span>
+                    {selectedQbankOptions.map((opt) => (
+                      <span
+                        key={opt.id}
+                        className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2.5 py-0.5 text-xs font-medium"
+                      >
+                        {opt.name}
+                        <button
+                          type="button"
+                          onClick={() => setQbankIds((v) => v.filter((x) => x !== opt.id))}
+                          aria-label={`Remove ${opt.name}`}
+                          className="rounded-full hover:bg-primary/20 p-0.5"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                    {selectedQbankOptions.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setQbankIds([])}
+                        className="text-xs text-muted-foreground hover:text-foreground underline ml-1"
+                      >
+                        Clear all
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             {openTab === "subjects" && cmsMode && (
               <SelectionList
