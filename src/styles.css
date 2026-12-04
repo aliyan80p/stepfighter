@@ -748,6 +748,7 @@ a.qbank-media-anchor[data-media-kind="video"]:hover {
   max-height: 460px;
   width: auto;
   height: auto;
+  padding: 0 !important;
   object-fit: contain;
   margin: 0.5rem auto;
 }
