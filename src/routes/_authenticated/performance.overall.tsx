@@ -39,13 +39,11 @@ function buildOptions(): Opt[] {
   const out: Opt[] = [];
 
   const s1 = qbId("step1");
-  out.push({ key: "step1-all", label: "All Step 1 QBanks", qbankId: s1 });
   out.push({ key: "step1-uw", label: "UWorld Step 1", qbankId: s1, sources: ["main"] });
   for (const n of [1, 2, 3]) out.push({ key: `step1-sa${n}`, label: `Step 1 Self Assessment ${n}`, qbankId: s1, sources: [`SA${n}`] });
   for (const n of STEP1_NBMES) out.push({ key: `step1-nbme${n}`, label: `Step 1 NBME ${n}`, qbankId: s1, sources: [`NBME${n}`] });
 
   const s2 = qbId("step2");
-  out.push({ key: "step2-all", label: "All Step 2 CK QBanks", qbankId: s2 });
   out.push({ key: "step2-uw", label: "UWorld Step 2 CK", qbankId: s2, sources: ["main"] });
   out.push({ key: "step2-amb-main", label: "AMBOSS Step 2 CK — Main QBank", qbankId: s2, sources: ["AMB_main"] });
   out.push({
@@ -69,7 +67,6 @@ function buildOptions(): Opt[] {
   }
 
   const s3 = qbId("step3");
-  out.push({ key: "step3-all", label: "All Step 3 QBanks", qbankId: s3 });
   out.push({ key: "step3-uw", label: "UWorld Step 3", qbankId: s3, sources: ["main"] });
   for (const n of [1, 2, 3]) out.push({ key: `step3-sa${n}`, label: `Step 3 Self Assessment ${n}`, qbankId: s3, sources: [`SA${n}`] });
 
@@ -90,10 +87,10 @@ function OverallPerformance() {
     [activeSlug],
   );
   const [tab, setTab] = useState<"overall" | "analysis">("overall");
-  const [optKey, setOptKey] = useState<string>(`${activeSlug}-all`);
+  const [optKey, setOptKey] = useState<string>(`${activeSlug}-uw`);
   useEffect(() => {
     if (!filteredOptions.some((o) => o.key === optKey)) {
-      setOptKey(filteredOptions[0]?.key ?? `${activeSlug}-all`);
+      setOptKey(filteredOptions[0]?.key ?? `${activeSlug}-uw`);
     }
   }, [activeSlug, filteredOptions, optKey]);
   const opt = useMemo(() => filteredOptions.find((o) => o.key === optKey) ?? filteredOptions[0], [filteredOptions, optKey]);
