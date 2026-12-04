@@ -7,9 +7,10 @@ import { QBANKS, useActiveQbankId } from "@/lib/active-qbank";
 import { getMyEntitlement, QBANK_ID_TO_SLUG } from "@/lib/entitlements.functions";
 import {
   Check, X, RotateCcw, TrendingUp, CheckCircle2, XCircle, MinusCircle,
-  ClipboardCheck, Search, Award,
+  ClipboardCheck, Search, Award, Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { buildAssessmentReportMarkdown, copyText, openClaudeTarget } from "@/lib/ai-study-export";
 
 export const Route = createFileRoute("/_authenticated/self-assessments/report")({
   component: ReportPage,
@@ -84,13 +85,28 @@ function ReportPage() {
               Detailed breakdown of your NBME and Self-Assessment performance
             </p>
           </div>
-          <Link
-            to="/self-assessments/assessments"
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted/60 transition-colors"
-          >
-            <ClipboardCheck className="h-3.5 w-3.5 text-muted-foreground" />
-            Assessment Blocks
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!data || !opt || data.totalQuestions === 0}
+              onClick={() => {
+                if (!data || !opt) return;
+                void copyText(buildAssessmentReportMarkdown(data, opt.label, activeGroup));
+                openClaudeTarget();
+              }}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-primary/40 bg-primary/10 text-xs font-semibold text-primary hover:bg-primary/15 transition-colors disabled:opacity-40"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Send Assessment → Claude
+            </button>
+            <Link
+              to="/self-assessments/assessments"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted/60 transition-colors"
+            >
+              <ClipboardCheck className="h-3.5 w-3.5 text-muted-foreground" />
+              Assessment Blocks
+            </Link>
+          </div>
         </div>
 
         {/* Control Bar: Tabs + Assessment selector */}

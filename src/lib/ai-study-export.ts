@@ -416,9 +416,9 @@ export function buildFullProgressMarkdown(p: FullProgressSnapshot, qbankName: st
   const sas = p.selfAssessments ?? [];
 
   const lines: string[] = [
-    `# StepFighter Full Progress Report — ${qbankName}`,
+    `# [QBANK LEARNING PROGRESS] ${qbankName} (Excludes NBME/UWSA Exams)`,
     ``,
-    `> **Coach Instructions:** Using my accuracy, timing, answer-change habits, and weakest topics below, (1) diagnose my top error types (Knowledge Gap vs. Fast Stem Misread <35s vs. Overthinking/Slow Miss >110s vs. Second-Guessing), (2) rank the top 5 topics/systems to review first for maximum score gain, and (3) give me a focused 7-day action plan.`,
+    `> **Coach Instructions:** This is my **daily QBank learning data only** (NBME/UWSA exam checkpoints are tracked separately). Using my accuracy, timing, answer-change habits, and weakest topics below: (1) diagnose my top error types (Knowledge Gap vs. Fast Stem Misread <35s vs. Slow Overthinking >110s vs. Second-Guessing), (2) rank the top 5 topics/systems to review first for maximum score gain, and (3) build a focused 7-day action plan.`,
     ``,
     `## Overall Progress`,
     `- **QBank Completion:** ${p.attemptedUnique.toLocaleString()} / ${p.totalQuestions.toLocaleString()} (${completionPct}%)`,
@@ -468,5 +468,58 @@ export function buildFullProgressMarkdown(p: FullProgressSnapshot, qbankName: st
         )
       : ["- None."]),
   ];
+  return lines.join("\n");
+}
+
+/** Build a dedicated Self-Assessment (NBME / UWSA) exam checkpoint report for Claude. */
+export function buildAssessmentReportMarkdown(
+  report: any,
+  assessmentLabel: string,
+  courseName: string,
+): string {
+  const ch = report?.answerChanges ?? {};
+  const subjRows: Array<{ name: string; correct: number; total: number; pct?: number }> = (report?.subjectBreakdown ?? [])
+    .filter((r: any) => (r.total ?? 0) > 0)
+    .map((r: any) => ({
+      name: r.name,
+      correct: r.correct ?? 0,
+      total: r.total ?? 0,
+      pct: r.pct ?? (r.total ? Math.round(((r.correct ?? 0) / r.total) * 100) : 0),
+    }))
+    .sort((a: any, b: any) => a.pct - b.pct);
+
+  const sysRows: Array<{ name: string; correct: number; total: number; pct?: number }> = (report?.systemBreakdown ?? [])
+    .filter((r: any) => (r.total ?? 0) > 0)
+    .map((r: any) => ({
+      name: r.name,
+      correct: r.correct ?? 0,
+      total: r.total ?? 0,
+      pct: r.pct ?? (r.total ? Math.round(((r.correct ?? 0) / r.total) * 100) : 0),
+    }))
+    .sort((a: any, b: any) => a.pct - b.pct);
+
+  const lines: string[] = [
+    `# [SELF-ASSESSMENT CHECKPOINT] ${courseName} — ${assessmentLabel}`,
+    ``,
+    `> **NBME/UWSA Readiness Coach Instructions:** Treat this as a **real exam readiness checkpoint** (separate from my daily QBank practice). (1) Evaluate my current exam readiness and compare with my previous NBME/UWSA checkpoints if shared earlier, (2) pinpoint the top 3 systems/subjects dragging down this exam score, (3) assess whether answer-changing helped or hurt me, and (4) tell me the highest-yield topics to fix before my next self-assessment.`,
+    ``,
+    `## Exam Score Summary`,
+    `- **Assessment:** ${assessmentLabel} (${courseName})`,
+    `- **Score:** **${report?.scorePct ?? 0}%** (${report?.totalCorrect ?? 0} correct, ${report?.totalIncorrect ?? 0} incorrect, ${report?.totalOmitted ?? 0} omitted / ${report?.totalQuestions ?? 0} total)`,
+    ...(report?.percentile != null ? [`- **Peer Percentile:** ${report.percentile}th percentile`] : []),
+    ...(report?.chance ? [`- **Passing Likelihood:** ${report.chance}`] : []),
+    `- **Answer Changes:** Correct→Incorrect: **${ch.cToI ?? 0}** | Incorrect→Correct: **${ch.iToC ?? 0}** | Incorrect→Incorrect: **${ch.iToI ?? 0}**`,
+    ``,
+    `## Subject Breakdown (Weakest → Strongest)`,
+    ...(subjRows.length
+      ? subjRows.map((s) => `- **${s.name}:** ${s.pct}% (${s.correct}/${s.total})`)
+      : ["- No subject data yet."]),
+    ``,
+    `## System Breakdown (Weakest → Strongest)`,
+    ...(sysRows.length
+      ? sysRows.map((s) => `- **${s.name}:** ${s.pct}% (${s.correct}/${s.total})`)
+      : ["- No system data yet."]),
+  ];
+
   return lines.join("\n");
 }

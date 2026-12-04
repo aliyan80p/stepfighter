@@ -1150,16 +1150,29 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
     const byTopic = new Map<string, { correct: number; total: number }>();
     const byAssessment = new Map<string, { correct: number; total: number }>();
 
-    let correctUnique = 0;
+    let qbankAttemptedUnique = 0;
+    let qbankCorrectUnique = 0;
     const recentMissedRaw: Array<{ id: number; subject: string; system: string; topic: string; timeSec: number | null; createdAt: string }> = [];
 
     for (const [qid, st] of latestByQ.entries()) {
-      if (st.is_correct) correctUnique++;
       const meta = qMap.get(qid);
+      const src = (meta?.source ?? "").trim();
+      const isSelfAssessment = /^(NBME\d+|SA\d+)$/i.test(src);
+
+      // Keep NBME / UWSA Self-Assessments strictly separate from daily QBank learning stats
+      if (isSelfAssessment) {
+        const cur = byAssessment.get(src) ?? { correct: 0, total: 0 };
+        cur.total++;
+        if (st.is_correct) cur.correct++;
+        byAssessment.set(src, cur);
+        continue;
+      }
+
+      qbankAttemptedUnique++;
+      if (st.is_correct) qbankCorrectUnique++;
       const sName = (meta?.subject_id != null && subjMap.get(meta.subject_id)) || "Other";
       const yName = (meta?.system_id != null && sysMap.get(meta.system_id)) || "Other";
       const tName = (meta?.title ?? "").trim();
-      const src = (meta?.source ?? "").trim();
 
       const sb = bySubj.get(sName) ?? { correct: 0, total: 0 };
       sb.total++;
@@ -1176,13 +1189,6 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
         tp.total++;
         if (st.is_correct) tp.correct++;
         byTopic.set(tName, tp);
-      }
-
-      if (/^(NBME\d+|SA\d+)$/i.test(src)) {
-        const cur = byAssessment.get(src) ?? { correct: 0, total: 0 };
-        cur.total++;
-        if (st.is_correct) cur.correct++;
-        byAssessment.set(src, cur);
       }
 
       if (!st.is_correct) {
@@ -1210,16 +1216,19 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
       .sort((a, b) => a.pct - b.pct || (b.total - b.correct) - (a.total - a.correct))
       .slice(0, 30);
 
-    const recentTests = (testsRes.data ?? []).map((t: any) => ({
-      id: t.id,
-      name: t.name || `Test #${t.id}`,
-      date: new Date(t.created_at).toLocaleDateString(),
-      correct: t.right_count ?? 0,
-      total: t.total ?? 0,
-      pct: t.total ? Math.round(((t.right_count ?? 0) / t.total) * 100) : 0,
-    }));
+    const recentTests = (testsRes.data ?? [])
+      .filter((t: any) => !/^(NBME\s*\d+|SA\d+|UWorld Self Assessment)/i.test(String(t.name ?? "")))
+      .map((t: any) => ({
+        id: t.id,
+        name: t.name || `Test #${t.id}`,
+        date: new Date(t.created_at).toLocaleDateString(),
+        correct: t.right_count ?? 0,
+        total: t.total ?? 0,
+        pct: t.total ? Math.round(((t.right_count ?? 0) / t.total) * 100) : 0,
+      }));
 
-    const attemptedUnique = latestByQ.size;
+    const attemptedUnique = qbankAttemptedUnique;
+    const correctUnique = qbankCorrectUnique;
     return {
       totalQuestions: totalRes.count ?? 0,
       attemptedUnique,
