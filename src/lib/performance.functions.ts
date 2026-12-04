@@ -1062,10 +1062,10 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
       supabase.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", data.qbankId),
       supabase
         .from("attempts")
-        .select("question_id,is_correct,created_at")
+        .select("question_id,is_correct,selected_answer,time_seconds,created_at")
         .eq("user_id", userId)
         .eq("qbank_id", data.qbankId)
-        .order("created_at", { ascending: false })
+        .order("created_at", { ascending: true })
         .limit(50000),
       supabase
         .from("tests")
@@ -1080,20 +1080,62 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
     ]);
 
     const attempts = attemptsRes.data ?? [];
-    const latestByQ = new Map<number, { is_correct: boolean; created_at: string }>();
+    // Track latest attempt per question, answer changes across retries, and timing stats
+    const latestByQ = new Map<number, { is_correct: boolean; created_at: string; time_seconds: number | null }>();
+    const perQHistory = new Map<number, Array<{ correct: boolean; answered: boolean }>>();
+
+    let corrTimeSum = 0;
+    let corrTimeCnt = 0;
+    let wrongTimeSum = 0;
+    let wrongTimeCnt = 0;
+    let fastMisses = 0;
+    let slowMisses = 0;
+
     for (const a of attempts) {
-      if (!latestByQ.has(a.question_id)) {
-        latestByQ.set(a.question_id, { is_correct: Boolean(a.is_correct), created_at: a.created_at });
+      const answered = a.selected_answer != null;
+      const isCorr = Boolean(a.is_correct);
+      const tSec = typeof a.time_seconds === "number" && a.time_seconds > 0 && a.time_seconds < 1200 ? a.time_seconds : null;
+
+      latestByQ.set(a.question_id, { is_correct: isCorr, created_at: a.created_at, time_seconds: tSec });
+
+      const hist = perQHistory.get(a.question_id) ?? [];
+      hist.push({ correct: isCorr, answered });
+      perQHistory.set(a.question_id, hist);
+
+      if (answered && tSec != null) {
+        if (isCorr) {
+          corrTimeSum += tSec;
+          corrTimeCnt++;
+        } else {
+          wrongTimeSum += tSec;
+          wrongTimeCnt++;
+          if (tSec < 35) fastMisses++;
+          if (tSec > 110) slowMisses++;
+        }
+      }
+    }
+
+    let c2i = 0;
+    let i2c = 0;
+    let i2i = 0;
+    for (const hist of perQHistory.values()) {
+      for (let i = 1; i < hist.length; i++) {
+        const prev = hist[i - 1];
+        const cur = hist[i];
+        if (!prev.answered || !cur.answered) continue;
+        if (prev.correct && !cur.correct) c2i++;
+        else if (!prev.correct && cur.correct) i2c++;
+        else if (!prev.correct && !cur.correct) i2i++;
       }
     }
 
     const uniqueIds = Array.from(latestByQ.keys());
-    const qMetaRows: Array<{ id: number; subject_id: number | null; system_id: number | null; title: string | null }> = [];
+    const qMetaRows: Array<{ id: number; subject_id: number | null; system_id: number | null; title: string | null; source: string | null }> = [];
     for (let i = 0; i < uniqueIds.length; i += 500) {
       const chunk = uniqueIds.slice(i, i + 500);
       const { data: rows } = await supabase
         .from("questions")
-        .select("id,subject_id,system_id,title")
+        .select("id,subject_id,system_id,title,source")
         .eq("qbank_id", data.qbankId)
         .in("id", chunk);
       if (rows) qMetaRows.push(...rows);
@@ -1106,9 +1148,10 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
     const bySubj = new Map<string, { correct: number; total: number }>();
     const bySys = new Map<string, { correct: number; total: number }>();
     const byTopic = new Map<string, { correct: number; total: number }>();
+    const byAssessment = new Map<string, { correct: number; total: number }>();
 
     let correctUnique = 0;
-    const recentMissed: Array<{ id: number; subject: string; system: string; topic: string }> = [];
+    const recentMissedRaw: Array<{ id: number; subject: string; system: string; topic: string; timeSec: number | null; createdAt: string }> = [];
 
     for (const [qid, st] of latestByQ.entries()) {
       if (st.is_correct) correctUnique++;
@@ -1116,6 +1159,7 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
       const sName = (meta?.subject_id != null && subjMap.get(meta.subject_id)) || "Other";
       const yName = (meta?.system_id != null && sysMap.get(meta.system_id)) || "Other";
       const tName = (meta?.title ?? "").trim();
+      const src = (meta?.source ?? "").trim();
 
       const sb = bySubj.get(sName) ?? { correct: 0, total: 0 };
       sb.total++;
@@ -1134,10 +1178,27 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
         byTopic.set(tName, tp);
       }
 
-      if (!st.is_correct && recentMissed.length < 25) {
-        recentMissed.push({ id: qid, subject: sName, system: yName, topic: tName });
+      if (/^(NBME\d+|SA\d+)$/i.test(src)) {
+        const cur = byAssessment.get(src) ?? { correct: 0, total: 0 };
+        cur.total++;
+        if (st.is_correct) cur.correct++;
+        byAssessment.set(src, cur);
+      }
+
+      if (!st.is_correct) {
+        recentMissedRaw.push({ id: qid, subject: sName, system: yName, topic: tName, timeSec: st.time_seconds, createdAt: st.created_at });
       }
     }
+
+    const recentMissed = recentMissedRaw
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 25)
+      .map(({ id, subject, system, topic, timeSec }) => ({ id, subject, system, topic, timeSec }));
+
+    const selfAssessments = Array.from(byAssessment.entries())
+      .filter(([, v]) => v.total >= 20)
+      .map(([source, v]) => ({ source, correct: v.correct, total: v.total, pct: Math.round((v.correct / v.total) * 100) }))
+      .sort((a, b) => a.source.localeCompare(b.source));
 
     const toSorted = (m: Map<string, { correct: number; total: number }>) =>
       Array.from(m.entries())
@@ -1165,6 +1226,14 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
       correctUnique,
       incorrectUnique: attemptedUnique - correctUnique,
       accuracyPct: attemptedUnique ? Math.round((correctUnique / attemptedUnique) * 100) : 0,
+      timing: {
+        avgCorrectSec: corrTimeCnt ? Math.round(corrTimeSum / corrTimeCnt) : null,
+        avgIncorrectSec: wrongTimeCnt ? Math.round(wrongTimeSum / wrongTimeCnt) : null,
+        fastMisses,
+        slowMisses,
+      },
+      answerChanges: { cToI: c2i, iToC: i2c, iToI: i2i },
+      selfAssessments,
       weakestSubjects: toSorted(bySubj),
       weakestSystems: toSorted(bySys),
       weakestTopics,

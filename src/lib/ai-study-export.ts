@@ -284,6 +284,7 @@ export function buildBlockMarkdown(
       ansList,
       selectedLetter: letterFor(selIdx),
       correctLetter: letterFor(corrIdx),
+      timeSec: typeof att?.time_seconds === "number" && att.time_seconds > 0 ? Math.round(att.time_seconds) : null,
       subject: subjects[q.subject_id] ?? "General",
       system: systems[q.system_id] ?? "General",
       topic: q.title ?? "",
@@ -314,7 +315,7 @@ export function buildBlockMarkdown(
     const tag = item.status === "correct" ? "CORRECT" : item.status === "wrong" ? "INCORRECT" : "OMITTED";
     lines.push(`## Q${item.num} (ID: ${item.q.id}) — [${tag}]`);
     lines.push(`**Subject:** ${item.subject} | **System:** ${item.system}${item.topic ? ` | **Topic:** ${item.topic}` : ""}`);
-    lines.push(`**My Answer:** ${item.selectedLetter ?? "Omitted"} | **Correct Answer:** ${item.correctLetter ?? "—"}`);
+    lines.push(`**My Answer:** ${item.selectedLetter ?? "Omitted"} | **Correct Answer:** ${item.correctLetter ?? "—"}${item.timeSec != null ? ` | **Time Spent:** ${item.timeSec}s` : ""}`);
     lines.push(``, `### Vignette`, htmlToCleanText(item.q.question), ``, `### Choices`);
     item.ansList.forEach((a: any, i: number) => {
       const L = String.fromCharCode(65 + i);
@@ -393,22 +394,52 @@ export type FullProgressSnapshot = {
   correctUnique: number;
   incorrectUnique: number;
   accuracyPct: number;
+  timing?: {
+    avgCorrectSec: number | null;
+    avgIncorrectSec: number | null;
+    fastMisses: number;
+    slowMisses: number;
+  };
+  answerChanges?: { cToI: number; iToC: number; iToI: number };
+  selfAssessments?: Array<{ source: string; correct: number; total: number; pct: number }>;
   weakestSubjects: Array<{ name: string; correct: number; total: number; pct: number }>;
   weakestSystems: Array<{ name: string; correct: number; total: number; pct: number }>;
   weakestTopics: Array<{ name: string; correct: number; total: number; pct: number }>;
   recentTests: Array<{ id: number; name: string; date: string; correct: number; total: number; pct: number }>;
-  recentMissed: Array<{ id: number; subject: string; system: string; topic: string }>;
+  recentMissed: Array<{ id: number; subject: string; system: string; topic: string; timeSec?: number | null }>;
 };
 
 export function buildFullProgressMarkdown(p: FullProgressSnapshot, qbankName: string): string {
   const completionPct = p.totalQuestions ? Math.round((p.attemptedUnique / p.totalQuestions) * 100) : 0;
+  const t = p.timing;
+  const ch = p.answerChanges;
+  const sas = p.selfAssessments ?? [];
+
   const lines: string[] = [
     `# StepFighter Full Progress Report — ${qbankName}`,
+    ``,
+    `> **Coach Instructions:** Using my accuracy, timing, answer-change habits, and weakest topics below, (1) diagnose my top error types (Knowledge Gap vs. Fast Stem Misread <35s vs. Overthinking/Slow Miss >110s vs. Second-Guessing), (2) rank the top 5 topics/systems to review first for maximum score gain, and (3) give me a focused 7-day action plan.`,
     ``,
     `## Overall Progress`,
     `- **QBank Completion:** ${p.attemptedUnique.toLocaleString()} / ${p.totalQuestions.toLocaleString()} (${completionPct}%)`,
     `- **Overall Accuracy:** ${p.accuracyPct}% (${p.correctUnique.toLocaleString()} correct, ${p.incorrectUnique.toLocaleString()} incorrect)`,
+    ...(t
+      ? [
+          `- **Avg Time per Question:** Correct: ${t.avgCorrectSec != null ? `${t.avgCorrectSec}s` : "—"} | Incorrect: ${t.avgIncorrectSec != null ? `${t.avgIncorrectSec}s` : "—"}`,
+          `- **Miss Timing Pattern:** Fast misses (<35s, possible skim/misread): **${t.fastMisses}** | Slow misses (>110s, possible gap/overthinking): **${t.slowMisses}**`,
+        ]
+      : []),
+    ...(ch
+      ? [`- **Answer Changes (on retried Qs):** Correct→Incorrect: **${ch.cToI}** | Incorrect→Correct: **${ch.iToC}** | Incorrect→Incorrect: **${ch.iToI}**`]
+      : []),
     ``,
+    ...(sas.length
+      ? [
+          `## Self-Assessment Scores (NBME / UWSA)`,
+          ...sas.map((s) => `- **${s.source}:** ${s.pct}% (${s.correct}/${s.total})`),
+          ``,
+        ]
+      : []),
     `## Weakest Subjects (Lowest → Highest)`,
     ...(p.weakestSubjects.length
       ? p.weakestSubjects.map((s) => `- **${s.name}:** ${s.pct}% (${s.correct}/${s.total})`)
@@ -421,17 +452,20 @@ export function buildFullProgressMarkdown(p: FullProgressSnapshot, qbankName: st
     ``,
     `## Weakest Specific Topics (Top 30 to Review)`,
     ...(p.weakestTopics.length
-      ? p.weakestTopics.map((t) => `- **${t.name}:** ${t.pct}% (${t.correct}/${t.total} — ${t.total - t.correct} missed)`)
+      ? p.weakestTopics.map((tp) => `- **${tp.name}:** ${tp.pct}% (${tp.correct}/${tp.total} — ${tp.total - tp.correct} missed)`)
       : ["- No topic-level data yet."]),
     ``,
     `## Recent Completed Blocks (Latest 20)`,
     ...(p.recentTests.length
-      ? p.recentTests.map((t) => `- **${t.date}** — ${t.name} (#${t.id}): **${t.pct}%** (${t.correct}/${t.total})`)
+      ? p.recentTests.map((rt) => `- **${rt.date}** — ${rt.name} (#${rt.id}): **${rt.pct}%** (${rt.correct}/${rt.total})`)
       : ["- No completed blocks yet."]),
     ``,
     `## Most Recently Missed Questions (Latest 25)`,
     ...(p.recentMissed.length
-      ? p.recentMissed.map((m) => `- **QID ${m.id}** — ${m.subject} / ${m.system}${m.topic ? ` / ${m.topic}` : ""}`)
+      ? p.recentMissed.map(
+          (m) =>
+            `- **QID ${m.id}** — ${m.subject} / ${m.system}${m.topic ? ` / ${m.topic}` : ""}${m.timeSec != null ? ` (${m.timeSec}s)` : ""}`,
+        )
       : ["- None."]),
   ];
   return lines.join("\n");
