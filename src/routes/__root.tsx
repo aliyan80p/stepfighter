@@ -82,6 +82,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { name: "robots", content: "noindex, nofollow, noarchive" },
       { title: "StepFighter — USMLE Step 1, 2 & 3 Practice" },
       { name: "description", content: "Practice USMLE Step 1, 2 & 3 questions with detailed explanations, custom tests, and progress tracking." },
       { name: "theme-color", content: "#1e3a8a" },
