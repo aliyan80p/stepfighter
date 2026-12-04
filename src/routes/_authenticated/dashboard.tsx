@@ -18,27 +18,10 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
 });
 
-const STEP2_CMS_ALL = [
-  "CMS_EM1", "CMS_EM2", "CMS_EM3",
-  "CMS_FM2", "CMS_FM3", "CMS_FM5",
-  "CMS_IM5", "CMS_IM6", "CMS_IM7", "CMS_IM8", "CMS_IM9", "CMS_IM10",
-  "CMS_NEU5", "CMS_NEU6", "CMS_NEU7", "CMS_NEU8", "CMS_NEU9",
-  "CMS_OBG5", "CMS_OBG6", "CMS_OBG7", "CMS_OBG8", "CMS_OBG9", "CMS_OBG10",
-  "CMS_PEDS5", "CMS_PEDS6", "CMS_PEDS7", "CMS_PEDS8", "CMS_PEDS9",
-  "CMS_PSY5", "CMS_PSY6", "CMS_PSY7", "CMS_PSY8",
-  "CMS_SUR5", "CMS_SUR6", "CMS_SUR7", "CMS_SUR8", "CMS_SUR9",
-];
-const STEP2_AMB_HY = [
-  "AMB_HY_200", "AMB_HY_ETHICS", "AMB_HY_RISK", "AMB_HY_TABLES",
-  "AMB_HY_SCREEN", "AMB_HY_NUTRITION", "AMB_HY_SAFETY",
-];
-
-type DashTab = "uworld" | "amboss" | "amboss_hy" | "cms";
+type DashTab = "uworld" | "amboss";
 const DASH_TABS: Array<{ id: DashTab; label: string; sources: string[] }> = [
-  { id: "uworld",    label: "UWorld",            sources: ["main"] },
-  { id: "amboss",    label: "AMBOSS Main",       sources: ["AMB_main"] },
-  { id: "amboss_hy", label: "AMBOSS High-Yield", sources: STEP2_AMB_HY },
-  { id: "cms",       label: "CMS Forms",         sources: STEP2_CMS_ALL },
+  { id: "uworld", label: "UWorld", sources: ["main"] },
+  { id: "amboss", label: "AMBOSS", sources: ["AMB_main"] },
 ];
 const DASH_TAB_KEY = "sf:dash:source:v1";
 
