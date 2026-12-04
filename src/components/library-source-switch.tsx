@@ -8,11 +8,11 @@ export function LibrarySourceSwitch({ active }: { active: "stepfighter" | "ambos
     <div className="flex rounded-md bg-muted/70 p-0.5" role="tablist" aria-label="Library source">
       <Link to="/medical-library" role="tab" aria-selected={active === "stepfighter"}
         className={cn(base, active === "stepfighter" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}>
-        StepFighter Library
+        UWorld Library
       </Link>
       <Link to="/amboss-library" role="tab" aria-selected={active === "amboss"}
         className={cn(base, active === "amboss" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}>
-        Amboss Library
+        AMBOSS Library
       </Link>
     </div>
   );
