@@ -58,7 +58,11 @@ export function htmlToCleanText(html: string | null | undefined): string {
     .trim();
 }
 
-export function buildQuestionClaudePrompt(input: QuestionExportInput, preset: QuestionPreset): string {
+export function buildQuestionClaudePrompt(
+  input: QuestionExportInput,
+  preset: QuestionPreset,
+  customInstruction?: string,
+): string {
   const metaParts = [
     `Question ID: ${input.id}`,
     input.subject ? `Subject: ${input.subject}` : null,
@@ -88,8 +92,10 @@ export function buildQuestionClaudePrompt(input: QuestionExportInput, preset: Qu
     raw: "Here is a USMLE Step 2 CK question I am reviewing. Stand by for my questions.",
   };
 
+  const lead = customInstruction?.trim() || headerMap[preset];
+
   const sections: string[] = [
-    headerMap[preset],
+    lead,
     "",
     `---`,
     metaParts.join(" | "),

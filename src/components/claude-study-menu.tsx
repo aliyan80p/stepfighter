@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, Check, Copy, ExternalLink, ChevronDown, Link2 } from "lucide-react";
+import { Sparkles, Check, Copy, ExternalLink, ChevronDown, Link2, Send } from "lucide-react";
 import {
   buildQuestionClaudePrompt,
   copyText,
@@ -22,6 +22,7 @@ export function AskClaudeQuestionMenu({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [editingProject, setEditingProject] = useState(false);
   const [projectUrl, setProjectUrl] = useState(() => getClaudeProjectUrl());
+  const [customPrompt, setCustomPrompt] = useState("");
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -42,9 +43,10 @@ export function AskClaudeQuestionMenu({
     setTimeout(() => setFeedback(null), 2800);
   };
 
-  const runPreset = (preset: QuestionPreset, copyOnly = false) => {
-    const prompt = buildQuestionClaudePrompt(question, preset);
+  const runPreset = (preset: QuestionPreset, copyOnly = false, customText?: string) => {
+    const prompt = buildQuestionClaudePrompt(question, preset, customText);
     setOpen(false);
+    if (customText) setCustomPrompt("");
     if (copyOnly) {
       void copyText(prompt);
       flash("Copied for Claude");
@@ -184,6 +186,36 @@ export function AskClaudeQuestionMenu({
                 <ExternalLink className="h-3.5 w-3.5 shrink-0 mt-0.5 text-muted-foreground" />
               </button>
             ))}
+          <div className="my-1 border-t border-border" />
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!customPrompt.trim()) return;
+              runPreset("raw", false, customPrompt.trim());
+            }}
+            className="px-1.5 py-1 space-y-1.5"
+          >
+            <div className="text-[11px] font-semibold text-muted-foreground px-1">
+              Custom prompt
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={customPrompt}
+                onChange={(e) => setCustomPrompt(e.target.value)}
+                placeholder="Ask anything about this question…"
+                className="flex-1 min-w-0 rounded-md border border-border bg-background px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
+              />
+              <button
+                type="submit"
+                disabled={!customPrompt.trim()}
+                title="Send custom prompt to Claude"
+                className="inline-flex items-center justify-center rounded-md bg-primary p-1.5 text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
+              >
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </form>
           <div className="my-1 border-t border-border" />
           <button
             type="button"
