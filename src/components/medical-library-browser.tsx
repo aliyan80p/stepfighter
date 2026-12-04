@@ -811,7 +811,7 @@ export function MedicalLibraryBrowser({
         <div className="border-b border-border p-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">
-              <BookOpen className="h-4 w-4 text-primary" /> Medical Library
+              <BookOpen className="h-4 w-4 text-primary" /> UWorld Library
             </div>
             <div className="inline-flex rounded-md bg-muted/70 p-0.5 text-[11px] font-semibold">
               <button
@@ -931,7 +931,7 @@ export function MedicalLibraryBrowser({
               <div className="mx-auto mb-4 h-12 w-12 rounded-xl bg-primary/10 text-primary grid place-items-center">
                 <BookOpen className="h-6 w-6" />
               </div>
-              <h1 className="text-2xl font-bold text-foreground">Medical Library</h1>
+              <h1 className="text-2xl font-bold text-foreground">UWorld Library</h1>
               <p className="mt-2 text-sm">
                 Pick a specialty on the left to browse topics, or search for a condition. Select any text inside an article to highlight it, save a study note, or create a flashcard.
               </p>
