@@ -965,7 +965,7 @@ export const importSolvedHistoryBatch = createServerFn({ method: "POST" })
       if (validBookmarks.length > 0) {
         const { error } = await supabaseAdmin
           .from("bookmarks")
-          .upsert(validBookmarks, { onConflict: "user_id,qbank_id,question_id", ignoreDuplicates: true });
+          .upsert(validBookmarks, { onConflict: "user_id,question_id", ignoreDuplicates: true });
         if (error) throw internalError(error);
         insertedBookmarks = validBookmarks.length;
       }
@@ -973,16 +973,23 @@ export const importSolvedHistoryBatch = createServerFn({ method: "POST" })
 
     let insertedNotes = 0;
     if (data.notes && data.notes.length > 0) {
-      const validNotes = data.notes
-        .filter((n) => validIds.has(n.question_id) && n.content.trim().length > 0)
-        .map((n) => ({
-          user_id: uid,
-          qbank_id: qbid,
-          question_id: n.question_id,
-          content: n.content.trim(),
-        }));
+      const noteByQ = new Map<number, string>();
+      for (const n of data.notes) {
+        const txt = n.content.trim();
+        if (!txt || !validIds.has(n.question_id)) continue;
+        const prev = noteByQ.get(n.question_id);
+        noteByQ.set(n.question_id, prev ? `${prev}\n\n${txt}` : txt);
+      }
+      const validNotes = Array.from(noteByQ.entries()).map(([question_id, content]) => ({
+        user_id: uid,
+        qbank_id: qbid,
+        question_id,
+        content,
+      }));
       if (validNotes.length > 0) {
-        const { error } = await supabaseAdmin.from("question_notes").insert(validNotes);
+        const { error } = await supabaseAdmin
+          .from("question_notes")
+          .upsert(validNotes, { onConflict: "user_id,question_id" });
         if (error) throw internalError(error);
         insertedNotes = validNotes.length;
       }

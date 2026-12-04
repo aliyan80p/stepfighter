@@ -78,6 +78,7 @@ export function BackupSettingsTab() {
   const [parsedImport, setParsedImport] = useState<FighterImportJson | null>(null);
   const [importFilename, setImportFilename] = useState<string>("");
   const [replaceExisting, setReplaceExisting] = useState<boolean>(false);
+  const [bookmarksNotesOnly, setBookmarksNotesOnly] = useState<boolean>(false);
   const [importing, setImporting] = useState<boolean>(false);
   const [importProgress, setImportProgress] = useState<string>("");
 
@@ -119,38 +120,40 @@ export function BackupSettingsTab() {
       let totalBookmarks = 0;
       let totalNotes = 0;
 
-      // 1. Optional clear + import tests in batches of 40
-      const testBatchSize = 40;
-      const totalTestBatches = Math.max(1, Math.ceil(tests.length / testBatchSize));
-      for (let i = 0; i < totalTestBatches; i++) {
-        setImportProgress(`Importing tests (${i + 1}/${totalTestBatches})…`);
-        const slice = tests.slice(i * testBatchSize, (i + 1) * testBatchSize);
-        const res = await importFn({
-          data: {
-            targetUserId,
-            qbankId: 1,
-            clearExisting: i === 0 && replaceExisting,
-            tests: slice.map((t, idx) => {
-              const total = t.total ?? t.question_ids?.length ?? 0;
-              const correct = t.correct ?? 0;
-              return {
-                key: `${t.test_name}__${i * testBatchSize + idx}`,
-                name: t.test_name,
-                mode: t.mode === "tutor" ? "tutor" : "exam",
-                timed: Boolean(t.timed),
-                question_ids: t.question_ids ?? [],
-                right_count: correct,
-                wrong_count: Math.max(0, total - correct),
-                created_at: parseTimestamp(t.completed_at),
-              };
-            }),
-          },
-        });
-        for (const [k, v] of Object.entries(res.testIdMap)) {
-          const origName = k.slice(0, k.lastIndexOf("__"));
-          testIdMap[origName] = v;
+      // 1. Optional clear + import tests in batches of 40 (skipped if bookmarksNotesOnly)
+      if (!bookmarksNotesOnly) {
+        const testBatchSize = 40;
+        const totalTestBatches = Math.max(1, Math.ceil(tests.length / testBatchSize));
+        for (let i = 0; i < totalTestBatches; i++) {
+          setImportProgress(`Importing tests (${i + 1}/${totalTestBatches})…`);
+          const slice = tests.slice(i * testBatchSize, (i + 1) * testBatchSize);
+          const res = await importFn({
+            data: {
+              targetUserId,
+              qbankId: 1,
+              clearExisting: i === 0 && replaceExisting,
+              tests: slice.map((t, idx) => {
+                const total = t.total ?? t.question_ids?.length ?? 0;
+                const correct = t.correct ?? 0;
+                return {
+                  key: `${t.test_name}__${i * testBatchSize + idx}`,
+                  name: t.test_name,
+                  mode: t.mode === "tutor" ? "tutor" : "exam",
+                  timed: Boolean(t.timed),
+                  question_ids: t.question_ids ?? [],
+                  right_count: correct,
+                  wrong_count: Math.max(0, total - correct),
+                  created_at: parseTimestamp(t.completed_at),
+                };
+              }),
+            },
+          });
+          for (const [k, v] of Object.entries(res.testIdMap)) {
+            const origName = k.slice(0, k.lastIndexOf("__"));
+            testIdMap[origName] = v;
+          }
+          totalTests += res.insertedTests;
         }
-        totalTests += res.insertedTests;
       }
 
       // 2. Collect all attempts, bookmarks, notes
@@ -184,21 +187,23 @@ export function BackupSettingsTab() {
         }
       }
 
-      // 3. Import attempts in batches of 400
-      const attBatchSize = 400;
-      const totalAttBatches = Math.ceil(allAttempts.length / attBatchSize);
-      for (let i = 0; i < totalAttBatches; i++) {
-        setImportProgress(`Importing attempts (${i + 1}/${totalAttBatches})…`);
-        const slice = allAttempts.slice(i * attBatchSize, (i + 1) * attBatchSize);
-        const res = await importFn({
-          data: {
-            targetUserId,
-            qbankId: 1,
-            attempts: slice,
-          },
-        });
-        totalAttempts += res.insertedAttempts;
-        totalSkipped += res.skippedAttempts;
+      // 3. Import attempts in batches of 400 (skipped if bookmarksNotesOnly)
+      if (!bookmarksNotesOnly) {
+        const attBatchSize = 400;
+        const totalAttBatches = Math.ceil(allAttempts.length / attBatchSize);
+        for (let i = 0; i < totalAttBatches; i++) {
+          setImportProgress(`Importing attempts (${i + 1}/${totalAttBatches})…`);
+          const slice = allAttempts.slice(i * attBatchSize, (i + 1) * attBatchSize);
+          const res = await importFn({
+            data: {
+              targetUserId,
+              qbankId: 1,
+              attempts: slice,
+            },
+          });
+          totalAttempts += res.insertedAttempts;
+          totalSkipped += res.skippedAttempts;
+        }
       }
 
       // 4. Import bookmarks & notes
@@ -356,9 +361,17 @@ export function BackupSettingsTab() {
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Checkbox
                   checked={replaceExisting}
+                  disabled={bookmarksNotesOnly}
                   onCheckedChange={(v) => setReplaceExisting(Boolean(v))}
                 />
                 Replace existing Step 2 CK tests/attempts for this account (leave unchecked to merge)
+              </label>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Checkbox
+                  checked={bookmarksNotesOnly}
+                  onCheckedChange={(v) => setBookmarksNotesOnly(Boolean(v))}
+                />
+                Import Bookmarks &amp; Notes only (skip tests &amp; attempts)
               </label>
               <div className="flex items-center gap-3">
                 <Button onClick={runImport} disabled={importing || !targetUserId}>
