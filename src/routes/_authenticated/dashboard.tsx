@@ -18,14 +18,51 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
 });
 
+const STEP2_CMS_ALL = [
+  "CMS_EM1", "CMS_EM2", "CMS_EM3",
+  "CMS_FM2", "CMS_FM3", "CMS_FM5",
+  "CMS_IM5", "CMS_IM6", "CMS_IM7", "CMS_IM8", "CMS_IM9", "CMS_IM10",
+  "CMS_NEU5", "CMS_NEU6", "CMS_NEU7", "CMS_NEU8", "CMS_NEU9",
+  "CMS_OBG5", "CMS_OBG6", "CMS_OBG7", "CMS_OBG8", "CMS_OBG9", "CMS_OBG10",
+  "CMS_PEDS5", "CMS_PEDS6", "CMS_PEDS7", "CMS_PEDS8", "CMS_PEDS9",
+  "CMS_PSY5", "CMS_PSY6", "CMS_PSY7", "CMS_PSY8",
+  "CMS_SUR5", "CMS_SUR6", "CMS_SUR7", "CMS_SUR8", "CMS_SUR9",
+];
+const STEP2_AMB_HY = [
+  "AMB_HY_200", "AMB_HY_ETHICS", "AMB_HY_RISK", "AMB_HY_TABLES",
+  "AMB_HY_SCREEN", "AMB_HY_NUTRITION", "AMB_HY_SAFETY",
+];
+
+type DashTab = "uworld" | "amboss" | "amboss_hy" | "cms";
+const DASH_TABS: Array<{ id: DashTab; label: string; sources: string[] }> = [
+  { id: "uworld",    label: "UWorld",            sources: ["main"] },
+  { id: "amboss",    label: "AMBOSS Main",       sources: ["AMB_main"] },
+  { id: "amboss_hy", label: "AMBOSS High-Yield", sources: STEP2_AMB_HY },
+  { id: "cms",       label: "CMS Forms",         sources: STEP2_CMS_ALL },
+];
+const DASH_TAB_KEY = "sf:dash:source:v1";
+
 function Dashboard() {
   const qc = useQueryClient();
   const fn = useServerFn(getDashboardStats);
   const qbankId = useActiveQbankId();
   const activeBank = QBANKS.find((q) => q.id === qbankId);
+  const isStep2 = qbankId === 1;
+
+  const [dashTab, setDashTab] = useState<DashTab>(() => {
+    if (typeof window === "undefined") return "uworld";
+    const saved = window.localStorage.getItem(DASH_TAB_KEY) as DashTab | null;
+    return saved && DASH_TABS.some((t) => t.id === saved) ? saved : "uworld";
+  });
+
+  const activeSources = isStep2
+    ? (DASH_TABS.find((t) => t.id === dashTab)?.sources ?? ["main"])
+    : ["main"];
+
   const { data, isLoading } = useQuery({
-    queryKey: ["dashboard", qbankId],
-    queryFn: () => fn({ data: { qbankId } }),
+    queryKey: ["dashboard", qbankId, activeSources.join(",")],
+    queryFn: () => fn({ data: { qbankId, sources: activeSources } }),
+    placeholderData: (prev) => prev,
     staleTime: 60_000,
   });
 
@@ -112,6 +149,32 @@ function Dashboard() {
             </Button>
           </div>
         </div>
+
+        {/* Step 2 CK QBank Switcher (keeps UWorld, AMBOSS, and CMS progress cleanly separated) */}
+        {isStep2 && (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-card border border-border p-1.5">
+            {DASH_TABS.map((t) => {
+              const active = dashTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setDashTab(t.id);
+                    try { window.localStorage.setItem(DASH_TAB_KEY, t.id); } catch {}
+                  }}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    active
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Exam Countdown & Daily Study Pace Strip */}
         <div className="rounded-xl bg-card border border-border px-4 py-3 flex flex-wrap items-center justify-between gap-3">
