@@ -11,10 +11,11 @@ import {
 import {
   Activity, ListOrdered, StickyNote, CheckCircle2, ChevronRight, XCircle,
   TrendingUp, TrendingDown, Minus, ArrowUpDown, Filter, Settings2, X, Copy, Check,
-  ArrowRightLeft, RefreshCw, Repeat, Target, AlertTriangle, Search, Eye,
+  ArrowRightLeft, RefreshCw, Repeat, Target, AlertTriangle, Search, Eye, Sparkles, Download,
 } from "lucide-react";
 import { Loader } from "@/components/loader";
 import { TestAnalysisPane } from "./performance.ai-test-analysis";
+import { buildBlockMarkdown, downloadMarkdown } from "@/lib/ai-study-export";
 
 
 export const Route = createFileRoute("/_authenticated/test-results/$id")({
@@ -173,9 +174,31 @@ function TestResults() {
           <div className="text-[11px] uppercase tracking-wider text-muted-foreground">Workspace</div>
           <div className="font-medium">Quiz tools and shortcuts</div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setShowQList(true)}><ListOrdered className="h-4 w-4 mr-1.5" /> Questions List</Button>
-          <Button variant="outline" size="sm"><StickyNote className="h-4 w-4 mr-1.5" /> Notes</Button>
+          {totals.wrong + totals.omitted > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const { filename, content } = buildBlockMarkdown(data, "missed");
+                downloadMarkdown(filename, content);
+              }}
+              className="border-primary/40 text-primary hover:bg-primary/10"
+            >
+              <Sparkles className="h-4 w-4 mr-1.5" /> Missed for Claude (.md)
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const { filename, content } = buildBlockMarkdown(data, "all");
+              downloadMarkdown(filename, content);
+            }}
+          >
+            <Download className="h-4 w-4 mr-1.5" /> Full Block (.md)
+          </Button>
           <Button size="sm" onClick={() => navigate({ to: "/test/$id", params: { id } })}>
             <CheckCircle2 className="h-4 w-4 mr-1.5" /> Review
           </Button>

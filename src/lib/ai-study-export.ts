@@ -1,0 +1,314 @@
+/**
+ * Client-side helpers to format StepFighter questions, completed blocks, and
+ * performance profiles into clean Markdown prompts for Claude.ai (or any AI tutor).
+ */
+
+export type QuestionPreset = "two-options" | "tested" | "summarize" | "why-wrong" | "notes" | "raw";
+
+export type QuestionExportInput = {
+  id: number;
+  stemHtml: string;
+  explanationHtml?: string | null;
+  answers: Array<{ letter: string; textHtml: string; isCorrect?: boolean; isSelected?: boolean }>;
+  subject?: string | null;
+  system?: string | null;
+  topic?: string | null;
+  revealed: boolean;
+  selectedLetter?: string | null;
+  correctLetter?: string | null;
+};
+
+/** Convert question/explanation HTML into clean, readable plain text / Markdown. */
+export function htmlToCleanText(html: string | null | undefined): string {
+  if (!html) return "";
+  let s = html
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n\n")
+    .replace(/<\/div>/gi, "\n")
+    .replace(/<\/h[1-6]>/gi, "\n\n")
+    .replace(/<li[^>]*>/gi, "\n- ")
+    .replace(/<\/li>/gi, "")
+    .replace(/<\/tr>/gi, "\n")
+    .replace(/<t[dh][^>]*>/gi, " | ")
+    .replace(/<img[^>]*alt=["']([^"']+)["'][^>]*>/gi, " [Image: $1] ")
+    .replace(/<img[^>]*>/gi, " [Image] ")
+    .replace(/<[^>]+>/g, "");
+
+  // Decode common HTML entities
+  if (typeof document !== "undefined") {
+    const el = document.createElement("textarea");
+    el.innerHTML = s;
+    s = el.value;
+  } else {
+    s = s
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'");
+  }
+
+  return s
+    .replace(/\u00a0/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function buildQuestionClaudePrompt(input: QuestionExportInput, preset: QuestionPreset): string {
+  const metaParts = [
+    `Question ID: ${input.id}`,
+    input.subject ? `Subject: ${input.subject}` : null,
+    input.system ? `System: ${input.system}` : null,
+    input.topic ? `Topic: ${input.topic}` : null,
+  ].filter(Boolean);
+
+  const stem = htmlToCleanText(input.stemHtml);
+  const choices = input.answers
+    .map((a) => `${a.letter}. ${htmlToCleanText(a.textHtml)}`)
+    .join("\n");
+
+  const includeSolution = input.revealed && preset !== "two-options";
+  const explanation = includeSolution ? htmlToCleanText(input.explanationHtml) : "";
+
+  const headerMap: Record<QuestionPreset, string> = {
+    "two-options": input.revealed
+      ? "I was stuck between two options on this USMLE Step 2 CK question. Teach me the exact discriminating clinical clues in the vignette that separate the correct answer from the closest distractor, and give me a quick rule of thumb for next time."
+      : "I am solving this USMLE Step 2 CK question and I'm stuck between two options. DO NOT spoil the final answer yet — first highlight the key discriminating clues in the vignette and ask me 1–2 guiding questions so I can deduce the right choice myself.",
+    tested:
+      "Act as a USMLE Step 2 CK tutor. In a crisp, high-yield format tell me: (1) What core concept is being tested here? (2) What are the classic vignette buzzwords/triggers? (3) One-sentence bottom-line takeaway.",
+    summarize:
+      "Summarize this USMLE Step 2 CK question and explanation so I can review it in 30 seconds:\n- **Core Takeaway (1 line)**\n- **Why the Correct Answer Wins (3 tight bullets)**\n- **Quick Rule-Out for Each Wrong Option (1 line each)**",
+    "why-wrong": `I chose option ${input.selectedLetter || "?"} instead of the correct answer (${input.correctLetter || "?"}). Explain specifically why my choice was a trap, what clinical clue in the vignette rules it out, and how to avoid this mistake on Step 2 CK.`,
+    notes:
+      "Turn this USMLE Step 2 CK question into: (1) One high-yield Anki-style Front/Back flashcard, and (2) A 3-bullet rapid-review note I can save to my study sheet.",
+    raw: "Here is a USMLE Step 2 CK question I am reviewing. Stand by for my questions.",
+  };
+
+  const sections: string[] = [
+    headerMap[preset],
+    "",
+    `---`,
+    metaParts.join(" | "),
+    "",
+    `### Question`,
+    stem,
+    "",
+    `### Answer Choices`,
+    choices,
+  ];
+
+  if (input.selectedLetter) {
+    sections.push("", `**My Selected Answer:** ${input.selectedLetter}`);
+  }
+  if (includeSolution) {
+    if (input.correctLetter) sections.push(`**Correct Answer:** ${input.correctLetter}`);
+    if (explanation) {
+      sections.push("", `### Explanation`, explanation);
+    }
+  }
+
+  return sections.join("\n");
+}
+
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/**
+ * Copy prompt to clipboard AND open Claude.ai.
+ * For short prompts (<3000 chars), pre-fills the Claude chat box via `?q=...`.
+ * For long prompts (full explanations), copies to clipboard and opens a fresh Claude chat so the user just presses Cmd+V.
+ */
+export async function sendToClaude(prompt: string): Promise<{ prefilled: boolean; copied: boolean }> {
+  const copied = await copyText(prompt);
+  const encoded = encodeURIComponent(prompt);
+  if (encoded.length <= 3200) {
+    window.open(`https://claude.ai/new?q=${encoded}`, "_blank", "noopener,noreferrer");
+    return { prefilled: true, copied };
+  }
+  window.open("https://claude.ai/new", "_blank", "noopener,noreferrer");
+  return { prefilled: false, copied };
+}
+
+export function downloadMarkdown(filename: string, content: string) {
+  const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/** Build a complete Markdown study pack for a completed block/test to upload to Claude.ai. */
+export function buildBlockMarkdown(
+  data: any,
+  filter: "missed" | "all",
+): { filename: string; content: string; includedCount: number } {
+  const test = data.test ?? {};
+  const testName = (test.name || `Test #${test.id}`).trim();
+  const attemptsByQ: Record<number, any> = {};
+  for (const a of data.attempts ?? []) attemptsByQ[a.question_id] = a;
+  const answersByQ: Record<number, any[]> = data.answersByQ ?? {};
+  const subjects: Record<number, string> = data.subjects ?? {};
+  const systems: Record<number, string> = data.systems ?? {};
+  const questions: any[] = data.questions ?? [];
+
+  let correctCount = 0;
+  let wrongCount = 0;
+  let omittedCount = 0;
+
+  const enriched = questions.map((q, idx) => {
+    const att = attemptsByQ[q.id];
+    const ansList = (answersByQ[q.id] ?? []).slice().sort((a: any, b: any) => (a.answer_index ?? 0) - (b.answer_index ?? 0));
+    const status = !att ? "omitted" : att.is_correct ? "correct" : "wrong";
+    if (status === "correct") correctCount++;
+    else if (status === "wrong") wrongCount++;
+    else omittedCount++;
+
+    const selIdx = att?.selected_answer;
+    const corrIdx = q.correct_answer;
+    const letterFor = (val: any) => {
+      if (val == null) return null;
+      const pos = ansList.findIndex((a: any, i: number) => a.answer_index === val || i === val || String(a.answer_index) === String(val));
+      if (pos >= 0) return String.fromCharCode(65 + pos);
+      const n = Number(val);
+      if (Number.isFinite(n) && n >= 0 && n < 26) return String.fromCharCode(65 + n);
+      return String(val);
+    };
+
+    return {
+      num: idx + 1,
+      q,
+      status,
+      ansList,
+      selectedLetter: letterFor(selIdx),
+      correctLetter: letterFor(corrIdx),
+      subject: subjects[q.subject_id] ?? "General",
+      system: systems[q.system_id] ?? "General",
+      topic: q.title ?? "",
+    };
+  });
+
+  const selectedItems = filter === "missed"
+    ? enriched.filter((x) => x.status !== "correct")
+    : enriched;
+
+  const total = questions.length;
+  const pct = total ? Math.round((correctCount / total) * 100) : 0;
+
+  const lines: string[] = [
+    `# StepFighter USMLE Block Review Pack — ${testName}`,
+    ``,
+    `> **Suggested prompt to paste into Claude:**`,
+    `> "Analyze my performance on this USMLE Step 2 CK block. Identify my top 3 recurring weak patterns or cognitive traps (e.g., misreading stems, knowledge gaps, second-guessing), give me a rapid-review high-yield summary of every missed concept, and create 5 targeted Anki flashcards for my biggest gaps."`,
+    ``,
+    `## Block Summary`,
+    `- **Test ID:** ${test.id}`,
+    `- **Score:** ${correctCount}/${total} (${pct}%)`,
+    `- **Incorrect:** ${wrongCount} | **Omitted:** ${omittedCount}`,
+    `- **Exported Questions:** ${selectedItems.length} (${filter === "missed" ? "Incorrect & Omitted only" : "Full Block"})`,
+    ``,
+    `---`,
+    ``,
+  ];
+
+  for (const item of selectedItems) {
+    const tag = item.status === "correct" ? "CORRECT" : item.status === "wrong" ? "INCORRECT" : "OMITTED";
+    lines.push(`## Q${item.num} (ID: ${item.q.id}) — [${tag}]`);
+    lines.push(`**Subject:** ${item.subject} | **System:** ${item.system}${item.topic ? ` | **Topic:** ${item.topic}` : ""}`);
+    lines.push(`**My Answer:** ${item.selectedLetter ?? "Omitted"} | **Correct Answer:** ${item.correctLetter ?? "—"}`);
+    lines.push(``, `### Vignette`, htmlToCleanText(item.q.question), ``, `### Choices`);
+    item.ansList.forEach((a: any, i: number) => {
+      const L = String.fromCharCode(65 + i);
+      const markers: string[] = [];
+      if (L === item.correctLetter) markers.push("✓ Correct");
+      if (L === item.selectedLetter) markers.push("← My Choice");
+      const suffix = markers.length ? ` *(${markers.join(", ")})*` : "";
+      lines.push(`- **${L}.** ${htmlToCleanText(a.answer_text)}${suffix}`);
+    });
+    if (item.q.explanation) {
+      lines.push(``, `### Explanation`, htmlToCleanText(item.q.explanation));
+    }
+    lines.push(``, `---`, ``);
+  }
+
+  const slug = testName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || `test-${test.id}`;
+  const filename = `${slug}-${filter === "missed" ? "missed" : "full"}-claude.md`;
+  return { filename, content: lines.join("\n"), includedCount: selectedItems.length };
+}
+
+/** Build a Weakness Profile Markdown report from Overall Performance stats for Claude.ai. */
+export function buildWeaknessProfileMarkdown(
+  stats: any,
+  qbankName: string,
+  filterLabel: string,
+): { filename: string; content: string } {
+  const totalQ = stats?.totalQuestions ?? 0;
+  const used = stats?.used ?? 0;
+  const correct = stats?.correct ?? 0;
+  const incorrect = stats?.incorrect ?? 0;
+  const acc = used ? Math.round((correct / used) * 100) : 0;
+  const changes = stats?.answerChanges ?? {};
+  const bySubject: Array<{ name: string; correct: number; total: number }> = stats?.bySubject ?? [];
+  const bySystem: Array<{ name: string; correct: number; total: number }> = stats?.bySystem ?? [];
+
+  const weakestSubjects = [...bySubject]
+    .filter((s) => s.total > 0)
+    .map((s) => ({ ...s, pct: Math.round((s.correct / s.total) * 100) }))
+    .sort((a, b) => a.pct - b.pct);
+
+  const weakestSystems = [...bySystem]
+    .filter((s) => s.total > 0)
+    .map((s) => ({ ...s, pct: Math.round((s.correct / s.total) * 100) }))
+    .sort((a, b) => a.pct - b.pct);
+
+  const lines: string[] = [
+    `# StepFighter Weakness Profile — ${qbankName} (${filterLabel})`,
+    ``,
+    `> **Suggested prompt to paste into Claude:**`,
+    `> "Here is my current USMLE ${qbankName} performance profile. Diagnose my biggest score-limiting weaknesses, tell me whether my answer-changing habits are helping or hurting me, and build a focused 7-day targeted study plan prioritizing my lowest-performing high-yield systems and subjects."`,
+    ``,
+    `## Overall Metrics`,
+    `- **QBank Completion:** ${used.toLocaleString()} / ${totalQ.toLocaleString()} (${totalQ ? Math.round((used / totalQ) * 100) : 0}%)`,
+    `- **Overall Accuracy:** ${acc}% (${correct.toLocaleString()} correct, ${incorrect.toLocaleString()} incorrect)`,
+    `- **Answer Changes:** Correct→Incorrect: ${changes.cToI ?? 0} | Incorrect→Correct: ${changes.iToC ?? 0} | Incorrect→Incorrect: ${changes.iToI ?? 0}`,
+    ``,
+    `## Subjects (Weakest to Strongest)`,
+    ...(weakestSubjects.length
+      ? weakestSubjects.map((s) => `- **${s.name}:** ${s.pct}% (${s.correct}/${s.total})`)
+      : ["- No subject data yet."]),
+    ``,
+    `## Systems (Weakest to Strongest)`,
+    ...(weakestSystems.length
+      ? weakestSystems.map((s) => `- **${s.name}:** ${s.pct}% (${s.correct}/${s.total})`)
+      : ["- No system data yet."]),
+    ``,
+  ];
+
+  const slug = qbankName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return { filename: `${slug}-weakness-profile-claude.md`, content: lines.join("\n") };
+}

@@ -8,9 +8,10 @@ import { QBANKS, useActiveQbankId } from "@/lib/active-qbank";
 import {
   CheckCircle2, XCircle, MinusCircle, HelpCircle, User, ArrowRightLeft,
   RefreshCw, Repeat, FilePlus2, FileCheck2, PauseCircle, ClipboardList,
-  BarChart3, PlusCircle, Clock, AlertTriangle,
+  BarChart3, PlusCircle, Clock, AlertTriangle, Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { buildWeaknessProfileMarkdown, downloadMarkdown } from "@/lib/ai-study-export";
 
 export const Route = createFileRoute("/_authenticated/performance/overall")({
   component: OverallPerformance,
@@ -115,6 +116,19 @@ function OverallPerformance() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!data}
+              onClick={() => {
+                if (!data) return;
+                const { filename, content } = buildWeaknessProfileMarkdown(data, activeQbank.name, opt.label);
+                downloadMarkdown(filename, content);
+              }}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-primary/40 bg-primary/10 text-xs font-semibold text-primary hover:bg-primary/15 transition-colors disabled:opacity-40"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Export for Claude (.md)
+            </button>
             <Link
               to="/performance/graphs"
               className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted/60 transition-colors"

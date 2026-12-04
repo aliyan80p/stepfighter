@@ -12,6 +12,7 @@ import {
   ExternalLink, PauseCircle, XCircle, BarChart2, ZoomIn, ZoomOut, RotateCcw, Sun, X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { AskClaudeQuestionMenu } from "@/components/claude-study-menu";
 import { useConfirm } from "@/components/confirm-dialog";
 import reverseColorIcon from "@/assets/icons/reverse-color.png.asset.json";
 import lockIconImg from "@/assets/icons/lock.png.asset.json";
@@ -2023,13 +2024,33 @@ function TestRunner() {
                     {idx === total - 1 ? "End Block" : "Proceed to Next Item"}
                   </button>
                 ) : !submitted ? (
-                  <button
-                    onClick={submit}
-                    className="px-6 py-2 rounded text-white text-sm font-semibold uppercase tracking-wide hover:brightness-95 transition"
-                    style={{ background: navBg }}
-                  >
-                    Submit
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      onClick={submit}
+                      className="px-6 py-2 rounded text-white text-sm font-semibold uppercase tracking-wide hover:brightness-95 transition"
+                      style={{ background: navBg }}
+                    >
+                      Submit
+                    </button>
+                    <AskClaudeQuestionMenu
+                      question={{
+                        id: question.id,
+                        stemHtml: question.question,
+                        explanationHtml: question.explanation,
+                        answers: answers.map((a, i) => ({
+                          letter: String.fromCharCode(65 + i),
+                          textHtml: a.answer_text,
+                          isSelected: selected === i,
+                        })),
+                        subject: data?.subjects?.[question.subject_id] ?? null,
+                        system: data?.systems?.[question.system_id] ?? null,
+                        topic: question.title ?? null,
+                        revealed: false,
+                        selectedLetter: selected != null ? String.fromCharCode(65 + selected) : null,
+                        correctLetter: null,
+                      }}
+                    />
+                  </div>
                 ) : null}
               </div>
             )}
@@ -2143,33 +2164,55 @@ function TestRunner() {
                   >
                     Explanation
                   </div>
-                  {userSettings.splitExplanations && (
-                    <div className="hidden lg:inline-flex items-center gap-1 pb-1 text-[11px]">
-                      {[
-                        { label: "Compact", leftPct: 62 },
-                        { label: "50/50", leftPct: 50 },
-                        { label: "Wide", leftPct: 36 },
-                      ].map((preset) => {
-                        const active = Math.abs((liveSplitRatio ?? userSettings.splitRatio ?? 50) - preset.leftPct) <= 3;
-                        return (
-                          <button
-                            key={preset.label}
-                            type="button"
-                            onClick={() => setUserSettings({ splitRatio: preset.leftPct })}
-                            className="px-2 py-0.5 rounded border transition-colors"
-                            style={{
-                              borderColor: active ? userSettings.accentColor : themeStyles.border,
-                              background: active ? userSettings.accentColor : "transparent",
-                              color: active ? "#ffffff" : themeStyles.text,
-                              opacity: active ? 1 : 0.72,
-                            }}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div className="ml-auto flex items-center gap-2 pb-1">
+                    <AskClaudeQuestionMenu
+                      compact
+                      question={{
+                        id: question.id,
+                        stemHtml: question.question,
+                        explanationHtml: question.explanation,
+                        answers: answers.map((a, i) => ({
+                          letter: String.fromCharCode(65 + i),
+                          textHtml: a.answer_text,
+                          isCorrect: i === correctIdx,
+                          isSelected: selected === i,
+                        })),
+                        subject: data?.subjects?.[question.subject_id] ?? null,
+                        system: data?.systems?.[question.system_id] ?? null,
+                        topic: question.title ?? null,
+                        revealed: true,
+                        selectedLetter: selected != null ? String.fromCharCode(65 + selected) : null,
+                        correctLetter: correctIdx >= 0 ? String.fromCharCode(65 + correctIdx) : null,
+                      }}
+                    />
+                    {userSettings.splitExplanations && (
+                      <div className="hidden lg:inline-flex items-center gap-1 text-[11px]">
+                        {[
+                          { label: "Compact", leftPct: 62 },
+                          { label: "50/50", leftPct: 50 },
+                          { label: "Wide", leftPct: 36 },
+                        ].map((preset) => {
+                          const active = Math.abs((liveSplitRatio ?? userSettings.splitRatio ?? 50) - preset.leftPct) <= 3;
+                          return (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => setUserSettings({ splitRatio: preset.leftPct })}
+                              className="px-2 py-0.5 rounded border transition-colors"
+                              style={{
+                                borderColor: active ? userSettings.accentColor : themeStyles.border,
+                                background: active ? userSettings.accentColor : "transparent",
+                                color: active ? "#ffffff" : themeStyles.text,
+                                opacity: active ? 1 : 0.72,
+                              }}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div
                   className="pt-3 pb-2"
