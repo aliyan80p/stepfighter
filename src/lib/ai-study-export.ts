@@ -136,13 +136,15 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 const CLAUDE_PROJECT_URL_KEY = "sf:claude:projectUrl:v1";
+const DEFAULT_CLAUDE_PROJECT_URL = "https://claude.ai/cowork/project/019f6140-d4d8-7006-89c1-0396dcc6e8d5";
 
 export function getClaudeProjectUrl(): string {
-  if (typeof window === "undefined") return "";
+  if (typeof window === "undefined") return DEFAULT_CLAUDE_PROJECT_URL;
   try {
-    return window.localStorage.getItem(CLAUDE_PROJECT_URL_KEY) || "";
+    const saved = window.localStorage.getItem(CLAUDE_PROJECT_URL_KEY);
+    return saved !== null ? saved : DEFAULT_CLAUDE_PROJECT_URL;
   } catch {
-    return "";
+    return DEFAULT_CLAUDE_PROJECT_URL;
   }
 }
 
