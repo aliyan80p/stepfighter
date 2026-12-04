@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { Loader } from "@/components/loader";
 import { TestAnalysisPane } from "./performance.ai-test-analysis";
-import { buildBlockMarkdown, downloadMarkdown } from "@/lib/ai-study-export";
+import { buildBlockMarkdown, copyText, downloadMarkdown, getClaudeProjectUrl, openClaudeTarget, setClaudeProjectUrl } from "@/lib/ai-study-export";
 
 
 export const Route = createFileRoute("/_authenticated/test-results/$id")({
@@ -180,10 +180,11 @@ function TestResults() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => {
+              onClick={async () => {
                 const { filename, content } = buildBlockMarkdown(data, "missed");
+                await copyText(content);
                 downloadMarkdown(filename, content);
-                window.open("https://claude.ai/new", "_blank", "noopener,noreferrer");
+                openClaudeTarget();
               }}
               className="border-primary/40 text-primary hover:bg-primary/10"
             >
@@ -193,14 +194,31 @@ function TestResults() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
+            onClick={async () => {
               const { filename, content } = buildBlockMarkdown(data, "all");
+              await copyText(content);
               downloadMarkdown(filename, content);
-              window.open("https://claude.ai/new", "_blank", "noopener,noreferrer");
+              openClaudeTarget();
             }}
             className="border-primary/40 text-primary hover:bg-primary/10"
           >
             <Download className="h-4 w-4 mr-1.5" /> Full Block → Claude
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            title="Set your Claude Project URL"
+            onClick={() => {
+              const current = getClaudeProjectUrl();
+              const next = window.prompt(
+                "Paste your Claude Project URL (e.g. https://claude.ai/project/...). Leave blank to use claude.ai/new:",
+                current,
+              );
+              if (next !== null) setClaudeProjectUrl(next);
+            }}
+            className="text-xs text-muted-foreground hover:text-foreground"
+          >
+            Link Project
           </Button>
           <Button size="sm" onClick={() => navigate({ to: "/test/$id", params: { id } })}>
             <CheckCircle2 className="h-4 w-4 mr-1.5" /> Review

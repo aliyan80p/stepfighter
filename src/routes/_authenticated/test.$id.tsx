@@ -2024,33 +2024,13 @@ function TestRunner() {
                     {idx === total - 1 ? "End Block" : "Proceed to Next Item"}
                   </button>
                 ) : !submitted ? (
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      onClick={submit}
-                      className="px-6 py-2 rounded text-white text-sm font-semibold uppercase tracking-wide hover:brightness-95 transition"
-                      style={{ background: navBg }}
-                    >
-                      Submit
-                    </button>
-                    <AskClaudeQuestionMenu
-                      question={{
-                        id: question.id,
-                        stemHtml: question.question,
-                        explanationHtml: question.explanation,
-                        answers: answers.map((a, i) => ({
-                          letter: String.fromCharCode(65 + i),
-                          textHtml: a.answer_text,
-                          isSelected: selected === i,
-                        })),
-                        subject: data?.subjects?.[question.subject_id] ?? null,
-                        system: data?.systems?.[question.system_id] ?? null,
-                        topic: question.title ?? null,
-                        revealed: false,
-                        selectedLetter: selected != null ? String.fromCharCode(65 + selected) : null,
-                        correctLetter: null,
-                      }}
-                    />
-                  </div>
+                  <button
+                    onClick={submit}
+                    className="px-6 py-2 rounded text-white text-sm font-semibold uppercase tracking-wide hover:brightness-95 transition"
+                    style={{ background: navBg }}
+                  >
+                    Submit
+                  </button>
                 ) : null}
               </div>
             )}

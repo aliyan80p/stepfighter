@@ -135,20 +135,56 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+const CLAUDE_PROJECT_URL_KEY = "sf:claude:projectUrl:v1";
+
+export function getClaudeProjectUrl(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(CLAUDE_PROJECT_URL_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setClaudeProjectUrl(url: string): string {
+  const clean = url.trim();
+  if (typeof window !== "undefined") {
+    try {
+      if (clean) window.localStorage.setItem(CLAUDE_PROJECT_URL_KEY, clean);
+      else window.localStorage.removeItem(CLAUDE_PROJECT_URL_KEY);
+    } catch {}
+  }
+  return clean;
+}
+
+export function openClaudeTarget(): { isProject: boolean } {
+  const projectUrl = getClaudeProjectUrl();
+  if (projectUrl && /^https:\/\/claude\.ai\//i.test(projectUrl)) {
+    window.open(projectUrl, "_blank", "noopener,noreferrer");
+    return { isProject: true };
+  }
+  window.open("https://claude.ai/new", "_blank", "noopener,noreferrer");
+  return { isProject: false };
+}
+
 /**
- * Copy prompt to clipboard AND open Claude.ai.
- * For short prompts (<3000 chars), pre-fills the Claude chat box via `?q=...`.
- * For long prompts (full explanations), copies to clipboard and opens a fresh Claude chat so the user just presses Cmd+V.
+ * Copy prompt to clipboard AND open Claude.ai (your saved Claude Project URL if set,
+ * otherwise https://claude.ai/new with `?q=` pre-fill for short prompts).
  */
-export async function sendToClaude(prompt: string): Promise<{ prefilled: boolean; copied: boolean }> {
+export async function sendToClaude(prompt: string): Promise<{ prefilled: boolean; copied: boolean; isProject: boolean }> {
   const copied = await copyText(prompt);
+  const projectUrl = getClaudeProjectUrl();
+  if (projectUrl && /^https:\/\/claude\.ai\//i.test(projectUrl)) {
+    window.open(projectUrl, "_blank", "noopener,noreferrer");
+    return { prefilled: false, copied, isProject: true };
+  }
   const encoded = encodeURIComponent(prompt);
   if (encoded.length <= 3200) {
     window.open(`https://claude.ai/new?q=${encoded}`, "_blank", "noopener,noreferrer");
-    return { prefilled: true, copied };
+    return { prefilled: true, copied, isProject: false };
   }
   window.open("https://claude.ai/new", "_blank", "noopener,noreferrer");
-  return { prefilled: false, copied };
+  return { prefilled: false, copied, isProject: false };
 }
 
 export function downloadMarkdown(filename: string, content: string) {

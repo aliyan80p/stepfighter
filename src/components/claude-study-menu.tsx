@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, Check, Copy, ExternalLink, ChevronDown } from "lucide-react";
+import { Sparkles, Check, Copy, ExternalLink, ChevronDown, Link2 } from "lucide-react";
 import {
   buildQuestionClaudePrompt,
   copyText,
+  getClaudeProjectUrl,
   sendToClaude,
+  setClaudeProjectUrl,
   type QuestionExportInput,
   type QuestionPreset,
 } from "@/lib/ai-study-export";
@@ -18,12 +20,18 @@ export function AskClaudeQuestionMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [editingProject, setEditingProject] = useState(false);
+  const [projectUrl, setProjectUrl] = useState(() => getClaudeProjectUrl());
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    setProjectUrl(getClaudeProjectUrl());
     const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setEditingProject(false);
+      }
     };
     window.addEventListener("mousedown", onDown);
     return () => window.removeEventListener("mousedown", onDown);
@@ -31,7 +39,7 @@ export function AskClaudeQuestionMenu({
 
   const flash = (msg: string) => {
     setFeedback(msg);
-    setTimeout(() => setFeedback(null), 2600);
+    setTimeout(() => setFeedback(null), 2800);
   };
 
   const runPreset = async (preset: QuestionPreset, copyOnly = false) => {
@@ -43,14 +51,22 @@ export function AskClaudeQuestionMenu({
       return;
     }
     const res = await sendToClaude(prompt);
-    flash(res.prefilled ? "Opened in Claude" : "Copied — press Cmd+V in Claude");
+    if (res.isProject) flash("Opened Project — press Cmd+V");
+    else flash(res.prefilled ? "Opened in Claude" : "Copied — press Cmd+V");
+  };
+
+  const saveProject = () => {
+    const saved = setClaudeProjectUrl(projectUrl);
+    setProjectUrl(saved);
+    setEditingProject(false);
+    flash(saved ? "Claude Project linked" : "Project link cleared");
   };
 
   const presets: Array<{ id: QuestionPreset; label: string; hint: string; show: boolean }> = [
     {
-      id: "two-options",
-      label: question.revealed ? "Differentiate top 2 options" : "Stuck between 2 options (no spoiler)",
-      hint: question.revealed ? "Exact clinical clue separating the closest choices" : "Gives discriminating clues without spoiling",
+      id: "summarize",
+      label: "30-second explanation summary",
+      hint: "3-bullet takeaway + 1-line rule-outs",
       show: true,
     },
     {
@@ -60,24 +76,26 @@ export function AskClaudeQuestionMenu({
       show: true,
     },
     {
-      id: "summarize",
-      label: "30-second explanation summary",
-      hint: "3-bullet takeaway + 1-line rule-outs",
-      show: question.revealed,
-    },
-    {
       id: "why-wrong",
       label: "Why was my choice wrong?",
       hint: "Pinpoints the trap & clinical rule-out",
-      show: question.revealed && Boolean(question.selectedLetter) && question.selectedLetter !== question.correctLetter,
+      show: Boolean(question.selectedLetter) && question.selectedLetter !== question.correctLetter,
+    },
+    {
+      id: "two-options",
+      label: "Differentiate top 2 options",
+      hint: "Exact clinical clue separating the closest choices",
+      show: true,
     },
     {
       id: "notes",
       label: "Make high-yield note & flashcard",
       hint: "Anki Q/A card + 3-bullet review note",
-      show: question.revealed,
+      show: true,
     },
   ];
+
+  const hasProject = Boolean(projectUrl && /^https:\/\/claude\.ai\//i.test(projectUrl));
 
   return (
     <div ref={wrapRef} className="relative inline-block">
@@ -104,10 +122,52 @@ export function AskClaudeQuestionMenu({
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-1.5 z-50 w-72 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl">
-          <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Open in Claude.ai
+        <div className="absolute right-0 mt-1.5 z-50 w-76 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl">
+          <div className="flex items-center justify-between px-2.5 py-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              {hasProject ? "Your Claude Project" : "Open in Claude.ai"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setEditingProject((v) => !v)}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+            >
+              <Link2 className="h-3 w-3" />
+              {hasProject ? "Change link" : "Link Project"}
+            </button>
           </div>
+
+          {editingProject && (
+            <div className="mx-1.5 mb-2 rounded-lg border border-border bg-muted/40 p-2 space-y-1.5">
+              <div className="text-[11px] text-muted-foreground">
+                Paste your Claude Project URL (e.g. <code>https://claude.ai/project/...</code>):
+              </div>
+              <input
+                type="url"
+                value={projectUrl}
+                onChange={(e) => setProjectUrl(e.target.value)}
+                placeholder="https://claude.ai/project/..."
+                className="w-full rounded-md border border-border bg-background px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
+              />
+              <div className="flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEditingProject(false)}
+                  className="px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={saveProject}
+                  className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          )}
+
           {presets
             .filter((p) => p.show)
             .map((p) => (
