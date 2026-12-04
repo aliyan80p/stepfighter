@@ -114,6 +114,19 @@ export function AmbossLibraryBrowser() {
       setTip({ text: tipEl.dataset.tip, x: Math.min(r.left, window.innerWidth - 340), y: r.bottom + 6 });
       return;
     }
+    const vid = t.closest<HTMLElement>("figure[data-yt]");
+    if (vid && !vid.querySelector("iframe")) {
+      const key = vid.dataset.yt || "";
+      if (/^[A-Za-z0-9_-]{6,20}$/.test(key)) {
+        const f = document.createElement("iframe");
+        f.src = `https://www.youtube-nocookie.com/embed/${key}?autoplay=1&rel=0`;
+        f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+        f.allowFullscreen = true;
+        f.title = vid.textContent || "Video";
+        vid.prepend(f);
+      }
+      return;
+    }
     const fig = t.closest<HTMLElement>("figure[data-img]");
     const img = fig?.querySelector("img");
     if (fig && img) {

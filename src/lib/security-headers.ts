@@ -29,6 +29,7 @@ function csp(): string {
     `img-src 'self' data: blob: ${backend}`,
     `media-src 'self' data: blob: ${backend}`,
     `connect-src 'self' ${backend} https://ai.gateway.lovable.dev https://generativelanguage.googleapis.com`,
+    "frame-src 'self' https://www.youtube-nocookie.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
