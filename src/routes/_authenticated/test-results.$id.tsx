@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { Loader } from "@/components/loader";
 import { TestAnalysisPane } from "./performance.ai-test-analysis";
-import { buildBlockMarkdown, copyText, downloadMarkdown, getClaudeProjectUrl, openClaudeTarget, setClaudeProjectUrl } from "@/lib/ai-study-export";
+import { buildBlockMarkdown, copyText, getClaudeProjectUrl, openClaudeTarget, setClaudeProjectUrl } from "@/lib/ai-study-export";
 
 
 export const Route = createFileRoute("/_authenticated/test-results/$id")({
@@ -180,10 +180,9 @@ function TestResults() {
             <Button
               variant="outline"
               size="sm"
-              onClick={async () => {
-                const { filename, content } = buildBlockMarkdown(data, "missed");
-                await copyText(content);
-                downloadMarkdown(filename, content);
+              onClick={() => {
+                const { content } = buildBlockMarkdown(data, "missed");
+                void copyText(content);
                 openClaudeTarget();
               }}
               className="border-primary/40 text-primary hover:bg-primary/10"
@@ -194,15 +193,14 @@ function TestResults() {
           <Button
             variant="outline"
             size="sm"
-            onClick={async () => {
-              const { filename, content } = buildBlockMarkdown(data, "all");
-              await copyText(content);
-              downloadMarkdown(filename, content);
+            onClick={() => {
+              const { content } = buildBlockMarkdown(data, "all");
+              void copyText(content);
               openClaudeTarget();
             }}
             className="border-primary/40 text-primary hover:bg-primary/10"
           >
-            <Download className="h-4 w-4 mr-1.5" /> Full Block → Claude
+            <Copy className="h-4 w-4 mr-1.5" /> Full Block → Claude
           </Button>
           <Button
             variant="ghost"

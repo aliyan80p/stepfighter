@@ -42,17 +42,17 @@ export function AskClaudeQuestionMenu({
     setTimeout(() => setFeedback(null), 2800);
   };
 
-  const runPreset = async (preset: QuestionPreset, copyOnly = false) => {
+  const runPreset = (preset: QuestionPreset, copyOnly = false) => {
     const prompt = buildQuestionClaudePrompt(question, preset);
     setOpen(false);
     if (copyOnly) {
-      await copyText(prompt);
+      void copyText(prompt);
       flash("Copied for Claude");
       return;
     }
-    const res = await sendToClaude(prompt);
-    if (res.isProject) flash("Opened Project — press Cmd+V");
-    else flash(res.prefilled ? "Opened in Claude" : "Copied — press Cmd+V");
+    const res = sendToClaude(prompt);
+    if (res.isProject) flash("Copied — paste in Claude");
+    else flash(res.prefilled ? "Opened in Claude" : "Copied — paste in Claude");
   };
 
   const saveProject = () => {

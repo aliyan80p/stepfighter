@@ -203,23 +203,23 @@ export function openClaudeTarget(): { isProject: boolean } {
 }
 
 /**
- * Copy prompt to clipboard AND open Claude.ai (your saved Claude Project URL if set,
- * otherwise https://claude.ai/new with `?q=` pre-fill for short prompts).
+ * Copy prompt to clipboard AND open Claude.ai synchronously (so iPad/iOS Safari
+ * never blocks the new tab or Universal Link into the Claude iPad app).
  */
-export async function sendToClaude(prompt: string): Promise<{ prefilled: boolean; copied: boolean; isProject: boolean }> {
-  const copied = await copyText(prompt);
+export function sendToClaude(prompt: string): { prefilled: boolean; isProject: boolean } {
+  void copyText(prompt);
   const projectUrl = getClaudeProjectUrl();
   if (projectUrl && /^https:\/\/claude\.ai\//i.test(projectUrl)) {
     window.open(projectUrl, "_blank", "noopener,noreferrer");
-    return { prefilled: false, copied, isProject: true };
+    return { prefilled: false, isProject: true };
   }
   const encoded = encodeURIComponent(prompt);
   if (encoded.length <= 3200) {
     window.open(`https://claude.ai/new?q=${encoded}`, "_blank", "noopener,noreferrer");
-    return { prefilled: true, copied, isProject: false };
+    return { prefilled: true, isProject: false };
   }
   window.open("https://claude.ai/new", "_blank", "noopener,noreferrer");
-  return { prefilled: false, copied, isProject: false };
+  return { prefilled: false, isProject: false };
 }
 
 export function downloadMarkdown(filename: string, content: string) {

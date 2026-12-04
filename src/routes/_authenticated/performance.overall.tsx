@@ -11,7 +11,7 @@ import {
   BarChart3, PlusCircle, Clock, AlertTriangle, Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { buildWeaknessProfileMarkdown, downloadMarkdown } from "@/lib/ai-study-export";
+import { buildWeaknessProfileMarkdown, copyText, openClaudeTarget } from "@/lib/ai-study-export";
 
 export const Route = createFileRoute("/_authenticated/performance/overall")({
   component: OverallPerformance,
@@ -121,13 +121,14 @@ function OverallPerformance() {
               disabled={!data}
               onClick={() => {
                 if (!data) return;
-                const { filename, content } = buildWeaknessProfileMarkdown(data, activeQbank.name, opt.label);
-                downloadMarkdown(filename, content);
+                const { content } = buildWeaknessProfileMarkdown(data, activeQbank.name, opt.label);
+                void copyText(content);
+                openClaudeTarget();
               }}
               className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-primary/40 bg-primary/10 text-xs font-semibold text-primary hover:bg-primary/15 transition-colors disabled:opacity-40"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              Export for Claude (.md)
+              Send to Claude
             </button>
             <Link
               to="/performance/graphs"
