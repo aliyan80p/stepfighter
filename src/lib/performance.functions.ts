@@ -260,7 +260,9 @@ export const getPeerRanking = createServerFn({ method: "GET" })
       return z > 0 ? 1 - p : p;
     };
 
-    const useGlobalBenchmark = sitePeers <= 1 && globalCnt >= 10;
+    // Always prefer real global question peer benchmarks (corr_taken / ppl_taken) when available
+    // so solo/private QBank users get real USMLE test-taker comparisons instead of tiny local pools.
+    const useGlobalBenchmark = globalCnt >= 10;
     const totalPeers = useGlobalBenchmark ? globalPeerPool : sitePeers;
 
     // percentile: fraction of other peers you beat (0..100)
@@ -420,15 +422,17 @@ export const getPeerCategoryBreakdown = createServerFn({ method: "GET" })
         const peers = m ? Array.from(m.entries()).filter(([uid]) => uid !== userId) : [];
         const g = globalBench.get(catId);
         if (!peers.length && !you && !g) continue;
-        const peerAvg = peers.length
-          ? peers.reduce((a, [, v]) => a + (v.t ? v.c / v.t : 0), 0) / peers.length
-          : g && g.cnt ? g.sum / g.cnt : 0;
+        const peerAvg = g && g.cnt
+          ? g.sum / g.cnt
+          : peers.length
+            ? peers.reduce((a, [, v]) => a + (v.t ? v.c / v.t : 0), 0) / peers.length
+            : 0;
         out.push({
           id: catId,
           name: names.get(catId) ?? `#${catId}`,
           you: you && you.t ? Math.round((you.c / you.t) * 1000) / 10 : null,
           peer: Math.round(peerAvg * 1000) / 10,
-          peerCount: peers.length || (g?.cnt ?? 0),
+          peerCount: (g?.cnt ?? 0) || peers.length,
         });
       }
       return out.sort((a, b) => a.name.localeCompare(b.name));
