@@ -221,16 +221,13 @@ export function buildBlockMarkdown(
   const pct = total ? Math.round((correctCount / total) * 100) : 0;
 
   const lines: string[] = [
-    `# StepFighter USMLE Block Review Pack — ${testName}`,
-    ``,
-    `> **Suggested prompt to paste into Claude:**`,
-    `> "Analyze my performance on this USMLE Step 2 CK block. Identify my top 3 recurring weak patterns or cognitive traps (e.g., misreading stems, knowledge gaps, second-guessing), give me a rapid-review high-yield summary of every missed concept, and create 5 targeted Anki flashcards for my biggest gaps."`,
+    `# StepFighter USMLE Block — ${testName}`,
     ``,
     `## Block Summary`,
     `- **Test ID:** ${test.id}`,
     `- **Score:** ${correctCount}/${total} (${pct}%)`,
     `- **Incorrect:** ${wrongCount} | **Omitted:** ${omittedCount}`,
-    `- **Exported Questions:** ${selectedItems.length} (${filter === "missed" ? "Incorrect & Omitted only" : "Full Block"})`,
+    `- **Included Questions:** ${selectedItems.length} (${filter === "missed" ? "Incorrect & Omitted only" : "Full Block"})`,
     ``,
     `---`,
     ``,

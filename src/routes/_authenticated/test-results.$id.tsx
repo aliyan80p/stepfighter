@@ -183,10 +183,11 @@ function TestResults() {
               onClick={() => {
                 const { filename, content } = buildBlockMarkdown(data, "missed");
                 downloadMarkdown(filename, content);
+                window.open("https://claude.ai/new", "_blank", "noopener,noreferrer");
               }}
               className="border-primary/40 text-primary hover:bg-primary/10"
             >
-              <Sparkles className="h-4 w-4 mr-1.5" /> Missed for Claude (.md)
+              <Sparkles className="h-4 w-4 mr-1.5" /> Missed → Claude
             </Button>
           )}
           <Button
@@ -195,9 +196,11 @@ function TestResults() {
             onClick={() => {
               const { filename, content } = buildBlockMarkdown(data, "all");
               downloadMarkdown(filename, content);
+              window.open("https://claude.ai/new", "_blank", "noopener,noreferrer");
             }}
+            className="border-primary/40 text-primary hover:bg-primary/10"
           >
-            <Download className="h-4 w-4 mr-1.5" /> Full Block (.md)
+            <Download className="h-4 w-4 mr-1.5" /> Full Block → Claude
           </Button>
           <Button size="sm" onClick={() => navigate({ to: "/test/$id", params: { id } })}>
             <CheckCircle2 className="h-4 w-4 mr-1.5" /> Review
