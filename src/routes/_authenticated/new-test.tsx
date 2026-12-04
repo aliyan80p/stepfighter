@@ -256,32 +256,7 @@ function NewTest() {
   );
   const cmsMode = cmsSelectedOptions.length > 0 && cmsSelectedOptions.length === selectedQbankOptions.length;
 
-  const availableTabs: Record<Tab, boolean> = {
-    courses: true,
-    qbank: hasCourse,
-    subjects: hasQbank,
-    systems: hasQbank && !cmsMode,
-    topics: (hasSubject || hasSystem) && !cmsMode,
-  };
-
   const questionMeta = data?.questionMeta ?? [];
-
-  useEffect(() => {
-    if (cmsMode && (openTab === "systems" || openTab === "topics")) setOpenTab("subjects");
-    if (cmsMode) {
-      if (systemIds.length) setSystemIds([]);
-      if (topicNames.length) setTopicNames([]);
-      if (subjectIds.length) setSubjectIds([]);
-    } else {
-      if (cmsFormSources.length) setCmsFormSources([]);
-    }
-  }, [cmsMode]);
-
-  useEffect(() => {
-    if (!cmsMode) return;
-    const valid = new Set(cmsSelectedOptions.flatMap((o) => o.cmsForms!.map((f) => f.source)));
-    setCmsFormSources((v) => v.filter((s) => valid.has(s)));
-  }, [cmsMode, cmsSelectedOptions]);
 
   const filteredSystems = useMemo(() => {
     if (!data) return [];
@@ -309,6 +284,39 @@ function NewTest() {
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [data, questionMeta, subjectIds, systemIds, hasSubject, hasSystem]);
+
+  const hasAnySystems = !data || filteredSystems.length > 0;
+  const hasAnyTopics = !data || filteredTopics.length > 0;
+
+  const availableTabs: Record<Tab, boolean> = {
+    courses: true,
+    qbank: hasCourse,
+    subjects: hasQbank,
+    systems: hasQbank && !cmsMode && hasAnySystems,
+    topics: (hasSubject || hasSystem) && !cmsMode && hasAnyTopics,
+  };
+
+  useEffect(() => {
+    if (cmsMode && (openTab === "systems" || openTab === "topics")) setOpenTab("subjects");
+    if (cmsMode) {
+      if (systemIds.length) setSystemIds([]);
+      if (topicNames.length) setTopicNames([]);
+      if (subjectIds.length) setSubjectIds([]);
+    } else {
+      if (cmsFormSources.length) setCmsFormSources([]);
+    }
+  }, [cmsMode]);
+
+  useEffect(() => {
+    if (openTab === "topics" && data && filteredTopics.length === 0) setOpenTab("subjects");
+    if (openTab === "systems" && data && filteredSystems.length === 0) setOpenTab("subjects");
+  }, [openTab, data, filteredTopics.length, filteredSystems.length]);
+
+  useEffect(() => {
+    if (!cmsMode) return;
+    const valid = new Set(cmsSelectedOptions.flatMap((o) => o.cmsForms!.map((f) => f.source)));
+    setCmsFormSources((v) => v.filter((s) => valid.has(s)));
+  }, [cmsMode, cmsSelectedOptions]);
 
   const subjectItems = useMemo(() => {
     if (!data) return [];
@@ -873,6 +881,7 @@ function NewTest() {
                 selectAll={() => setSubjectIds((data?.subjects ?? []).map((s) => s.id))}
                 clearAll={() => setSubjectIds([])}
                 columns={3}
+                scrollable={subjectItems.filter((s) => (s.count ?? 0) > 0).length > 15}
               />
             )}
             {openTab === "systems" && (
