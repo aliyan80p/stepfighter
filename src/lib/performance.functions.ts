@@ -57,19 +57,19 @@ export const getPerformanceGraphs = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const since = new Date(Date.now() - data.days * 86_400_000);
 
-    // Resolve question set if sources filter is active
-    let sourceQIds: number[] | null = null;
+    // Resolve question set if sources filter is active (filter in-memory to avoid PostgREST URI length limits on 3,500+ IDs)
+    let sourceQIdSet: Set<number> | null = null;
     if (data.sources && data.sources.length) {
       const { data: qs } = await supabase
         .from("questions")
-        .select("id,subject_id,system_id")
+        .select("id")
         .eq("qbank_id", data.qbankId)
         .in("source", data.sources)
         .limit(50000);
-      sourceQIds = (qs ?? []).map((r) => r.id);
+      sourceQIdSet = new Set((qs ?? []).map((r) => r.id));
     }
 
-    let atq = supabase
+    const { data: rawAttempts, error } = await supabase
       .from("attempts")
       .select("question_id,is_correct,selected_answer,created_at,time_seconds")
       .eq("user_id", userId)
@@ -77,12 +77,10 @@ export const getPerformanceGraphs = createServerFn({ method: "GET" })
       .gte("created_at", since.toISOString())
       .order("created_at", { ascending: true })
       .limit(50000);
-    if (sourceQIds) {
-      if (!sourceQIds.length) atq = atq.eq("question_id", -1);
-      else atq = atq.in("question_id", sourceQIds);
-    }
-    const { data: attempts, error } = await atq;
     if (error) throw internalError(error);
+    const attempts = sourceQIdSet
+      ? (rawAttempts ?? []).filter((a) => sourceQIdSet!.has(a.question_id))
+      : (rawAttempts ?? []);
 
     // question -> subject/system map (only for attempted qs)
     const attemptedIds = Array.from(new Set((attempts ?? []).map((a) => a.question_id)));
@@ -193,7 +191,7 @@ export const getPeerRanking = createServerFn({ method: "GET" })
     const { userId } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    let sourceQIds: number[] | null = null;
+    let sourceQIdSet: Set<number> | null = null;
     if (data.sources && data.sources.length) {
       const { data: qs } = await supabaseAdmin
         .from("questions")
@@ -201,20 +199,18 @@ export const getPeerRanking = createServerFn({ method: "GET" })
         .eq("qbank_id", data.qbankId)
         .in("source", data.sources)
         .limit(50000);
-      sourceQIds = (qs ?? []).map((r) => r.id);
+      sourceQIdSet = new Set((qs ?? []).map((r) => r.id));
     }
 
-    let q = supabaseAdmin
+    const { data: rawRows, error } = await supabaseAdmin
       .from("attempts")
       .select("user_id,question_id,is_correct,selected_answer")
       .eq("qbank_id", data.qbankId)
       .limit(500000);
-    if (sourceQIds) {
-      if (!sourceQIds.length) q = q.eq("question_id", -1);
-      else q = q.in("question_id", sourceQIds);
-    }
-    const { data: rows, error } = await q;
     if (error) throw internalError(error);
+    const rows = sourceQIdSet
+      ? (rawRows ?? []).filter((r) => sourceQIdSet!.has(r.question_id))
+      : (rawRows ?? []);
 
     const perUser = new Map<string, { correct: number; total: number; unique: Set<number> }>();
     for (const r of rows ?? []) {
@@ -324,14 +320,14 @@ export const getPeerCategoryBreakdown = createServerFn({ method: "GET" })
 
     if (!ids.length) return { subjects: [], systems: [] };
 
-    let aQuery = supabaseAdmin
+    const idSet = new Set(ids);
+    const { data: rawRows, error: aErr } = await supabaseAdmin
       .from("attempts")
       .select("user_id,question_id,is_correct")
       .eq("qbank_id", data.qbankId)
-      .in("question_id", ids)
       .limit(500000);
-    const { data: rows, error: aErr } = await aQuery;
     if (aErr) throw new Error(aErr.message);
+    const rows = (rawRows ?? []).filter((r) => idSet.has(r.question_id));
 
     // per (category, user) totals
     type Agg = Map<number, Map<string, { c: number; t: number }>>;
