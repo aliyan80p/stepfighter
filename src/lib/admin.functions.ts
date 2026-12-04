@@ -197,29 +197,17 @@ export type AdminUserRow = {
 };
 
 async function purgeUserDataAndAuth(supabaseAdmin: any, targetUserId: string) {
-  const userTables = [
-    "flashcard_reviews",
-    "flashcards",
-    "flashcard_decks",
-    "question_highlights",
-    "question_notes",
-    "library_user_data",
-    "bookmarks",
-    "attempts",
-    "tests",
-    "feedback",
-    "login_otps",
-    "qbank_resets",
-    "admin_access",
-    "user_roles",
-    "user_entitlements",
-  ];
-  for (const table of userTables) {
-    await supabaseAdmin.from(table).delete().eq("user_id", targetUserId);
-  }
-  await supabaseAdmin.from("profiles").delete().eq("id", targetUserId);
+  // Most user tables (attempts, tests, bookmarks, flashcards, profiles, user_roles, etc.)
+  // have ON DELETE CASCADE from auth.users. Only delete non-FK helper tables first to stay
+  // well within Cloudflare Workers' subrequest limit.
+  await Promise.all([
+    supabaseAdmin.from("question_highlights").delete().eq("user_id", targetUserId),
+    supabaseAdmin.from("library_user_data").delete().eq("user_id", targetUserId),
+    supabaseAdmin.from("flashcard_reviews").delete().eq("user_id", targetUserId),
+    supabaseAdmin.from("flashcard_decks").delete().eq("user_id", targetUserId),
+  ]);
   const { error } = await supabaseAdmin.auth.admin.deleteUser(targetUserId);
-  if (error) throw internalError(error);
+  if (error) throw new Error(error.message || "Failed to delete user");
 }
 
 export const listUsers = createServerFn({ method: "GET" })
@@ -338,10 +326,28 @@ export const deleteAllNonAdminUsers = createServerFn({ method: "POST" })
     if (authErr) throw new Error(authErr.message);
 
     const targets = (authList?.users ?? []).filter((u) => !adminIds.has(u.id));
+    if (targets.length === 0) {
+      return { ok: true, deletedCount: 0, keptAdmins: adminIds.size };
+    }
+    const targetIds = targets.map((u) => u.id);
+
+    // Batch-clean non-FK helper tables in 4 single calls (all other tables ON DELETE CASCADE from auth.users)
+    await Promise.all([
+      (supabaseAdmin as any).from("question_highlights").delete().in("user_id", targetIds),
+      (supabaseAdmin as any).from("library_user_data").delete().in("user_id", targetIds),
+      supabaseAdmin.from("flashcard_reviews").delete().in("user_id", targetIds),
+      supabaseAdmin.from("flashcard_decks").delete().in("user_id", targetIds),
+    ]);
+
     let deletedCount = 0;
+    const failed: string[] = [];
     for (const u of targets) {
-      await purgeUserDataAndAuth(supabaseAdmin, u.id);
-      deletedCount++;
+      const { error } = await supabaseAdmin.auth.admin.deleteUser(u.id);
+      if (error) failed.push(`${u.email ?? u.id}: ${error.message}`);
+      else deletedCount++;
+    }
+    if (failed.length && deletedCount === 0) {
+      throw new Error(failed[0]);
     }
     return { ok: true, deletedCount, keptAdmins: adminIds.size };
   });
