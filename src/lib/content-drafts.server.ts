@@ -9,7 +9,7 @@
 import { getRequestHeader } from "@tanstack/react-start/server";
 import type { DraftEntity } from "./content-apply.server";
 
-const DEFAULT_LIVE_HOSTS = ["stepfighter.com", "www.stepfighter.com"];
+const DEFAULT_LIVE_HOSTS = ["stepfighter.com", "www.stepfighter.com", "stepfighter.aliyan80p.workers.dev"];
 
 export function liveHosts(): string[] {
   const raw = process.env["LIVE_HOSTS"];
