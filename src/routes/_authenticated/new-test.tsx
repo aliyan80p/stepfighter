@@ -52,12 +52,12 @@ const NBME_COUNTS: Record<string, number> = {
 const STEP2_AMBOSS: Array<{ source: string; name: string; count: number; subgroup: string }> = [
   { source: "AMB_main",            name: "AMBOSS Step 2 CK — Main QBank",     count: 3509, subgroup: "Main QBank" },
   { source: "AMB_HY_200",          name: "200 Concepts in Every Step 2 Exam", count: 200,  subgroup: "High-Yield" },
-  { source: "AMB_HY_ETHICS",       name: "Ethics",                            count: 114,  subgroup: "High-Yield" },
-  { source: "AMB_HY_RISK",         name: "Risk Factors",                      count: 108,  subgroup: "High-Yield" },
-  { source: "AMB_HY_TABLES_DO",    name: "Table-Based Questions (DO)",        count: 94,   subgroup: "High-Yield" },
-  { source: "AMB_HY_SCREEN_DO",    name: "Screening & Vaccination (DO)",      count: 86,   subgroup: "High-Yield" },
-  { source: "AMB_HY_NUTRITION_DO", name: "Nutrition (DO)",                    count: 61,   subgroup: "High-Yield" },
-  { source: "AMB_HY_SAFETY",       name: "Patient Safety & Quality Improvement", count: 46, subgroup: "High-Yield" },
+  { source: "AMB_HY_ETHICS",       name: "Ethics (Regular)",                   count: 114,  subgroup: "High-Yield" },
+  { source: "AMB_HY_RISK",         name: "Risk Factors (Regular)",             count: 108,  subgroup: "High-Yield" },
+  { source: "AMB_HY_TABLES",       name: "Table-Based Questions (Regular)",   count: 94,   subgroup: "High-Yield" },
+  { source: "AMB_HY_SCREEN",       name: "Screening & Vaccination (Regular)", count: 84,   subgroup: "High-Yield" },
+  { source: "AMB_HY_NUTRITION",    name: "Nutrition (Regular)",               count: 61,   subgroup: "High-Yield" },
+  { source: "AMB_HY_SAFETY",       name: "Patient Safety & Quality Improvement (Regular)", count: 46, subgroup: "High-Yield" },
 ];
 const STEP2_CMS: Array<{ specialty: string; tag: string; forms: number[] }> = [
   { specialty: "Internal Medicine",  tag: "IM",   forms: [5, 6, 7, 8, 9, 10] },
