@@ -284,10 +284,7 @@ export const revokeAdminAccess = createServerFn({ method: "POST" })
       .eq("user_id", data.userId)
       .maybeSingle();
     if (target?.is_super) {
-      const { data: iAmSuper } = await context.supabase.rpc("is_super_admin", {
-        _user_id: context.userId,
-      });
-      if (!iAmSuper) throw new Error("Only a super admin can remove a super admin");
+      throw new Error("Super admin accounts are protected and cannot be removed.");
     }
 
     await supabaseAdmin.from("admin_access").delete().eq("user_id", data.userId);

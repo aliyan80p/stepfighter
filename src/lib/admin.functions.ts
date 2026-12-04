@@ -444,6 +444,14 @@ export const setAdminRole = createServerFn({ method: "POST" })
       const { error } = await supabaseAdmin.from("user_roles").upsert({ user_id: data.userId, role: "admin" }, { onConflict: "user_id,role" });
       if (error) throw internalError(error);
     } else {
+      const { data: accessRow } = await supabaseAdmin
+        .from("admin_access")
+        .select("is_super")
+        .eq("user_id", data.userId)
+        .maybeSingle();
+      if (accessRow?.is_super) {
+        throw new Error("Super admin accounts are protected and cannot be demoted.");
+      }
       const { error } = await supabaseAdmin.from("user_roles").delete().eq("user_id", data.userId).eq("role", "admin");
       if (error) throw internalError(error);
     }

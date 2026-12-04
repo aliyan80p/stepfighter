@@ -135,7 +135,7 @@ export function AdminsTab({ isSuper }: { isSuper: boolean }) {
               key={row.user_id}
               row={row}
               courses={courses}
-              canEdit={isSuper || !row.is_super}
+              canEdit={!row.is_super && isSuper}
               onSave={savePerms}
               onRemove={remove}
             />
@@ -173,11 +173,15 @@ function AdminRow({
             {row.is_super ? "Full access (super admin)" : "Sub-admin"}
           </div>
         </div>
-        {canEdit && (
+        {row.is_super ? (
+          <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+            <ShieldCheck className="h-3.5 w-3.5" /> Protected
+          </span>
+        ) : canEdit ? (
           <Button size="sm" variant="ghost" className="text-destructive" onClick={() => onRemove(row)}>
             <Trash2 className="h-4 w-4 mr-1" /> Remove
           </Button>
-        )}
+        ) : null}
       </div>
 
       {!row.is_super && (
