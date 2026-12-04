@@ -1054,12 +1054,22 @@ export const getScorePredictorData = createServerFn({ method: "GET" })
 // ============ Full Progress Snapshot for Claude Study Coach ============
 export const getFullProgressForClaude = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ qbankId: qb() }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({
+      qbankId: qb(),
+      sources: z.array(z.string()).optional(),
+    }).parse(d),
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    const sourcesFilter = data.sources && data.sources.length ? data.sources : null;
+    const sourceSet = sourcesFilter ? new Set(sourcesFilter) : null;
+
+    let totalQuery = supabase.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", data.qbankId);
+    if (sourcesFilter) totalQuery = totalQuery.in("source", sourcesFilter);
 
     const [totalRes, attemptsRes, testsRes, subjectsRes, systemsRes] = await Promise.all([
-      supabase.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", data.qbankId),
+      totalQuery,
       supabase
         .from("attempts")
         .select("question_id,is_correct,selected_answer,time_seconds,created_at")
@@ -1079,7 +1089,29 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
       supabase.from("systems").select("id,name").eq("qbank_id", data.qbankId),
     ]);
 
-    const attempts = attemptsRes.data ?? [];
+    const rawAttempts = attemptsRes.data ?? [];
+    const allAttemptedIds = Array.from(new Set(rawAttempts.map((a) => a.question_id)));
+    const qMetaRows: Array<{ id: number; subject_id: number | null; system_id: number | null; title: string | null; source: string | null }> = [];
+    for (let i = 0; i < allAttemptedIds.length; i += 500) {
+      const chunk = allAttemptedIds.slice(i, i + 500);
+      const { data: rows } = await supabase
+        .from("questions")
+        .select("id,subject_id,system_id,title,source")
+        .eq("qbank_id", data.qbankId)
+        .in("id", chunk);
+      if (rows) qMetaRows.push(...rows);
+    }
+    const qMap = new Map(qMetaRows.map((q) => [q.id, q]));
+
+    // When a specific QBank filter is active, keep only attempts belonging to those sources.
+    // When viewing "All QBanks" (sourceSet === null), exclude NBME/UWSA from daily QBank timing/accuracy.
+    const isSaSource = (s: string) => /^(NBME\d+|SA\d+)$/i.test(s);
+    const attempts = rawAttempts.filter((a) => {
+      const src = (qMap.get(a.question_id)?.source ?? "main").trim();
+      if (sourceSet) return sourceSet.has(src);
+      return true;
+    });
+
     // Track latest attempt per question, answer changes across retries, and timing stats
     const latestByQ = new Map<number, { is_correct: boolean; created_at: string; time_seconds: number | null }>();
     const perQHistory = new Map<number, Array<{ correct: boolean; answered: boolean }>>();
@@ -1092,11 +1124,15 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
     let slowMisses = 0;
 
     for (const a of attempts) {
+      const src = (qMap.get(a.question_id)?.source ?? "main").trim();
       const answered = a.selected_answer != null;
       const isCorr = Boolean(a.is_correct);
       const tSec = typeof a.time_seconds === "number" && a.time_seconds > 0 && a.time_seconds < 1200 ? a.time_seconds : null;
 
       latestByQ.set(a.question_id, { is_correct: isCorr, created_at: a.created_at, time_seconds: tSec });
+
+      // When viewing All QBanks, exclude NBME/UWSA from QBank timing & answer-change habits
+      if (!sourceSet && isSaSource(src)) continue;
 
       const hist = perQHistory.get(a.question_id) ?? [];
       hist.push({ correct: isCorr, answered });
@@ -1129,21 +1165,8 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
       }
     }
 
-    const uniqueIds = Array.from(latestByQ.keys());
-    const qMetaRows: Array<{ id: number; subject_id: number | null; system_id: number | null; title: string | null; source: string | null }> = [];
-    for (let i = 0; i < uniqueIds.length; i += 500) {
-      const chunk = uniqueIds.slice(i, i + 500);
-      const { data: rows } = await supabase
-        .from("questions")
-        .select("id,subject_id,system_id,title,source")
-        .eq("qbank_id", data.qbankId)
-        .in("id", chunk);
-      if (rows) qMetaRows.push(...rows);
-    }
-
     const subjMap = new Map((subjectsRes.data ?? []).map((s) => [s.id, s.name]));
     const sysMap = new Map((systemsRes.data ?? []).map((s) => [s.id, s.name]));
-    const qMap = new Map(qMetaRows.map((q) => [q.id, q]));
 
     const bySubj = new Map<string, { correct: number; total: number }>();
     const bySys = new Map<string, { correct: number; total: number }>();
@@ -1156,11 +1179,11 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
 
     for (const [qid, st] of latestByQ.entries()) {
       const meta = qMap.get(qid);
-      const src = (meta?.source ?? "").trim();
-      const isSelfAssessment = /^(NBME\d+|SA\d+)$/i.test(src);
+      const src = (meta?.source ?? "main").trim();
+      const isSelfAssessment = isSaSource(src);
 
-      // Keep NBME / UWSA Self-Assessments strictly separate from daily QBank learning stats
-      if (isSelfAssessment) {
+      // In All-QBanks view, keep NBME / UWSA Self-Assessments strictly separate from daily QBank stats
+      if (!sourceSet && isSelfAssessment) {
         const cur = byAssessment.get(src) ?? { correct: 0, total: 0 };
         cur.total++;
         if (st.is_correct) cur.correct++;

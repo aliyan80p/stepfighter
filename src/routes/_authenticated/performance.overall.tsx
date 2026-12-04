@@ -114,8 +114,8 @@ function OverallPerformance() {
   });
 
   const { data: fullProgress } = useQuery({
-    queryKey: ["full-progress-claude", activeQbankId],
-    queryFn: () => fullProgressFn({ data: { qbankId: activeQbankId } }),
+    queryKey: ["full-progress-claude", opt.qbankId, opt.sources?.join(",") ?? "all"],
+    queryFn: () => fullProgressFn({ data: { qbankId: opt.qbankId, sources: opt.sources } }),
     staleTime: 2 * 60_000,
   });
 
@@ -141,7 +141,7 @@ function OverallPerformance() {
               disabled={!data && !fullProgress}
               onClick={() => {
                 const content = fullProgress
-                  ? buildFullProgressMarkdown(fullProgress, activeQbank.name)
+                  ? buildFullProgressMarkdown(fullProgress, activeQbank.name, opt.sources ? opt.label : undefined)
                   : data
                     ? buildWeaknessProfileMarkdown(data, activeQbank.name, opt.label).content
                     : "";

@@ -409,14 +409,15 @@ export type FullProgressSnapshot = {
   recentMissed: Array<{ id: number; subject: string; system: string; topic: string; timeSec?: number | null }>;
 };
 
-export function buildFullProgressMarkdown(p: FullProgressSnapshot, qbankName: string): string {
+export function buildFullProgressMarkdown(p: FullProgressSnapshot, qbankName: string, scopeLabel?: string): string {
   const completionPct = p.totalQuestions ? Math.round((p.attemptedUnique / p.totalQuestions) * 100) : 0;
   const t = p.timing;
   const ch = p.answerChanges;
   const sas = p.selfAssessments ?? [];
+  const scopeTag = scopeLabel ? `${qbankName} — ${scopeLabel}` : `${qbankName} (All QBanks, Excludes NBME/UWSA Exams)`;
 
   const lines: string[] = [
-    `# [QBANK LEARNING PROGRESS] ${qbankName} (Excludes NBME/UWSA Exams)`,
+    `# [QBANK LEARNING PROGRESS] ${scopeTag}`,
     ``,
     `> **Coach Instructions:** This is my **daily QBank learning data only** (NBME/UWSA exam checkpoints are tracked separately). Using my accuracy, timing, answer-change habits, and weakest topics below: (1) diagnose my top error types (Knowledge Gap vs. Fast Stem Misread <35s vs. Slow Overthinking >110s vs. Second-Guessing), (2) rank the top 5 topics/systems to review first for maximum score gain, and (3) build a focused 7-day action plan.`,
     ``,
