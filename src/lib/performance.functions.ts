@@ -191,16 +191,34 @@ export const getPeerRanking = createServerFn({ method: "GET" })
     const { userId } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    let sourceQIdSet: Set<number> | null = null;
+    let qQuery = supabaseAdmin
+      .from("questions")
+      .select("id,ppl_taken,corr_taken")
+      .eq("qbank_id", data.qbankId)
+      .limit(50000);
     if (data.sources && data.sources.length) {
-      const { data: qs } = await supabaseAdmin
-        .from("questions")
-        .select("id")
-        .eq("qbank_id", data.qbankId)
-        .in("source", data.sources)
-        .limit(50000);
-      sourceQIdSet = new Set((qs ?? []).map((r) => r.id));
+      qQuery = qQuery.in("source", data.sources);
     }
+    const { data: qs } = await qQuery;
+    const sourceQIdSet = data.sources && data.sources.length
+      ? new Set((qs ?? []).map((r) => r.id))
+      : null;
+
+    // Global peer benchmark from question-level corr_taken / ppl_taken (skips NBME/CMS placeholder 1/100 rows)
+    let globalSum = 0;
+    let globalCnt = 0;
+    let globalPplSum = 0;
+    for (const q of qs ?? []) {
+      const ppl = Number(q.ppl_taken ?? 0);
+      const corr = Number(q.corr_taken ?? 0);
+      if (ppl > 0 && corr >= 0 && corr <= ppl && !(ppl === 100 && corr <= 1)) {
+        globalSum += corr / ppl;
+        globalCnt++;
+        globalPplSum += ppl;
+      }
+    }
+    const globalMean = globalCnt ? globalSum / globalCnt : 0;
+    const globalPeerPool = globalCnt ? Math.max(100, Math.round(globalPplSum / globalCnt)) : 0;
 
     const { data: rawRows, error } = await supabaseAdmin
       .from("attempts")
@@ -227,30 +245,53 @@ export const getPeerRanking = createServerFn({ method: "GET" })
       answered: v.unique.size,
       attempts: v.total,
     }));
-    const totalPeers = stats.length;
+    const sitePeers = stats.length;
 
     const you = perUser.get(userId);
     const yourAccuracy = you && you.total ? you.correct / you.total : 0;
     const yourAnswered = you ? you.unique.size : 0;
     const yourAttempts = you?.total ?? 0;
 
+    // Normal CDF helper for global question-benchmark percentile when site has <=1 peer
+    const normalCdf = (z: number) => {
+      const t = 1 / (1 + 0.2316419 * Math.abs(z));
+      const d = 0.3989423 * Math.exp((-z * z) / 2);
+      const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+      return z > 0 ? 1 - p : p;
+    };
+
+    const useGlobalBenchmark = sitePeers <= 1 && globalCnt >= 10;
+    const totalPeers = useGlobalBenchmark ? globalPeerPool : sitePeers;
+
     // percentile: fraction of other peers you beat (0..100)
     const otherPeers = stats.filter((s) => s.uid !== userId);
-    const beatOn = (val: number, key: "accuracy" | "answered" | "attempts") =>
-      otherPeers.length > 0
+    const beatOn = (val: number, key: "accuracy" | "answered" | "attempts") => {
+      if (useGlobalBenchmark) {
+        if (key === "accuracy") {
+          if (yourAttempts === 0) return 0;
+          const z = (val - globalMean) / 0.11;
+          return Math.max(1, Math.min(99, Math.round(normalCdf(z) * 100)));
+        }
+        return 0;
+      }
+      return otherPeers.length > 0
         ? Math.round((otherPeers.filter((s) => s[key] < val).length / otherPeers.length) * 100)
         : 0;
+    };
 
-    const meanAccuracy = totalPeers ? stats.reduce((a, s) => a + s.accuracy, 0) / totalPeers : 0;
-    const meanAnswered = totalPeers ? stats.reduce((a, s) => a + s.answered, 0) / totalPeers : 0;
-    const meanAttempts = totalPeers ? stats.reduce((a, s) => a + s.attempts, 0) / totalPeers : 0;
+    const meanAccuracy = useGlobalBenchmark
+      ? globalMean
+      : sitePeers ? stats.reduce((a, s) => a + s.accuracy, 0) / sitePeers : 0;
+    const meanAnswered = sitePeers ? stats.reduce((a, s) => a + s.answered, 0) / sitePeers : 0;
+    const meanAttempts = sitePeers ? stats.reduce((a, s) => a + s.attempts, 0) / sitePeers : 0;
 
     const sortedAcc = [...stats].sort((a, b) => a.accuracy - b.accuracy);
-    const mid = Math.floor(totalPeers / 2);
-    const median =
-      totalPeers === 0
+    const mid = Math.floor(sitePeers / 2);
+    const median = useGlobalBenchmark
+      ? globalMean
+      : sitePeers === 0
         ? 0
-        : totalPeers % 2 === 1
+        : sitePeers % 2 === 1
           ? sortedAcc[mid].accuracy
           : (sortedAcc[mid - 1].accuracy + sortedAcc[mid].accuracy) / 2;
 
@@ -299,10 +340,10 @@ export const getPeerCategoryBreakdown = createServerFn({ method: "GET" })
     const { userId } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // Resolve question set + subject/system mapping
+    // Resolve question set + subject/system mapping + global question peer stats
     let qQuery = supabaseAdmin
       .from("questions")
-      .select("id,subject_id,system_id")
+      .select("id,subject_id,system_id,ppl_taken,corr_taken")
       .eq("qbank_id", data.qbankId)
       .limit(100000);
     if (data.sources?.length) qQuery = qQuery.in("source", data.sources);
@@ -311,11 +352,28 @@ export const getPeerCategoryBreakdown = createServerFn({ method: "GET" })
 
     const qSubject = new Map<number, number | null>();
     const qSystem = new Map<number, number | null>();
+    const globalSubj = new Map<number, { sum: number; cnt: number }>();
+    const globalSys = new Map<number, { sum: number; cnt: number }>();
     const ids: number[] = [];
     for (const q of qs ?? []) {
       qSubject.set(q.id, q.subject_id);
       qSystem.set(q.id, q.system_id);
       ids.push(q.id);
+      const ppl = Number(q.ppl_taken ?? 0);
+      const corr = Number(q.corr_taken ?? 0);
+      if (ppl > 0 && corr >= 0 && corr <= ppl && !(ppl === 100 && corr <= 1)) {
+        const pct = corr / ppl;
+        if (q.subject_id != null) {
+          const cur = globalSubj.get(q.subject_id) ?? { sum: 0, cnt: 0 };
+          cur.sum += pct; cur.cnt++;
+          globalSubj.set(q.subject_id, cur);
+        }
+        if (q.system_id != null) {
+          const cur = globalSys.get(q.system_id) ?? { sum: 0, cnt: 0 };
+          cur.sum += pct; cur.cnt++;
+          globalSys.set(q.system_id, cur);
+        }
+      }
     }
 
     if (!ids.length) return { subjects: [], systems: [] };
@@ -353,27 +411,33 @@ export const getPeerCategoryBreakdown = createServerFn({ method: "GET" })
     const subjectName = new Map((subjectsRows ?? []).map((s) => [s.id, s.name]));
     const systemName = new Map((systemsRows ?? []).map((s) => [s.id, s.name]));
 
-    const build = (agg: Agg, names: Map<number, string>) => {
+    const build = (agg: Agg, globalBench: Map<number, { sum: number; cnt: number }>, names: Map<number, string>) => {
+      const catIds = new Set<number>([...agg.keys(), ...globalBench.keys()]);
       const out: { id: number; name: string; you: number | null; peer: number; peerCount: number }[] = [];
-      for (const [catId, m] of agg.entries()) {
-        const you = m.get(userId);
-        const peers = Array.from(m.entries()).filter(([uid]) => uid !== userId);
-        if (!peers.length && !you) continue;
+      for (const catId of catIds) {
+        const m = agg.get(catId);
+        const you = m?.get(userId);
+        const peers = m ? Array.from(m.entries()).filter(([uid]) => uid !== userId) : [];
+        const g = globalBench.get(catId);
+        if (!peers.length && !you && !g) continue;
         const peerAvg = peers.length
           ? peers.reduce((a, [, v]) => a + (v.t ? v.c / v.t : 0), 0) / peers.length
-          : 0;
+          : g && g.cnt ? g.sum / g.cnt : 0;
         out.push({
           id: catId,
           name: names.get(catId) ?? `#${catId}`,
           you: you && you.t ? Math.round((you.c / you.t) * 1000) / 10 : null,
           peer: Math.round(peerAvg * 1000) / 10,
-          peerCount: peers.length,
+          peerCount: peers.length || (g?.cnt ?? 0),
         });
       }
       return out.sort((a, b) => a.name.localeCompare(b.name));
     };
 
-    return { subjects: build(subjAgg, subjectName), systems: build(sysAgg, systemName) };
+    return {
+      subjects: build(subjAgg, globalSubj, subjectName),
+      systems: build(sysAgg, globalSys, systemName),
+    };
   });
 
 // ============ Performance Charts (per-test scores) ============
