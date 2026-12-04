@@ -6,9 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { toast } from "sonner";
 import { GraduationCap, Plus } from "lucide-react";
 import { listCourses, saveCourse, type CourseRow } from "@/lib/admin-content.functions";
+import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
 type Draft = { id?: number; slug: string; name: string; description: string };
 
@@ -17,9 +17,11 @@ export function CoursesTab() {
   const saveFn = useServerFn(saveCourse);
   const q = useQuery({ queryKey: ["admin-courses"], queryFn: () => listFn() });
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [status, setStatus] = useState<AdminStatus>(null);
 
   const save = async () => {
     if (!draft) return;
+    setStatus(null);
     try {
       await saveFn({
         data: {
@@ -31,8 +33,8 @@ export function CoursesTab() {
       });
       setDraft(null);
       q.refetch();
-      toast.success("Saved");
-    } catch (e) { toast.error((e as Error).message); }
+      setStatus({ kind: "ok", text: "Course saved." });
+    } catch (e) { setStatus({ kind: "err", text: (e as Error).message }); }
   };
 
   const edit = (c: CourseRow) =>
@@ -46,6 +48,7 @@ export function CoursesTab() {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
+        <AdminStatusBanner status={status} onDismiss={() => setStatus(null)} />
         {draft ? (
           <div className="space-y-3 border rounded-md p-4">
             <div>

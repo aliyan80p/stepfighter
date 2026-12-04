@@ -5,9 +5,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { toast } from "sonner";
 import { Tags, Search } from "lucide-react";
 import { listQbanks, listTopics, renameTopic } from "@/lib/admin-content.functions";
+import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
 export function TopicsTab() {
   const qbanksFn = useServerFn(listQbanks);
@@ -19,6 +19,7 @@ export function TopicsTab() {
   const [term, setTerm] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [editing, setEditing] = useState<{ from: string; to: string } | null>(null);
+  const [status, setStatus] = useState<AdminStatus>(null);
 
   useEffect(() => {
     if (qbankId === null && qbanksQ.data?.rows.length) setQbankId(qbanksQ.data.rows[0].id);
@@ -32,12 +33,13 @@ export function TopicsTab() {
 
   const save = async () => {
     if (!editing || qbankId === null) return;
+    setStatus(null);
     try {
       await renameFn({ data: { qbank_id: qbankId, from: editing.from, to: editing.to } });
       setEditing(null);
       topicsQ.refetch();
-      toast.success("Topic renamed on every question that used it");
-    } catch (e) { toast.error((e as Error).message); }
+      setStatus({ kind: "ok", text: "Topic renamed on every question that used it." });
+    } catch (e) { setStatus({ kind: "err", text: (e as Error).message }); }
   };
 
   return (
@@ -46,6 +48,7 @@ export function TopicsTab() {
         <CardTitle className="flex items-center gap-2"><Tags className="h-5 w-5" /> Topics</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
+        <AdminStatusBanner status={status} onDismiss={() => setStatus(null)} />
         <form
           onSubmit={(e) => { e.preventDefault(); setSubmitted(term); }}
           className="flex flex-wrap gap-2 items-end"

@@ -5,9 +5,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { toast } from "sonner";
 import { Layers, Plus, Trash2 } from "lucide-react";
 import { listQbanks, listTaxonomy, saveTaxonomy, deleteTaxonomy } from "@/lib/admin-content.functions";
+import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
 type Kind = "subjects" | "systems";
 
@@ -64,39 +64,44 @@ function TaxonomyList({ qbankId, kind, heading }: { qbankId: number; kind: Kind;
 
   const [newName, setNewName] = useState("");
   const [editing, setEditing] = useState<{ id: number; name: string } | null>(null);
+  const [status, setStatus] = useState<AdminStatus>(null);
 
   const add = async () => {
     if (!newName.trim()) return;
+    setStatus(null);
     try {
       await saveFn({ data: { qbank_id: qbankId, kind, name: newName } });
       setNewName("");
       q.refetch();
-      toast.success("Added");
-    } catch (e) { toast.error((e as Error).message); }
+      setStatus({ kind: "ok", text: "Added." });
+    } catch (e) { setStatus({ kind: "err", text: (e as Error).message }); }
   };
 
   const save = async () => {
     if (!editing) return;
+    setStatus(null);
     try {
       await saveFn({ data: { qbank_id: qbankId, kind, id: editing.id, name: editing.name } });
       setEditing(null);
       q.refetch();
-      toast.success("Renamed");
-    } catch (e) { toast.error((e as Error).message); }
+      setStatus({ kind: "ok", text: "Renamed." });
+    } catch (e) { setStatus({ kind: "err", text: (e as Error).message }); }
   };
 
   const remove = async (id: number, name: string) => {
     if (!window.confirm(`Delete "${name}"? This cannot be undone.`)) return;
+    setStatus(null);
     try {
       await delFn({ data: { qbank_id: qbankId, kind, id } });
       q.refetch();
-      toast.success("Deleted");
-    } catch (e) { toast.error((e as Error).message); }
+      setStatus({ kind: "ok", text: `Deleted "${name}".` });
+    } catch (e) { setStatus({ kind: "err", text: (e as Error).message }); }
   };
 
   return (
     <div className="space-y-3">
       <div className="font-medium text-sm">{heading}</div>
+      <AdminStatusBanner status={status} onDismiss={() => setStatus(null)} />
       <div className="flex gap-2">
         <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={`New ${heading.toLowerCase().slice(0, -1)}`} />
         <Button type="button" onClick={add}><Plus className="h-4 w-4" /></Button>

@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { toast } from "sonner";
 import { ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 import {
   ADMIN_PERMISSIONS, ADMIN_PERMISSION_LABELS, listAdmins, grantAdminAccess, revokeAdminAccess,
   listQbanks, type AdminPermission, type AdminAccessRow,
@@ -29,42 +29,47 @@ export function AdminsTab({ isSuper }: { isSuper: boolean }) {
   const [newPerms, setNewPerms] = useState<AdminPermission[]>(["analytics"]);
   const [newScope, setNewScope] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<AdminStatus>(null);
 
   const toggle = (list: AdminPermission[], p: AdminPermission) =>
     list.includes(p) ? list.filter((x) => x !== p) : [...list, p];
 
   const add = async () => {
     setBusy(true);
+    setStatus(null);
     try {
       await grantFn({ data: { email, isSuper: false, permissions: newPerms, qbankScope: newScope } });
-      toast.success("Sub-admin added");
+      setStatus({ kind: "ok", text: `Sub-admin access granted to ${email}.` });
       setEmail("");
       q.refetch();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { setStatus({ kind: "err", text: (e as Error).message }); }
     finally { setBusy(false); }
   };
 
   const savePerms = async (row: AdminAccessRow, perms: AdminPermission[], scope: number[]) => {
+    setStatus(null);
     try {
       await grantFn({
         data: { userId: row.user_id, isSuper: row.is_super, permissions: perms, qbankScope: scope },
       });
-      toast.success("Access updated");
+      setStatus({ kind: "ok", text: `Updated access for ${row.email ?? row.user_id}.` });
       q.refetch();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { setStatus({ kind: "err", text: (e as Error).message }); }
   };
 
   const remove = async (row: AdminAccessRow) => {
     if (!confirm(`Remove all admin access for ${row.email ?? row.user_id}?`)) return;
+    setStatus(null);
     try {
       await revokeFn({ data: { userId: row.user_id } });
-      toast.success("Access removed");
+      setStatus({ kind: "ok", text: `Admin access removed for ${row.email ?? row.user_id}.` });
       q.refetch();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { setStatus({ kind: "err", text: (e as Error).message }); }
   };
 
   return (
     <div className="space-y-4">
+      <AdminStatusBanner status={status} onDismiss={() => setStatus(null)} />
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5" /> Add a sub-admin</CardTitle>

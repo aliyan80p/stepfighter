@@ -564,3 +564,251 @@ export const updateQuestion = createServerFn({ method: "POST" })
     if (error) throw internalError(error);
     return { ok: true };
   });
+
+// ============================================================================
+// Content Inventory, Data Health Audit & Personal Study Backup
+// ============================================================================
+
+export type ContentInventory = {
+  qbanks: { id: number; slug: string; name: string; totalQuestions: number }[];
+  step2Sources: { label: string; key: string; count: number }[];
+  uworldLibraryDocs: number;
+  ambossLibraryDocs: number;
+  mediaFiles: number;
+  totalAttempts: number;
+  totalTests: number;
+  totalBookmarks: number;
+  totalFlashcards: number;
+};
+
+export const getContentInventory = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<ContentInventory> => {
+    await assertAdmin(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const [
+      { data: qbRows },
+      { count: uwLibCount },
+      { count: ambLibCount },
+      { count: mediaCount },
+      { count: attemptsCount },
+      { count: testsCount },
+      { count: bookmarksCount },
+      { count: flashcardsCount },
+      { count: s2Uw },
+      { count: s2AmbMain },
+      { count: s2AmbHy },
+      { count: s2Nbme },
+      { count: s2Uwsa },
+      { count: s2Cms },
+    ] = await Promise.all([
+      supabaseAdmin.from("qbanks").select("id, slug, name").order("id"),
+      supabaseAdmin.from("library_docs").select("id", { count: "exact", head: true }),
+      (supabaseAdmin as any).from("amboss_library_docs").select("id", { count: "exact", head: true }),
+      supabaseAdmin.from("qbank_media").select("name", { count: "exact", head: true }),
+      supabaseAdmin.from("attempts").select("id", { count: "exact", head: true }),
+      supabaseAdmin.from("tests").select("id", { count: "exact", head: true }),
+      supabaseAdmin.from("bookmarks").select("id", { count: "exact", head: true }),
+      supabaseAdmin.from("flashcards").select("id", { count: "exact", head: true }),
+      supabaseAdmin.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", 1).eq("source", "main"),
+      supabaseAdmin.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", 1).eq("source", "AMB_main"),
+      supabaseAdmin.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", 1).like("source", "AMB_HY_%"),
+      supabaseAdmin.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", 1).like("source", "NBME%"),
+      supabaseAdmin.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", 1).like("source", "SA%"),
+      supabaseAdmin.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", 1).like("source", "CMS_%"),
+    ]);
+
+    const qbanks = await Promise.all(
+      (qbRows ?? []).map(async (q) => {
+        const { count } = await supabaseAdmin
+          .from("questions")
+          .select("id", { count: "exact", head: true })
+          .eq("qbank_id", q.id);
+        return {
+          id: q.id as number,
+          slug: q.slug as string,
+          name: q.name as string,
+          totalQuestions: count ?? 0,
+        };
+      }),
+    );
+
+    return {
+      qbanks,
+      step2Sources: [
+        { label: "UWorld Main", key: "main", count: s2Uw ?? 0 },
+        { label: "AMBOSS Main", key: "AMB_main", count: s2AmbMain ?? 0 },
+        { label: "AMBOSS High-Yield", key: "AMB_HY", count: s2AmbHy ?? 0 },
+        { label: "NBME Self-Assessments", key: "NBME", count: s2Nbme ?? 0 },
+        { label: "UWSA Self-Assessments", key: "SA", count: s2Uwsa ?? 0 },
+        { label: "CMS Forms", key: "CMS", count: s2Cms ?? 0 },
+      ],
+      uworldLibraryDocs: uwLibCount ?? 0,
+      ambossLibraryDocs: ambLibCount ?? 0,
+      mediaFiles: mediaCount ?? 0,
+      totalAttempts: attemptsCount ?? 0,
+      totalTests: testsCount ?? 0,
+      totalBookmarks: bookmarksCount ?? 0,
+      totalFlashcards: flashcardsCount ?? 0,
+    };
+  });
+
+export type HealthAuditIssue = {
+  id: number;
+  source: string;
+  detail: string;
+};
+
+export type ContentHealthAudit = {
+  qbank_id: number;
+  scanned: number;
+  missingExplanation: HealthAuditIssue[];
+  missingCorrectAnswer: HealthAuditIssue[];
+  missingStem: HealthAuditIssue[];
+  missingMedia: HealthAuditIssue[];
+  counts: {
+    missingExplanation: number;
+    missingCorrectAnswer: number;
+    missingStem: number;
+    missingMedia: number;
+  };
+};
+
+export const runContentHealthAudit = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number }) => d)
+  .handler(async ({ context, data }): Promise<ContentHealthAudit> => {
+    await assertAdmin(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // Load known media names for this qbank (paginated)
+    const mediaSet = new Set<string>();
+    for (let from = 0; from < 50000; from += 1000) {
+      const { data: mRows } = await supabaseAdmin
+        .from("qbank_media")
+        .select("name")
+        .eq("qbank_id", data.qbank_id)
+        .range(from, from + 999);
+      if (!mRows || mRows.length === 0) break;
+      for (const r of mRows) mediaSet.add((r.name as string).toLowerCase());
+      if (mRows.length < 1000) break;
+    }
+
+    const missingExplanation: HealthAuditIssue[] = [];
+    const missingCorrectAnswer: HealthAuditIssue[] = [];
+    const missingStem: HealthAuditIssue[] = [];
+    const missingMedia: HealthAuditIssue[] = [];
+    const counts = { missingExplanation: 0, missingCorrectAnswer: 0, missingStem: 0, missingMedia: 0 };
+    let scanned = 0;
+
+    for (let from = 0; from < 25000; from += 1000) {
+      const { data: qRows, error } = await supabaseAdmin
+        .from("questions")
+        .select("id, source, question, explanation, correct_answer, media_name, other_medias")
+        .eq("qbank_id", data.qbank_id)
+        .order("id")
+        .range(from, from + 999);
+      if (error) throw internalError(error);
+      if (!qRows || qRows.length === 0) break;
+
+      for (const q of qRows) {
+        scanned++;
+        const qid = q.id as number;
+        const src = (q.source as string) ?? "main";
+        if (!q.question || !(q.question as string).trim()) {
+          counts.missingStem++;
+          if (missingStem.length < 50) missingStem.push({ id: qid, source: src, detail: "Empty question stem" });
+        }
+        if (!q.explanation || !(q.explanation as string).trim()) {
+          counts.missingExplanation++;
+          if (missingExplanation.length < 50) missingExplanation.push({ id: qid, source: src, detail: "Missing explanation" });
+        }
+        if (q.correct_answer === null || q.correct_answer === undefined) {
+          counts.missingCorrectAnswer++;
+          if (missingCorrectAnswer.length < 50) missingCorrectAnswer.push({ id: qid, source: src, detail: "No correct answer set" });
+        }
+        const refs: string[] = [];
+        if (q.media_name) refs.push((q.media_name as string).trim());
+        if (q.other_medias) {
+          for (const part of (q.other_medias as string).split(",")) {
+            const p = part.trim();
+            if (p) refs.push(p);
+          }
+        }
+        for (const ref of refs) {
+          if (!ref.startsWith("http") && !mediaSet.has(ref.toLowerCase())) {
+            counts.missingMedia++;
+            if (missingMedia.length < 50) missingMedia.push({ id: qid, source: src, detail: `Missing file: ${ref}` });
+          }
+        }
+      }
+      if (qRows.length < 1000) break;
+    }
+
+    return {
+      qbank_id: data.qbank_id,
+      scanned,
+      missingExplanation,
+      missingCorrectAnswer,
+      missingStem,
+      missingMedia,
+      counts,
+    };
+  });
+
+export const exportMyStudyBackup = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const uid = context.userId;
+
+    const [
+      { data: profile },
+      { data: tests },
+      { data: attempts },
+      { data: bookmarks },
+      { data: notes },
+      { data: highlights },
+      { data: decks },
+      { data: flashcards },
+      { data: libraryData },
+    ] = await Promise.all([
+      supabaseAdmin.from("profiles").select("*").eq("id", uid).maybeSingle(),
+      supabaseAdmin.from("tests").select("*").eq("user_id", uid).order("created_at", { ascending: false }).limit(5000),
+      supabaseAdmin.from("attempts").select("*").eq("user_id", uid).order("created_at", { ascending: false }).limit(50000),
+      supabaseAdmin.from("bookmarks").select("*").eq("user_id", uid).limit(10000),
+      supabaseAdmin.from("question_notes").select("*").eq("user_id", uid).limit(10000),
+      (supabaseAdmin as any).from("question_highlights").select("*").eq("user_id", uid).limit(10000),
+      supabaseAdmin.from("flashcard_decks").select("*").eq("user_id", uid).limit(1000),
+      supabaseAdmin.from("flashcards").select("*").eq("user_id", uid).limit(10000),
+      (supabaseAdmin as any).from("library_user_data").select("*").eq("user_id", uid).limit(10000),
+    ]);
+
+    return {
+      exportedAt: new Date().toISOString(),
+      userId: uid,
+      counts: {
+        tests: tests?.length ?? 0,
+        attempts: attempts?.length ?? 0,
+        bookmarks: bookmarks?.length ?? 0,
+        notes: notes?.length ?? 0,
+        highlights: highlights?.length ?? 0,
+        decks: decks?.length ?? 0,
+        flashcards: flashcards?.length ?? 0,
+        libraryData: libraryData?.length ?? 0,
+      },
+      data: {
+        profile,
+        tests: tests ?? [],
+        attempts: attempts ?? [],
+        bookmarks: bookmarks ?? [],
+        notes: notes ?? [],
+        highlights: highlights ?? [],
+        decks: decks ?? [],
+        flashcards: flashcards ?? [],
+        libraryData: libraryData ?? [],
+      },
+    };
+  });

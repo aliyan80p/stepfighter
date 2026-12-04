@@ -6,24 +6,27 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { toast } from "sonner";
-import { BookOpen, Plus, Trash2, Search } from "lucide-react";
+import { BookOpen, Plus, Trash2, Search, ExternalLink } from "lucide-react";
 import {
-  listQbanks, listLibraryDocs, getLibraryDoc, updateLibraryDoc, createLibraryDoc, deleteLibraryDoc,
+  listQbanks, listLibraryDocs, listAmbossLibraryDocs, getLibraryDoc, updateLibraryDoc, createLibraryDoc, deleteLibraryDoc,
   type LibraryDocFull,
 } from "@/lib/admin-content.functions";
+import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
 export function LibraryTab() {
   const qbanksFn = useServerFn(listQbanks);
   const listFn = useServerFn(listLibraryDocs);
+  const listAmbossFn = useServerFn(listAmbossLibraryDocs);
   const getFn = useServerFn(getLibraryDoc);
   const createFn = useServerFn(createLibraryDoc);
 
   const qbanksQ = useQuery({ queryKey: ["admin-qbanks"], queryFn: () => qbanksFn() });
+  const [source, setSource] = useState<"uworld" | "amboss">("uworld");
   const [qbankId, setQbankId] = useState<number | null>(null);
   const [term, setTerm] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [doc, setDoc] = useState<LibraryDocFull | null>(null);
+  const [status, setStatus] = useState<AdminStatus>(null);
 
   useEffect(() => {
     if (qbankId === null && qbanksQ.data?.rows.length) setQbankId(qbanksQ.data.rows[0].id);
@@ -32,25 +35,40 @@ export function LibraryTab() {
   const listQ = useQuery({
     queryKey: ["admin-library", qbankId, submitted],
     queryFn: () => listFn({ data: { qbank_id: qbankId!, search: submitted, limit: 60 } }),
-    enabled: qbankId !== null,
+    enabled: source === "uworld" && qbankId !== null,
+  });
+
+  const ambossQ = useQuery({
+    queryKey: ["admin-amboss-library", submitted],
+    queryFn: () => listAmbossFn({ data: { search: submitted, limit: 60 } }),
+    enabled: source === "amboss",
   });
 
   const open = async (id: number) => {
+    setStatus(null);
     try {
       const d = await getFn({ data: { id } });
-      if (!d) { toast.error("Article not found"); return; }
+      if (!d) {
+        setStatus({ kind: "err", text: "Article not found." });
+        return;
+      }
       setDoc(d);
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) {
+      setStatus({ kind: "err", text: (e as Error).message });
+    }
   };
 
   const addNew = async () => {
     if (qbankId === null) return;
+    setStatus(null);
     try {
       const res = await createFn({ data: { qbank_id: qbankId, title: "Untitled article", html: "<p></p>" } });
       if (res.id !== null) await open(res.id);
-      else toast.success("Saved as a draft — publish it to make it live");
+      else setStatus({ kind: "ok", text: "Saved as a draft — publish it to make it live." });
       listQ.refetch();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) {
+      setStatus({ kind: "err", text: (e as Error).message });
+    }
   };
 
   if (doc) {
@@ -58,43 +76,98 @@ export function LibraryTab() {
       <LibraryEditor
         doc={doc}
         onClose={() => setDoc(null)}
-        onChanged={() => { setDoc(null); listQ.refetch(); }}
+        onChanged={(msg) => {
+          setDoc(null);
+          setStatus({ kind: "ok", text: msg });
+          listQ.refetch();
+        }}
       />
     );
   }
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
         <CardTitle className="flex items-center gap-2"><BookOpen className="h-5 w-5" /> Medical library</CardTitle>
+        <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => { setSource("uworld"); setSubmitted(""); setTerm(""); }}
+            className={`rounded px-3 py-1 transition-colors ${source === "uworld" ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
+          >
+            UWorld Library
+          </button>
+          <button
+            type="button"
+            onClick={() => { setSource("amboss"); setSubmitted(""); setTerm(""); }}
+            className={`rounded px-3 py-1 transition-colors ${source === "amboss" ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
+          >
+            AMBOSS Library
+          </button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        <AdminStatusBanner status={status} onDismiss={() => setStatus(null)} />
         <form
           onSubmit={(e) => { e.preventDefault(); setSubmitted(term); }}
           className="flex flex-wrap gap-2 items-end"
         >
-          <div>
-            <Label className="text-xs">Course</Label>
-            <select
-              value={qbankId ?? ""}
-              onChange={(e) => setQbankId(Number(e.target.value))}
-              className="border rounded h-9 px-2 text-sm block bg-background"
-            >
-              {(qbanksQ.data?.rows ?? []).map((q) => (
-                <option key={q.id} value={q.id}>{q.name}</option>
-              ))}
-            </select>
-          </div>
+          {source === "uworld" && (
+            <div>
+              <Label className="text-xs">Course</Label>
+              <select
+                value={qbankId ?? ""}
+                onChange={(e) => setQbankId(Number(e.target.value))}
+                className="border rounded h-9 px-2 text-sm block bg-background"
+              >
+                {(qbanksQ.data?.rows ?? []).map((q) => (
+                  <option key={q.id} value={q.id}>{q.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="relative flex-1 min-w-[220px]">
             <Label className="text-xs">Search titles</Label>
             <Search className="absolute left-3 bottom-2.5 h-4 w-4 text-muted-foreground" />
             <Input value={term} onChange={(e) => setTerm(e.target.value)} className="pl-9" placeholder="e.g. myocardial" />
           </div>
           <Button type="submit" variant="secondary">Search</Button>
-          <Button type="button" onClick={addNew}><Plus className="h-4 w-4 mr-1" /> New article</Button>
+          {source === "uworld" && (
+            <Button type="button" onClick={addNew}><Plus className="h-4 w-4 mr-1" /> New article</Button>
+          )}
         </form>
 
-        {listQ.isLoading ? (
+        {source === "amboss" ? (
+          <>
+            <div className="text-xs text-muted-foreground">
+              {ambossQ.data ? `${ambossQ.data.total.toLocaleString()} AMBOSS Library articles stored in Supabase Storage (amboss-library bucket).` : ""}
+            </div>
+            {ambossQ.isLoading ? (
+              <div className="text-sm text-muted-foreground py-8 text-center">Loading…</div>
+            ) : (
+              <div className="divide-y border rounded-md max-h-[60vh] overflow-y-auto">
+                {(ambossQ.data?.rows ?? []).map((d) => (
+                  <a
+                    key={d.id}
+                    href={`/amboss-library?doc=${encodeURIComponent(d.lc)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center justify-between gap-2 p-3 hover:bg-muted/40 transition-colors"
+                  >
+                    <div>
+                      <div className="text-sm font-medium">{d.title}</div>
+                      <div className="text-xs text-muted-foreground font-mono">{d.lc}</div>
+                    </div>
+                    <ExternalLink className="h-4 w-4 text-muted-foreground shrink-0" />
+                  </a>
+                ))}
+                {!ambossQ.data?.rows.length && (
+                  <div className="p-8 text-center text-sm text-muted-foreground">No AMBOSS articles found.</div>
+                )}
+              </div>
+            )}
+          </>
+        ) : listQ.isLoading ? (
           <div className="text-sm text-muted-foreground py-8 text-center">Loading…</div>
         ) : (
           <div className="divide-y border rounded-md max-h-[60vh] overflow-y-auto">
@@ -120,31 +193,37 @@ export function LibraryTab() {
 
 function LibraryEditor({
   doc, onClose, onChanged,
-}: { doc: LibraryDocFull; onClose: () => void; onChanged: () => void }) {
+}: { doc: LibraryDocFull; onClose: () => void; onChanged: (msg: string) => void }) {
   const saveFn = useServerFn(updateLibraryDoc);
   const delFn = useServerFn(deleteLibraryDoc);
   const [title, setTitle] = useState(doc.title);
   const [html, setHtml] = useState(doc.html);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [status, setStatus] = useState<AdminStatus>(null);
 
   const save = async () => {
     setSaving(true);
+    setStatus(null);
     try {
-      await saveFn({ data: { id: doc.id, title, html } });
-      toast.success("Article saved");
-      onChanged();
-    } catch (e) { toast.error((e as Error).message); }
-    finally { setSaving(false); }
+      const res = await saveFn({ data: { id: doc.id, title, html } });
+      onChanged(res.draft ? "Article saved as draft." : "Article saved.");
+    } catch (e) {
+      setStatus({ kind: "err", text: (e as Error).message });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const remove = async () => {
     if (!confirm("Delete this article permanently?")) return;
+    setStatus(null);
     try {
       await delFn({ data: { id: doc.id } });
-      toast.success("Article deleted");
-      onChanged();
-    } catch (e) { toast.error((e as Error).message); }
+      onChanged("Article deleted.");
+    } catch (e) {
+      setStatus({ kind: "err", text: (e as Error).message });
+    }
   };
 
   return (
@@ -161,6 +240,7 @@ function LibraryEditor({
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        <AdminStatusBanner status={status} onDismiss={() => setStatus(null)} />
         <div>
           <Label>Title</Label>
           <Input value={title} onChange={(e) => setTitle(e.target.value)} />

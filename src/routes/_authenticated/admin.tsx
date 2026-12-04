@@ -2,24 +2,26 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { z } from "zod";
 import {
-  BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, Legend, PieChart, Pie, Cell,
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
+  ResponsiveContainer, Legend,
 } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
-import { toast } from "sonner";
 import {
   getAdminAnalytics,
+  getContentInventory,
+  runContentHealthAudit,
   listUsers, deleteUser, deleteAllNonAdminUsers, createUserByAdmin, updateEntitlement, setAdminRole,
   listFeedback, deleteFeedback,
   type AdminUserRow,
+  type ContentHealthAudit,
 } from "@/lib/admin.functions";
 import { getMyAdminAccess, type AdminPermission } from "@/lib/admin-content.functions";
 import { QuestionsTab } from "@/components/admin/QuestionsTab";
@@ -30,33 +32,50 @@ import { TopicsTab } from "@/components/admin/TopicsTab";
 import { CoursesTab } from "@/components/admin/CoursesTab";
 import { MediaTab } from "@/components/admin/MediaTab";
 import { PublishTab } from "@/components/admin/PublishTab";
+import { BackupSettingsTab } from "@/components/admin/BackupSettingsTab";
 import {
-  Users, TrendingUp, CreditCard, Clock, ShieldAlert, Activity,
+  Users, ShieldAlert, Activity, Database, HeartPulse, Bookmark, Zap, Settings2,
   Search, Trash2, Pencil, MessageSquare, BarChart3, UserCog, BookOpen, ShieldCheck,
   Layers, Tags, GraduationCap, Image as ImageIcon, Rocket, UserPlus, CheckCircle2, AlertCircle, Lock,
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/admin")({
+  validateSearch: z.object({
+    tab: z.string().optional(),
+    qbank: z.coerce.number().optional(),
+    qid: z.coerce.number().optional(),
+  }),
   component: AdminDashboard,
 });
 
-const COLORS = ["#f59e0b","#3b82f6","#10b981","#ef4444","#8b5cf6","#ec4899","#06b6d4","#84cc16","#f97316","#a3a3a3"];
 const QBANK_OPTIONS: { id: string; label: string }[] = [
   { id: "step2", label: "Step 2 CK" },
   { id: "step1", label: "Step 1" },
   { id: "step3", label: "Step 3" },
 ];
 
-
-
 function AdminDashboard() {
   const navigate = useNavigate();
+  const searchParams = Route.useSearch();
   const accessFn = useServerFn(getMyAdminAccess);
   const adminQ = useQuery({ queryKey: ["my-admin-access"], queryFn: () => accessFn() });
   const isAdmin = adminQ.data?.admin;
   const isSuper = Boolean(adminQ.data?.isSuper);
   const perms: AdminPermission[] = adminQ.data?.permissions ?? [];
   const can = (p: AdminPermission) => isSuper || perms.includes(p);
+
+  const [activeTab, setActiveTab] = useState<string>(searchParams.tab ?? "overview");
+  const [deepLink, setDeepLink] = useState<{ qbankId: number; qid: number } | null>(() =>
+    searchParams.qbank && searchParams.qid ? { qbankId: searchParams.qbank, qid: searchParams.qid } : null,
+  );
+
+  useEffect(() => {
+    if (searchParams.tab) setActiveTab(searchParams.tab);
+    if (searchParams.qbank && searchParams.qid) {
+      setDeepLink({ qbankId: searchParams.qbank, qid: searchParams.qid });
+      setActiveTab("questions");
+    }
+  }, [searchParams.tab, searchParams.qbank, searchParams.qid]);
 
   useEffect(() => {
     if (adminQ.isSuccess && !isAdmin) navigate({ to: "/dashboard" });
@@ -73,19 +92,36 @@ function AdminDashboard() {
     );
   }
 
+  const jumpToQuestion = (qbankId: number, qid: number) => {
+    setDeepLink({ qbankId, qid });
+    setActiveTab("questions");
+  };
+
   const tabs = [
-    { value: "overview", label: "Overview", icon: BarChart3, show: can("analytics"), el: <OverviewTab /> },
+    { value: "overview", label: "Overview", icon: BarChart3, show: can("analytics"), el: <OverviewTab onOpenQuestion={jumpToQuestion} /> },
     { value: "users", label: "Users", icon: UserCog, show: can("users"), el: <UsersTab /> },
-    { value: "feedback", label: "Feedback", icon: MessageSquare, show: can("feedback"), el: <FeedbackTab /> },
-    { value: "questions", label: "Questions", icon: Pencil, show: can("questions"), el: <QuestionsTab /> },
+    {
+      value: "questions",
+      label: "Questions",
+      icon: Pencil,
+      show: can("questions"),
+      el: (
+        <QuestionsTab
+          initialQbankId={deepLink?.qbankId}
+          initialQuestionId={deepLink?.qid}
+          onConsumedDeepLink={() => setDeepLink(null)}
+        />
+      ),
+    },
     { value: "library", label: "Library", icon: BookOpen, show: can("library"), el: <LibraryTab /> },
+    { value: "media", label: "Media", icon: ImageIcon, show: can("media"), el: <MediaTab /> },
     { value: "subjects", label: "Subjects", icon: Layers, show: can("subjects"), el: <TaxonomyTab /> },
     { value: "topics", label: "Topics", icon: Tags, show: can("topics"), el: <TopicsTab /> },
     { value: "courses", label: "Courses", icon: GraduationCap, show: can("courses"), el: <CoursesTab /> },
-    { value: "media", label: "Media", icon: ImageIcon, show: can("media"), el: <MediaTab /> },
+    { value: "feedback", label: "Feedback", icon: MessageSquare, show: can("feedback"), el: <FeedbackTab /> },
     { value: "publish", label: "Publish", icon: Rocket, show: can("publish"), el: <PublishTab /> },
     { value: "admins", label: "Admins", icon: ShieldCheck, show: can("admins"), el: <AdminsTab isSuper={isSuper} /> },
-
+    { value: "settings", label: "Backup & Settings", icon: Settings2, show: isAdmin, el: <BackupSettingsTab /> },
   ].filter((t) => t.show);
 
   if (!tabs.length) {
@@ -96,17 +132,24 @@ function AdminDashboard() {
     );
   }
 
+  const validTab = tabs.some((t) => t.value === activeTab) ? activeTab : tabs[0].value;
+
   return (
     <div className="p-4 md:p-8 space-y-6 max-w-[1400px] mx-auto">
-      <div>
-        <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Admin</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          {isSuper
-            ? "Full access — users, subscriptions, feedback, questions, library and admins."
-            : "You can manage the sections assigned to you."}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Admin</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            {isSuper
+              ? "Private QBank console — inventory, health audit, users, questions, library, media, and backups."
+              : "You can manage the sections assigned to you."}
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+          <Lock className="h-3.5 w-3.5" /> Invite-only mode
+        </span>
       </div>
-      <Tabs defaultValue={tabs[0].value} className="space-y-4">
+      <Tabs value={validTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList className="flex-wrap h-auto">
           {tabs.map((t) => (
             <TabsTrigger key={t.value} value={t.value}>
@@ -120,60 +163,214 @@ function AdminDashboard() {
       </Tabs>
     </div>
   );
-
 }
 
-// ---------------- Overview ----------------
-function OverviewTab() {
+// ---------------- Overview (Content Inventory + Health Audit) ----------------
+function OverviewTab({ onOpenQuestion }: { onOpenQuestion: (qbankId: number, qid: number) => void }) {
   const fetchAnalytics = useServerFn(getAdminAnalytics);
-  const { data, isLoading, error } = useQuery({ queryKey: ["admin-analytics"], queryFn: () => fetchAnalytics() });
-  if (isLoading) return <div className="text-muted-foreground text-sm">Loading analytics…</div>;
-  if (error) return <div className="text-destructive text-sm">Failed to load: {(error as Error).message}</div>;
-  if (!data) return null;
-  const k = data.kpis;
+  const fetchInventory = useServerFn(getContentInventory);
+  const runAuditFn = useServerFn(runContentHealthAudit);
+
+  const analyticsQ = useQuery({ queryKey: ["admin-analytics"], queryFn: () => fetchAnalytics() });
+  const inventoryQ = useQuery({ queryKey: ["admin-inventory"], queryFn: () => fetchInventory() });
+
+  const [auditQbankId, setAuditQbankId] = useState<number>(1);
+  const [auditRunning, setAuditRunning] = useState(false);
+  const [auditResult, setAuditResult] = useState<ContentHealthAudit | null>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
+
+  const runAudit = async () => {
+    setAuditRunning(true);
+    setAuditError(null);
+    try {
+      const res = await runAuditFn({ data: { qbank_id: auditQbankId } });
+      setAuditResult(res);
+    } catch (e) {
+      setAuditError((e as Error).message);
+    } finally {
+      setAuditRunning(false);
+    }
+  };
+
+  if (analyticsQ.isLoading || inventoryQ.isLoading) {
+    return <div className="text-muted-foreground text-sm">Loading overview & content inventory…</div>;
+  }
+  if (analyticsQ.error || inventoryQ.error) {
+    return (
+      <div className="text-destructive text-sm">
+        Failed to load: {((analyticsQ.error ?? inventoryQ.error) as Error).message}
+      </div>
+    );
+  }
+
+  const inv = inventoryQ.data;
+  const ana = analyticsQ.data;
+  if (!inv || !ana) return null;
+
+  const totalAllQuestions = inv.qbanks.reduce((s, q) => s + q.totalQuestions, 0);
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-        <Kpi icon={Users} label="Total Users" value={k.totalUsers} />
-        <Kpi icon={TrendingUp} label="Signups (7d)" value={k.signups7d} sub={`${k.signups30d} in 30d`} />
-        <Kpi icon={Clock} label="Active Trials" value={k.activeTrials} tone="amber" />
-        <Kpi icon={CreditCard} label="Paid" value={k.paid} tone="green" />
-        <Kpi icon={ShieldAlert} label="Expired" value={k.expired} tone="red" />
-        <Kpi icon={TrendingUp} label="Conversion" value={`${(k.conversionRate*100).toFixed(1)}%`} />
-        <Kpi icon={Activity} label="Attempts (7d)" value={k.attempts7d.toLocaleString()} />
-        <Kpi icon={Activity} label="Tests (7d)" value={k.tests7d} />
+        <Kpi icon={Users} label="Accounts" value={ana.kpis.totalUsers} sub="Private invite-only" />
+        <Kpi icon={Database} label="Total Questions" value={totalAllQuestions.toLocaleString()} sub={`${inv.qbanks.length} courses`} tone="amber" />
+        <Kpi
+          icon={BookOpen}
+          label="Library Articles"
+          value={(inv.uworldLibraryDocs + inv.ambossLibraryDocs).toLocaleString()}
+          sub={`UW ${inv.uworldLibraryDocs.toLocaleString()} · AMB ${inv.ambossLibraryDocs.toLocaleString()}`}
+          tone="green"
+        />
+        <Kpi icon={ImageIcon} label="Media Files" value={inv.mediaFiles.toLocaleString()} sub="qbank-media-plain" />
+        <Kpi icon={Activity} label="Total Attempts" value={inv.totalAttempts.toLocaleString()} sub={`${ana.kpis.attempts7d} in 7d`} />
+        <Kpi icon={Activity} label="Total Tests" value={inv.totalTests.toLocaleString()} sub={`${ana.kpis.tests7d} in 7d`} />
+        <Kpi icon={Bookmark} label="Bookmarks" value={inv.totalBookmarks.toLocaleString()} />
+        <Kpi icon={Zap} label="Flashcards" value={inv.totalFlashcards.toLocaleString()} />
       </div>
-      <Card><CardHeader><CardTitle>Signups — 30 days</CardTitle></CardHeader><CardContent className="h-72">
-        <ResponsiveContainer><LineChart data={data.signupsByDay}>
-          <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="day" tick={{fontSize:11}} tickFormatter={v=>v.slice(5)} />
-          <YAxis allowDecimals={false} tick={{fontSize:11}} /><Tooltip />
-          <Line type="monotone" dataKey="count" stroke="#f59e0b" strokeWidth={2} dot={false} />
-        </LineChart></ResponsiveContainer>
-      </CardContent></Card>
-      <Card><CardHeader><CardTitle>Attempts by QBank</CardTitle></CardHeader><CardContent className="h-80">
-        <ResponsiveContainer><BarChart data={data.attemptsByDay}>
-          <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="day" tick={{fontSize:11}} tickFormatter={v=>v.slice(5)} />
-          <YAxis tick={{fontSize:11}} /><Tooltip /><Legend />
-          <Bar dataKey="step1" stackId="a" fill="#3b82f6" name="Step 1" />
-          <Bar dataKey="step2" stackId="a" fill="#f59e0b" name="Step 2 CK" />
-          <Bar dataKey="step3" stackId="a" fill="#10b981" name="Step 3" />
-        </BarChart></ResponsiveContainer>
-      </CardContent></Card>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card><CardHeader><CardTitle>QBank access</CardTitle></CardHeader><CardContent className="h-72">
-          <ResponsiveContainer><BarChart data={data.qbankAccess}>
-            <CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="qbank" tick={{fontSize:11}} />
-            <YAxis allowDecimals={false} tick={{fontSize:11}} /><Tooltip /><Legend />
-            <Bar dataKey="trial" fill="#f59e0b" name="Trial" /><Bar dataKey="paid" fill="#10b981" name="Paid" />
-          </BarChart></ResponsiveContainer>
-        </CardContent></Card>
-        <Card><CardHeader><CardTitle>Top countries</CardTitle></CardHeader><CardContent className="h-72">
-          <ResponsiveContainer><PieChart>
-            <Pie data={data.countries} dataKey="count" nameKey="country" outerRadius={90} label={{fontSize:11}}>
-              {data.countries.map((_,i)=><Cell key={i} fill={COLORS[i%COLORS.length]} />)}
-            </Pie><Tooltip />
-          </PieChart></ResponsiveContainer>
-        </CardContent></Card>
+        <Card>
+          <CardHeader><CardTitle className="text-base">Step 2 CK Content Breakdown</CardTitle></CardHeader>
+          <CardContent className="h-72">
+            <ResponsiveContainer>
+              <BarChart data={inv.step2Sources} layout="vertical" margin={{ left: 20 }}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis type="number" tick={{ fontSize: 11 }} />
+                <YAxis dataKey="label" type="category" width={140} tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Bar dataKey="count" fill="#3b82f6" name="Questions" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base">Course Inventory</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            {inv.qbanks.map((q) => (
+              <div key={q.id} className="flex items-center justify-between border-b pb-2.5 last:border-b-0 last:pb-0">
+                <div>
+                  <div className="text-sm font-medium">{q.name}</div>
+                  <div className="text-xs text-muted-foreground font-mono">id={q.id} · {q.slug}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-lg font-bold">{q.totalQuestions.toLocaleString()}</div>
+                  <div className="text-[11px] text-muted-foreground">questions</div>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* 1-Click Data Health Audit */}
+      <Card>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <HeartPulse className="h-5 w-5 text-emerald-500" /> Data Health Audit
+            </CardTitle>
+            <p className="text-xs text-muted-foreground mt-1">
+              Scan a course for missing explanations, unset correct answers, empty stems, or missing image files.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              value={auditQbankId}
+              onChange={(e) => setAuditQbankId(Number(e.target.value))}
+              className="border rounded h-9 px-2 text-sm bg-background"
+            >
+              {inv.qbanks.map((q) => (
+                <option key={q.id} value={q.id}>{q.name}</option>
+              ))}
+            </select>
+            <Button size="sm" onClick={runAudit} disabled={auditRunning}>
+              <HeartPulse className="h-4 w-4 mr-1.5" />
+              {auditRunning ? "Scanning…" : "Run Health Audit"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {auditError && (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {auditError}
+            </div>
+          )}
+          {auditResult && (
+            <div className="space-y-4">
+              <div className="text-xs text-muted-foreground">
+                Scanned <strong>{auditResult.scanned.toLocaleString()}</strong> questions.
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <AuditCountCard label="Missing Explanation" count={auditResult.counts.missingExplanation} />
+                <AuditCountCard label="Missing Correct Answer" count={auditResult.counts.missingCorrectAnswer} />
+                <AuditCountCard label="Empty Stem" count={auditResult.counts.missingStem} />
+                <AuditCountCard label="Missing Media Refs" count={auditResult.counts.missingMedia} />
+              </div>
+              {[
+                { title: "Missing Explanation", items: auditResult.missingExplanation },
+                { title: "Missing Correct Answer", items: auditResult.missingCorrectAnswer },
+                { title: "Empty Stem", items: auditResult.missingStem },
+                { title: "Missing Media References", items: auditResult.missingMedia },
+              ]
+                .filter((g) => g.items.length > 0)
+                .map((g) => (
+                  <div key={g.title} className="border rounded-md p-3 space-y-2">
+                    <div className="text-xs font-semibold">{g.title} (showing up to 50)</div>
+                    <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                      {g.items.map((item, idx) => (
+                        <button
+                          key={`${item.id}-${idx}`}
+                          type="button"
+                          onClick={() => onOpenQuestion(auditResult.qbank_id, item.id)}
+                          className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-mono hover:bg-muted transition-colors"
+                          title={item.detail}
+                        >
+                          #{item.id} <span className="text-[10px] text-muted-foreground">({item.source})</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">Study Activity — Last 30 Days</CardTitle></CardHeader>
+        <CardContent className="h-72">
+          <ResponsiveContainer>
+            <BarChart data={ana.attemptsByDay}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="day" tick={{ fontSize: 11 }} tickFormatter={(v) => v.slice(5)} />
+              <YAxis tick={{ fontSize: 11 }} />
+              <Tooltip />
+              <Legend />
+              <Bar dataKey="step1" stackId="a" fill="#3b82f6" name="Step 1" />
+              <Bar dataKey="step2" stackId="a" fill="#f59e0b" name="Step 2 CK" />
+              <Bar dataKey="step3" stackId="a" fill="#10b981" name="Step 3" />
+            </BarChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function AuditCountCard({ label, count }: { label: string; count: number }) {
+  const ok = count === 0;
+  return (
+    <div
+      className={`rounded-lg border px-3 py-2.5 ${
+        ok
+          ? "border-emerald-500/30 bg-emerald-500/5"
+          : "border-amber-500/40 bg-amber-500/10"
+      }`}
+    >
+      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className={`text-xl font-bold mt-0.5 ${ok ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
+        {count.toLocaleString()}
       </div>
     </div>
   );

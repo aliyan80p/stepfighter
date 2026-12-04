@@ -345,18 +345,31 @@ export type QuestionSearchRow = {
 
 export const searchQuestions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; search?: string; limit?: number; offset?: number }) => d)
+  .inputValidator((d: { qbank_id: number; search?: string; source?: string; limit?: number; offset?: number }) => d)
   .handler(async ({ context, data }): Promise<{ rows: QuestionSearchRow[] }> => {
     await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const limit = Math.min(Math.max(data.limit ?? 40, 1), 100);
     const offset = Math.max(data.offset ?? 0, 0);
     const term = (data.search ?? "").trim();
+    const src = (data.source ?? "").trim();
 
     let query = supabaseAdmin
       .from("questions")
       .select("id, qbank_id, title, question, source")
       .eq("qbank_id", data.qbank_id);
+
+    if (src === "AMB_HY") {
+      query = query.like("source", "AMB_HY_%");
+    } else if (src === "NBME") {
+      query = query.like("source", "NBME%");
+    } else if (src === "SA") {
+      query = query.like("source", "SA%");
+    } else if (src === "CMS") {
+      query = query.like("source", "CMS_%");
+    } else if (src) {
+      query = query.eq("source", src);
+    }
 
     if (/^\d+$/.test(term)) {
       query = query.eq("id", Number(term));
@@ -382,6 +395,8 @@ export type AdminQuestionFull = {
   media_name: string | null;
   other_medias: string | null;
   source: string;
+  subject_id: number | null;
+  system_id: number | null;
   answers: AdminAnswer[];
 };
 
@@ -394,7 +409,7 @@ export const getQuestionFull = createServerFn({ method: "GET" })
 
     const { data: q, error } = await supabaseAdmin
       .from("questions")
-      .select("id, qbank_id, title, question, explanation, correct_answer, media_name, other_medias, source")
+      .select("id, qbank_id, title, question, explanation, correct_answer, media_name, other_medias, source, subject_id, system_id")
       .eq("qbank_id", data.qbank_id)
       .eq("id", data.id)
       .maybeSingle();
@@ -410,6 +425,22 @@ export const getQuestionFull = createServerFn({ method: "GET" })
     if (aErr) throw internalError(aErr);
 
     return { ...(q as any), answers: (answers ?? []) as AdminAnswer[] };
+  });
+
+export const deleteQuestion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number; id: number }) => d)
+  .handler(async ({ context, data }): Promise<{ ok: true }> => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.from("answers").delete().eq("qbank_id", data.qbank_id).eq("question_id", data.id);
+    const { error } = await supabaseAdmin
+      .from("questions")
+      .delete()
+      .eq("qbank_id", data.qbank_id)
+      .eq("id", data.id);
+    if (error) throw internalError(error);
+    return { ok: true };
   });
 
 export const updateQuestionFull = createServerFn({ method: "POST" })
@@ -516,6 +547,28 @@ export const uploadQuestionMedia = createServerFn({ method: "POST" })
 // ============================================================================
 
 export type LibraryDocRow = { id: number; qbank_id: number; title: string; path: string | null };
+
+export type AmbossLibraryAdminRow = { id: string; lc: string; title: string };
+
+export const listAmbossLibraryDocs = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { search?: string; limit?: number; offset?: number }) => d)
+  .handler(async ({ context, data }): Promise<{ rows: AmbossLibraryAdminRow[]; total: number }> => {
+    await assertPerm(context.supabase, context.userId, "library");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const limit = Math.min(Math.max(data.limit ?? 60, 1), 200);
+    const offset = Math.max(data.offset ?? 0, 0);
+    const term = (data.search ?? "").trim().replace(/[%_,()]/g, " ");
+
+    let query = (supabaseAdmin as any)
+      .from("amboss_library_docs")
+      .select("id, lc, title", { count: "exact" });
+    if (term) query = query.ilike("title", `%${term}%`);
+
+    const { data: rows, count, error } = await query.order("title").range(offset, offset + limit - 1);
+    if (error) throw internalError(error);
+    return { rows: (rows ?? []) as AmbossLibraryAdminRow[], total: count ?? 0 };
+  });
 
 export const listLibraryDocs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

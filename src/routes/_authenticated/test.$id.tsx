@@ -7,10 +7,11 @@ import { rewriteMedia, withMediaToken } from "@/lib/media";
 import { useMediaToken } from "@/lib/use-media-token";
 import {
   Flag, ChevronLeft, ChevronRight, Maximize2, Minimize2, FlaskConical, StickyNote,
-  Notebook, Calculator, Settings, BookOpen, Library, Zap, MessageSquare,
+  Notebook, Calculator, Settings, BookOpen, Library, Zap, MessageSquare, Pencil,
   ArrowLeft, Clock, CheckCircle2, FileText, Eraser, Copy, ImageIcon, Lock as LockIcon,
   ExternalLink, PauseCircle, XCircle, BarChart2, ZoomIn, ZoomOut, RotateCcw, Sun, X,
 } from "lucide-react";
+import { isCurrentUserAdmin } from "@/lib/admin.functions";
 import { toast } from "sonner";
 import { AskClaudeQuestionMenu } from "@/components/claude-study-menu";
 import { copyImageToClipboard } from "@/lib/ai-study-export";
@@ -423,6 +424,13 @@ function TestRunner() {
   const [showLibrary, setShowLibrary] = useState(false);
   const [libraryTarget, setLibraryTarget] = useState<{ docId: number | null; search?: string | null } | null>(null);
   const [showFeedback, setShowFeedback] = useState(false);
+  const adminCheckFn = useServerFn(isCurrentUserAdmin);
+  const adminCheckQ = useQuery({
+    queryKey: ["is-current-user-admin"],
+    queryFn: () => adminCheckFn(),
+    staleTime: 5 * 60 * 1000,
+  });
+  const isAdminUser = Boolean(adminCheckQ.data?.admin);
   const [showNotes, setShowNotes] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     if (typeof window === "undefined") return true;
@@ -2381,6 +2389,14 @@ function TestRunner() {
               <TopBtn plain={isWebFred} icon={BookOpen} label="Medical Library" onClick={() => setShowLibrary(true)} />
               <TopBtn plain={isWebFred} icon={Zap} label="Flashcards" onClick={() => setShowFlashcards(true)} />
               <TopBtn plain={isWebFred} icon={MessageSquare} label="Feedback" onClick={() => setShowFeedback(true)} />
+              {isAdminUser && question && (
+                <TopBtn
+                  plain={isWebFred}
+                  icon={Pencil}
+                  label="Edit Q"
+                  onClick={() => window.open(`/admin?tab=questions&qbank=${data.test.qbank_id}&qid=${question.id}`, "_blank")}
+                />
+              )}
               {isReview ? (
                 <TopBtn plain={isWebFred} icon={ArrowLeft} label="Go Back" onClick={() => nav({ to: "/test-results/$id", params: { id } })} />
               ) : (
