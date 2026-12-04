@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tags, Search } from "lucide-react";
 import { listQbanks, listTopics, renameTopic } from "@/lib/admin-content.functions";
-import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
+import { AdminStatusBanner, ADMIN_SOURCE_FILTERS, type AdminStatus } from "./AdminStatusBanner";
 
 export function TopicsTab() {
   const qbanksFn = useServerFn(listQbanks);
@@ -16,6 +16,7 @@ export function TopicsTab() {
 
   const qbanksQ = useQuery({ queryKey: ["admin-qbanks"], queryFn: () => qbanksFn() });
   const [qbankId, setQbankId] = useState<number | null>(null);
+  const [source, setSource] = useState<string>("");
   const [term, setTerm] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [editing, setEditing] = useState<{ from: string; to: string } | null>(null);
@@ -26,8 +27,8 @@ export function TopicsTab() {
   }, [qbanksQ.data, qbankId]);
 
   const topicsQ = useQuery({
-    queryKey: ["admin-topics", qbankId, submitted],
-    queryFn: () => listFn({ data: { qbank_id: qbankId!, search: submitted } }),
+    queryKey: ["admin-topics", qbankId, source, submitted],
+    queryFn: () => listFn({ data: { qbank_id: qbankId!, source, search: submitted } }),
     enabled: qbankId !== null,
   });
 
@@ -57,11 +58,23 @@ export function TopicsTab() {
             <Label className="text-xs">Course</Label>
             <select
               value={qbankId ?? ""}
-              onChange={(e) => setQbankId(Number(e.target.value))}
+              onChange={(e) => { setQbankId(Number(e.target.value)); setSource(""); }}
               className="border rounded h-9 px-2 text-sm block bg-background"
             >
               {(qbanksQ.data?.rows ?? []).map((q) => (
                 <option key={q.id} value={q.id}>{q.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <Label className="text-xs">Source</Label>
+            <select
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              className="border rounded h-9 px-2 text-sm block bg-background"
+            >
+              {ADMIN_SOURCE_FILTERS.map((s) => (
+                <option key={s.value} value={s.value}>{s.label}</option>
               ))}
             </select>
           </div>

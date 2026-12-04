@@ -9,7 +9,7 @@ import { Image as ImageIcon, Search, Trash2, Upload, AlertTriangle, Copy, Check,
 import {
   listQbanks, listMedia, deleteMedia, findMissingMedia, uploadQuestionMedia,
 } from "@/lib/admin-content.functions";
-import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
+import { AdminStatusBanner, ADMIN_SOURCE_FILTERS, type AdminStatus } from "./AdminStatusBanner";
 
 export function MediaTab() {
   const qbanksFn = useServerFn(listQbanks);
@@ -20,6 +20,7 @@ export function MediaTab() {
 
   const qbanksQ = useQuery({ queryKey: ["admin-qbanks"], queryFn: () => qbanksFn() });
   const [qbankId, setQbankId] = useState<number | null>(null);
+  const [source, setSource] = useState<string>("");
   const [term, setTerm] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
@@ -33,8 +34,8 @@ export function MediaTab() {
   }, [qbanksQ.data, qbankId]);
 
   const mediaQ = useQuery({
-    queryKey: ["admin-media", qbankId, submitted],
-    queryFn: () => listFn({ data: { qbank_id: qbankId!, search: submitted, limit: 100 } }),
+    queryKey: ["admin-media", qbankId, source, submitted],
+    queryFn: () => listFn({ data: { qbank_id: qbankId!, source, search: submitted, limit: 100 } }),
     enabled: qbankId !== null,
   });
 
@@ -137,11 +138,23 @@ export function MediaTab() {
               <Label className="text-xs">Course</Label>
               <select
                 value={qbankId ?? ""}
-                onChange={(e) => { setQbankId(Number(e.target.value)); setMissing(null); }}
+                onChange={(e) => { setQbankId(Number(e.target.value)); setSource(""); setMissing(null); }}
                 className="border rounded h-9 px-2 text-sm block bg-background"
               >
                 {(qbanksQ.data?.rows ?? []).map((q) => (
                   <option key={q.id} value={q.id}>{q.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label className="text-xs">Source</Label>
+              <select
+                value={source}
+                onChange={(e) => setSource(e.target.value)}
+                className="border rounded h-9 px-2 text-sm block bg-background"
+              >
+                {ADMIN_SOURCE_FILTERS.map((s) => (
+                  <option key={s.value} value={s.value}>{s.label}</option>
                 ))}
               </select>
             </div>

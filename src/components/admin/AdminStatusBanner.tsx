@@ -2,6 +2,16 @@ import { AlertCircle, CheckCircle2 } from "lucide-react";
 
 export type AdminStatus = { kind: "ok" | "err"; text: string } | null;
 
+export const ADMIN_SOURCE_FILTERS = [
+  { value: "", label: "All sources" },
+  { value: "main", label: "UWorld Main" },
+  { value: "AMB_main", label: "AMBOSS Main" },
+  { value: "AMB_HY", label: "AMBOSS High-Yield" },
+  { value: "NBME", label: "NBME Forms" },
+  { value: "SA", label: "UWSA" },
+  { value: "CMS", label: "CMS Forms" },
+] as const;
+
 export function AdminStatusBanner({
   status,
   onDismiss,

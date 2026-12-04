@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Layers, Plus, Trash2 } from "lucide-react";
 import { listQbanks, listTaxonomy, saveTaxonomy, deleteTaxonomy } from "@/lib/admin-content.functions";
-import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
+import { AdminStatusBanner, ADMIN_SOURCE_FILTERS, type AdminStatus } from "./AdminStatusBanner";
 
 type Kind = "subjects" | "systems";
 
@@ -15,6 +15,7 @@ export function TaxonomyTab() {
   const qbanksFn = useServerFn(listQbanks);
   const qbanksQ = useQuery({ queryKey: ["admin-qbanks"], queryFn: () => qbanksFn() });
   const [qbankId, setQbankId] = useState<number | null>(null);
+  const [source, setSource] = useState<string>("");
 
   useEffect(() => {
     if (qbankId === null && qbanksQ.data?.rows.length) setQbankId(qbanksQ.data.rows[0].id);
@@ -28,23 +29,37 @@ export function TaxonomyTab() {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
-        <div>
-          <Label className="text-xs">Course</Label>
-          <select
-            value={qbankId ?? ""}
-            onChange={(e) => setQbankId(Number(e.target.value))}
-            className="border rounded h-9 px-2 text-sm block bg-background"
-          >
-            {(qbanksQ.data?.rows ?? []).map((q) => (
-              <option key={q.id} value={q.id}>{q.name}</option>
-            ))}
-          </select>
+        <div className="flex flex-wrap gap-3 items-end">
+          <div>
+            <Label className="text-xs">Course</Label>
+            <select
+              value={qbankId ?? ""}
+              onChange={(e) => { setQbankId(Number(e.target.value)); setSource(""); }}
+              className="border rounded h-9 px-2 text-sm block bg-background"
+            >
+              {(qbanksQ.data?.rows ?? []).map((q) => (
+                <option key={q.id} value={q.id}>{q.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <Label className="text-xs">Source</Label>
+            <select
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              className="border rounded h-9 px-2 text-sm block bg-background"
+            >
+              {ADMIN_SOURCE_FILTERS.map((s) => (
+                <option key={s.value} value={s.value}>{s.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {qbankId !== null && (
           <div className="grid gap-6 md:grid-cols-2">
-            <TaxonomyList qbankId={qbankId} kind="subjects" heading="Subjects" />
-            <TaxonomyList qbankId={qbankId} kind="systems" heading="Systems" />
+            <TaxonomyList qbankId={qbankId} source={source} kind="subjects" heading="Subjects" />
+            <TaxonomyList qbankId={qbankId} source={source} kind="systems" heading="Systems" />
           </div>
         )}
       </CardContent>
@@ -52,14 +67,14 @@ export function TaxonomyTab() {
   );
 }
 
-function TaxonomyList({ qbankId, kind, heading }: { qbankId: number; kind: Kind; heading: string }) {
+function TaxonomyList({ qbankId, source, kind, heading }: { qbankId: number; source: string; kind: Kind; heading: string }) {
   const listFn = useServerFn(listTaxonomy);
   const saveFn = useServerFn(saveTaxonomy);
   const delFn = useServerFn(deleteTaxonomy);
 
   const q = useQuery({
-    queryKey: ["admin-taxonomy", kind, qbankId],
-    queryFn: () => listFn({ data: { qbank_id: qbankId, kind } }),
+    queryKey: ["admin-taxonomy", kind, qbankId, source],
+    queryFn: () => listFn({ data: { qbank_id: qbankId, kind, source } }),
   });
 
   const [newName, setNewName] = useState("");
