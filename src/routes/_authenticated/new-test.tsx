@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import {
-  ChevronUp, Search, Clock, GraduationCap, ClipboardCheck,
+  ChevronUp, ChevronDown, Check, Search, Clock, GraduationCap, ClipboardCheck,
   Sparkles, SlidersHorizontal, BookOpen, Flame, Award, FileStack, X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -175,7 +175,7 @@ function NewTest() {
   }, [entitledSlugs, qbankId]);
 
   const [openTab, setOpenTab] = useState<Tab>("qbank");
-  const [activeQbankGroup, setActiveQbankGroup] = useState<QbankGroup>("uworld");
+  const [activeQbankGroup, setActiveQbankGroup] = useState<QbankGroup | null>(null);
   const [selectionOpen, setSelectionOpen] = useState(true);
   const [courseIds, setCourseIds] = useState<string[]>([]);
   const [qbankIds, setQbankIds] = useState<string[]>([]);
@@ -418,13 +418,13 @@ function NewTest() {
   );
 
   useEffect(() => {
-    if (availableQbankGroups.length && !availableQbankGroups.some((g) => g.id === activeQbankGroup)) {
-      setActiveQbankGroup(availableQbankGroups[0].id);
+    if (activeQbankGroup && !availableQbankGroups.some((g) => g.id === activeQbankGroup)) {
+      setActiveQbankGroup(null);
     }
   }, [availableQbankGroups, activeQbankGroup]);
 
   const activeGroupOptions = useMemo(
-    () => courseQbankOptions.filter((o) => o.group === activeQbankGroup),
+    () => (activeQbankGroup ? courseQbankOptions.filter((o) => o.group === activeQbankGroup) : []),
     [courseQbankOptions, activeQbankGroup],
   );
 
@@ -702,33 +702,51 @@ function NewTest() {
             )}
             {openTab === "qbank" && (
               <div className="space-y-4">
-                {/* Category Tabs (UWorld / AMBOSS / Self-Assessments / CMS Forms) */}
+                {/* Category Tabs (single-item banks like UWorld toggle directly; multi-item tabs expand below) */}
                 <div className="flex flex-wrap items-center gap-2">
                   {availableQbankGroups.map((g) => {
                     const Icon = g.icon;
                     const groupOpts = courseQbankOptions.filter((o) => o.group === g.id);
+                    const isSingle = groupOpts.length === 1;
+                    const singleOpt = isSingle ? groupOpts[0] : null;
+                    const isSingleSelected = singleOpt ? qbankIds.includes(singleOpt.id) : false;
                     const selCount = groupOpts.filter((o) => qbankIds.includes(o.id)).length;
                     const totalQ = groupOpts.reduce((sum, o) => sum + o.count, 0);
-                    const active = activeQbankGroup === g.id;
+                    const isOpen = !isSingle && activeQbankGroup === g.id;
+                    const highlighted = isSingle ? isSingleSelected : isOpen;
                     return (
                       <button
                         key={g.id}
                         type="button"
-                        onClick={() => setActiveQbankGroup(g.id)}
+                        onClick={() => {
+                          if (singleOpt) {
+                            setQbankIds((v) =>
+                              v.includes(singleOpt.id) ? v.filter((x) => x !== singleOpt.id) : [...v, singleOpt.id],
+                            );
+                          } else {
+                            setActiveQbankGroup((cur) => (cur === g.id ? null : g.id));
+                          }
+                        }}
                         className={cn(
                           "inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs sm:text-sm font-semibold transition-all",
-                          active
+                          highlighted
                             ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                            : selCount > 0
+                            ? "border-primary/60 bg-primary/10 text-primary hover:bg-primary/15"
                             : "border-border bg-background text-foreground hover:bg-accent/50 hover:border-primary/40",
                         )}
                       >
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        {isSingle ? (
+                          isSingleSelected ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Icon className="h-3.5 w-3.5 shrink-0" />
+                        ) : (
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                        )}
                         <span>{g.label}</span>
-                        {selCount > 0 ? (
+                        {!isSingle && selCount > 0 ? (
                           <span
                             className={cn(
                               "rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums",
-                              active ? "bg-primary-foreground/20 text-primary-foreground" : "bg-primary/15 text-primary",
+                              highlighted ? "bg-primary-foreground/20 text-primary-foreground" : "bg-primary/15 text-primary",
                             )}
                           >
                             {selCount}
@@ -737,18 +755,27 @@ function NewTest() {
                           <span
                             className={cn(
                               "text-[11px] font-normal tabular-nums",
-                              active ? "text-primary-foreground/80" : "text-muted-foreground",
+                              highlighted ? "text-primary-foreground/85" : "text-muted-foreground",
                             )}
                           >
                             {totalQ.toLocaleString()}
                           </span>
+                        )}
+                        {!isSingle && (
+                          <ChevronDown
+                            className={cn(
+                              "h-3.5 w-3.5 shrink-0 opacity-75 transition-transform duration-200",
+                              isOpen && "rotate-180",
+                            )}
+                          />
                         )}
                       </button>
                     );
                   })}
                 </div>
 
-                {/* Active Category Sections */}
+                {/* Active Multi-Item Category Sections */}
+                {activeGroupSections.length > 0 && (
                 <div className="space-y-4">
                   {activeGroupSections.map((sec) => {
                     const secIds = sec.items.map((i) => i.id);
@@ -789,6 +816,7 @@ function NewTest() {
                     );
                   })}
                 </div>
+                )}
 
                 {/* Selected QBank Chips across all categories */}
                 {selectedQbankOptions.length > 0 && (
