@@ -1026,7 +1026,7 @@ export const getScorePredictorData = createServerFn({ method: "GET" })
 
     for (const [qId, a] of latestByQ.entries()) {
       const src = sourceByQ.get(qId) ?? "main";
-      if (src === "main") {
+      if (src === "main" || src === "AMB_main") {
         mainAttempted++;
         if (a.is_correct) mainCorrect++;
       } else if (/^(NBME\d+|SA\d+)$/i.test(src)) {
