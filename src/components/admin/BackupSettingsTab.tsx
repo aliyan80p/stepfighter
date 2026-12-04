@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Download, Sparkles, Lock, Settings2 } from "lucide-react";
-import { exportMyStudyBackup } from "@/lib/admin.functions";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Download, Upload, Sparkles, Lock, Settings2 } from "lucide-react";
+import { exportMyStudyBackup, importSolvedHistoryBatch, listUsers } from "@/lib/admin.functions";
 import { getClaudeProjectUrl, setClaudeProjectUrl } from "@/lib/ai-study-export";
 import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
@@ -17,12 +19,219 @@ const AI_PRESETS = [
   { label: "Perplexity", url: "https://www.perplexity.ai" },
 ];
 
+type FighterImportJson = {
+  tests?: {
+    test_name: string;
+    completed_at?: string;
+    mode?: string;
+    timed?: boolean;
+    question_ids?: number[];
+    correct?: number;
+    total?: number;
+  }[];
+  questions?: {
+    question_id: number;
+    marked?: boolean;
+    notes?: { test_name?: string; note?: string }[];
+    attempts?: {
+      test_name?: string;
+      completed_at?: string;
+      chosen_option?: string | null;
+      result?: string | null;
+      time_seconds?: number | null;
+    }[];
+  }[];
+};
+
+function optionLetterToIndex(opt: string | null | undefined): number | null {
+  const s = (opt ?? "").trim().toUpperCase();
+  if (!s) return null;
+  const code = s.charCodeAt(0) - 64; // A -> 1, B -> 2, ...
+  return code >= 1 && code <= 26 ? code : null;
+}
+
+function parseTimestamp(raw: string | undefined): string {
+  if (!raw) return new Date().toISOString();
+  const normalized = raw.includes("T") ? raw : raw.replace(" ", "T") + ":00Z";
+  const d = new Date(normalized);
+  return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+}
+
 export function BackupSettingsTab() {
+  const qc = useQueryClient();
   const backupFn = useServerFn(exportMyStudyBackup);
+  const importFn = useServerFn(importSolvedHistoryBatch);
+  const listUsersFn = useServerFn(listUsers);
+
+  const usersQ = useQuery({
+    queryKey: ["admin-users", ""],
+    queryFn: () => listUsersFn({ data: { limit: 100 } }),
+  });
+
   const [aiUrl, setAiUrl] = useState(() => getClaudeProjectUrl());
   const [exporting, setExporting] = useState(false);
   const [lastBackupCounts, setLastBackupCounts] = useState<Record<string, number> | null>(null);
   const [status, setStatus] = useState<AdminStatus>(null);
+
+  // Solved QBank History Import state
+  const [targetUserId, setTargetUserId] = useState<string>("");
+  const [parsedImport, setParsedImport] = useState<FighterImportJson | null>(null);
+  const [importFilename, setImportFilename] = useState<string>("");
+  const [replaceExisting, setReplaceExisting] = useState<boolean>(false);
+  const [importing, setImporting] = useState<boolean>(false);
+  const [importProgress, setImportProgress] = useState<string>("");
+
+  useEffect(() => {
+    if (!targetUserId && usersQ.data?.rows.length) {
+      const preferred = usersQ.data.rows.find((u) => u.email === "drmuhamadmuzammil@gmail.com");
+      setTargetUserId(preferred?.id ?? usersQ.data.rows[0].id);
+    }
+  }, [usersQ.data, targetUserId]);
+
+  const handleFilePick = async (file: File) => {
+    setStatus(null);
+    try {
+      const text = await file.text();
+      const json = JSON.parse(text) as FighterImportJson;
+      if (!Array.isArray(json.tests) && !Array.isArray(json.questions)) {
+        throw new Error("File does not look like a USMLE Fighter JSON export (missing tests/questions arrays).");
+      }
+      setParsedImport(json);
+      setImportFilename(file.name);
+    } catch (e) {
+      setParsedImport(null);
+      setStatus({ kind: "err", text: `Could not read JSON: ${(e as Error).message}` });
+    }
+  };
+
+  const runImport = async () => {
+    if (!parsedImport || !targetUserId) return;
+    setImporting(true);
+    setStatus(null);
+    try {
+      const tests = parsedImport.tests ?? [];
+      const questions = parsedImport.questions ?? [];
+
+      const testIdMap: Record<string, number> = {};
+      let totalTests = 0;
+      let totalAttempts = 0;
+      let totalSkipped = 0;
+      let totalBookmarks = 0;
+      let totalNotes = 0;
+
+      // 1. Optional clear + import tests in batches of 40
+      const testBatchSize = 40;
+      const totalTestBatches = Math.max(1, Math.ceil(tests.length / testBatchSize));
+      for (let i = 0; i < totalTestBatches; i++) {
+        setImportProgress(`Importing tests (${i + 1}/${totalTestBatches})…`);
+        const slice = tests.slice(i * testBatchSize, (i + 1) * testBatchSize);
+        const res = await importFn({
+          data: {
+            targetUserId,
+            qbankId: 1,
+            clearExisting: i === 0 && replaceExisting,
+            tests: slice.map((t, idx) => {
+              const total = t.total ?? t.question_ids?.length ?? 0;
+              const correct = t.correct ?? 0;
+              return {
+                key: `${t.test_name}__${i * testBatchSize + idx}`,
+                name: t.test_name,
+                mode: t.mode === "tutor" ? "tutor" : "exam",
+                timed: Boolean(t.timed),
+                question_ids: t.question_ids ?? [],
+                right_count: correct,
+                wrong_count: Math.max(0, total - correct),
+                created_at: parseTimestamp(t.completed_at),
+              };
+            }),
+          },
+        });
+        for (const [k, v] of Object.entries(res.testIdMap)) {
+          const origName = k.slice(0, k.lastIndexOf("__"));
+          testIdMap[origName] = v;
+        }
+        totalTests += res.insertedTests;
+      }
+
+      // 2. Collect all attempts, bookmarks, notes
+      const allAttempts: {
+        question_id: number;
+        selected_answer: number | null;
+        is_correct: boolean | null;
+        time_seconds: number | null;
+        test_id: number | null;
+        created_at: string;
+      }[] = [];
+      const allBookmarks: number[] = [];
+      const allNotes: { question_id: number; content: string }[] = [];
+
+      for (const q of questions) {
+        if (q.marked) allBookmarks.push(q.question_id);
+        for (const n of q.notes ?? []) {
+          if (n.note && n.note.trim()) {
+            allNotes.push({ question_id: q.question_id, content: n.note.trim() });
+          }
+        }
+        for (const a of q.attempts ?? []) {
+          allAttempts.push({
+            question_id: q.question_id,
+            selected_answer: optionLetterToIndex(a.chosen_option),
+            is_correct: a.result === "correct" ? true : a.result === "incorrect" ? false : null,
+            time_seconds: typeof a.time_seconds === "number" ? a.time_seconds : null,
+            test_id: a.test_name ? (testIdMap[a.test_name] ?? null) : null,
+            created_at: parseTimestamp(a.completed_at),
+          });
+        }
+      }
+
+      // 3. Import attempts in batches of 400
+      const attBatchSize = 400;
+      const totalAttBatches = Math.ceil(allAttempts.length / attBatchSize);
+      for (let i = 0; i < totalAttBatches; i++) {
+        setImportProgress(`Importing attempts (${i + 1}/${totalAttBatches})…`);
+        const slice = allAttempts.slice(i * attBatchSize, (i + 1) * attBatchSize);
+        const res = await importFn({
+          data: {
+            targetUserId,
+            qbankId: 1,
+            attempts: slice,
+          },
+        });
+        totalAttempts += res.insertedAttempts;
+        totalSkipped += res.skippedAttempts;
+      }
+
+      // 4. Import bookmarks & notes
+      if (allBookmarks.length > 0 || allNotes.length > 0) {
+        setImportProgress("Importing bookmarks & notes…");
+        const res = await importFn({
+          data: {
+            targetUserId,
+            qbankId: 1,
+            bookmarks: allBookmarks,
+            notes: allNotes,
+          },
+        });
+        totalBookmarks += res.insertedBookmarks;
+        totalNotes += res.insertedNotes;
+      }
+
+      setImportProgress("");
+      setParsedImport(null);
+      setImportFilename("");
+      qc.invalidateQueries({ queryKey: ["admin-users"] });
+      qc.invalidateQueries({ queryKey: ["admin-inventory"] });
+      setStatus({
+        kind: "ok",
+        text: `Imported ${totalTests} tests, ${totalAttempts} attempts (${totalSkipped} missing IDs skipped), ${totalBookmarks} bookmarks, and ${totalNotes} notes!`,
+      });
+    } catch (e) {
+      setImportProgress("");
+      setStatus({ kind: "err", text: `Import failed: ${(e as Error).message}` });
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const saveAiUrl = () => {
     const cleaned = aiUrl.trim();
@@ -61,9 +270,110 @@ export function BackupSettingsTab() {
     }
   };
 
+  const previewCounts = parsedImport
+    ? {
+        tests: parsedImport.tests?.length ?? 0,
+        attempts: (parsedImport.questions ?? []).reduce((s, q) => s + (q.attempts?.length ?? 0), 0),
+        bookmarks: (parsedImport.questions ?? []).filter((q) => q.marked).length,
+        notes: (parsedImport.questions ?? []).reduce(
+          (s, q) => s + (q.notes ?? []).filter((n) => n.note?.trim()).length,
+          0,
+        ),
+      }
+    : null;
+
   return (
     <div className="space-y-4">
       <AdminStatusBanner status={status} onDismiss={() => setStatus(null)} />
+
+      {/* Import Solved QBank History */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Upload className="h-5 w-5" /> Import Solved QBank History (USMLE Fighter JSON)
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Upload your <code>usmle_fighter_import.json</code> file to import solved Step 2 CK UWorld tests,
+            attempts, marked questions, and notes directly into a user account.
+          </p>
+          <div className="flex flex-wrap gap-3 items-end">
+            <div>
+              <Label className="text-xs">Target account</Label>
+              <select
+                value={targetUserId}
+                onChange={(e) => setTargetUserId(e.target.value)}
+                className="border rounded h-9 px-2 text-sm block bg-background min-w-[240px]"
+              >
+                {(usersQ.data?.rows ?? []).map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.email} ({u.attempts_count} attempts)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label className="inline-flex">
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleFilePick(f);
+                  e.target.value = "";
+                }}
+              />
+              <span className="inline-flex items-center h-9 px-3 rounded-md border bg-secondary text-secondary-foreground text-sm cursor-pointer hover:bg-secondary/80">
+                <Upload className="h-4 w-4 mr-1.5" /> {importFilename || "Choose usmle_fighter_import.json"}
+              </span>
+            </label>
+          </div>
+
+          {previewCounts && (
+            <div className="rounded-lg border p-3 bg-muted/20 space-y-3">
+              <div className="text-xs font-medium">
+                Ready to import from <span className="font-mono">{importFilename}</span>:
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="rounded border bg-background px-3 py-1.5 text-xs">
+                  <div className="text-muted-foreground">Tests</div>
+                  <div className="text-base font-bold">{previewCounts.tests.toLocaleString()}</div>
+                </div>
+                <div className="rounded border bg-background px-3 py-1.5 text-xs">
+                  <div className="text-muted-foreground">Attempts</div>
+                  <div className="text-base font-bold">{previewCounts.attempts.toLocaleString()}</div>
+                </div>
+                <div className="rounded border bg-background px-3 py-1.5 text-xs">
+                  <div className="text-muted-foreground">Bookmarks</div>
+                  <div className="text-base font-bold">{previewCounts.bookmarks.toLocaleString()}</div>
+                </div>
+                <div className="rounded border bg-background px-3 py-1.5 text-xs">
+                  <div className="text-muted-foreground">Notes</div>
+                  <div className="text-base font-bold">{previewCounts.notes.toLocaleString()}</div>
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Checkbox
+                  checked={replaceExisting}
+                  onCheckedChange={(v) => setReplaceExisting(Boolean(v))}
+                />
+                Replace existing Step 2 CK tests/attempts for this account (leave unchecked to merge)
+              </label>
+              <div className="flex items-center gap-3">
+                <Button onClick={runImport} disabled={importing || !targetUserId}>
+                  {importing ? importProgress || "Importing…" : "Start Import"}
+                </Button>
+                {!importing && (
+                  <Button variant="ghost" size="sm" onClick={() => { setParsedImport(null); setImportFilename(""); }}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

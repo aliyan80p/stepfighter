@@ -826,3 +826,175 @@ export const exportMyStudyBackup = createServerFn({ method: "GET" })
       },
     };
   });
+
+// ============================================================================
+// Import Solved QBank History (batched for Cloudflare Workers limits)
+// ============================================================================
+
+export const importSolvedHistoryBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (d: {
+      targetUserId: string;
+      qbankId: number;
+      clearExisting?: boolean;
+      tests?: {
+        key: string;
+        name: string;
+        mode: string;
+        timed: boolean;
+        question_ids: number[];
+        right_count: number;
+        wrong_count: number;
+        created_at: string;
+      }[];
+      attempts?: {
+        question_id: number;
+        selected_answer: number | null;
+        is_correct: boolean | null;
+        time_seconds: number | null;
+        test_id: number | null;
+        created_at: string;
+      }[];
+      bookmarks?: number[];
+      notes?: { question_id: number; content: string }[];
+    }) => d,
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const uid = data.targetUserId;
+    const qbid = data.qbankId;
+
+    if (data.clearExisting) {
+      await Promise.all([
+        supabaseAdmin.from("attempts").delete().eq("user_id", uid).eq("qbank_id", qbid),
+        supabaseAdmin.from("tests").delete().eq("user_id", uid).eq("qbank_id", qbid),
+        supabaseAdmin.from("bookmarks").delete().eq("user_id", uid).eq("qbank_id", qbid),
+        supabaseAdmin.from("question_notes").delete().eq("user_id", uid).eq("qbank_id", qbid),
+      ]);
+    }
+
+    // Validate question IDs referenced in this batch so missing IDs are cleanly skipped
+    const candidateIds = new Set<number>();
+    for (const t of data.tests ?? []) for (const qid of t.question_ids) candidateIds.add(qid);
+    for (const a of data.attempts ?? []) candidateIds.add(a.question_id);
+    for (const qid of data.bookmarks ?? []) candidateIds.add(qid);
+    for (const n of data.notes ?? []) candidateIds.add(n.question_id);
+
+    const validIds = new Set<number>();
+    const allCandidateArr = Array.from(candidateIds);
+    for (let i = 0; i < allCandidateArr.length; i += 500) {
+      const chunk = allCandidateArr.slice(i, i + 500);
+      const { data: qRows, error } = await supabaseAdmin
+        .from("questions")
+        .select("id")
+        .eq("qbank_id", qbid)
+        .in("id", chunk);
+      if (error) throw internalError(error);
+      for (const r of qRows ?? []) validIds.add(r.id as number);
+    }
+
+    const testIdMap: Record<string, number> = {};
+    let insertedTests = 0;
+    if (data.tests && data.tests.length > 0) {
+      const rows = data.tests
+        .map((t) => {
+          const validQids = t.question_ids.filter((id) => validIds.has(id));
+          return {
+            _key: t.key,
+            row: {
+              user_id: uid,
+              qbank_id: qbid,
+              name: t.name,
+              mode: t.mode === "tutor" ? "tutor" : "exam",
+              timed: Boolean(t.timed),
+              question_ids: validQids,
+              current_index: Math.max(0, validQids.length - 1),
+              right_count: t.right_count,
+              wrong_count: t.wrong_count,
+              done: true,
+              created_at: t.created_at,
+            },
+          };
+        })
+        .filter((x) => x.row.question_ids.length > 0);
+
+      if (rows.length > 0) {
+        const { data: inserted, error } = await supabaseAdmin
+          .from("tests")
+          .insert(rows.map((r) => r.row))
+          .select("id");
+        if (error) throw internalError(error);
+        (inserted ?? []).forEach((ins, idx) => {
+          const key = rows[idx]?._key;
+          if (key) testIdMap[key] = ins.id as number;
+        });
+        insertedTests = inserted?.length ?? 0;
+      }
+    }
+
+    let insertedAttempts = 0;
+    let skippedAttempts = 0;
+    if (data.attempts && data.attempts.length > 0) {
+      const validAttempts = data.attempts
+        .filter((a) => validIds.has(a.question_id))
+        .map((a) => ({
+          user_id: uid,
+          qbank_id: qbid,
+          question_id: a.question_id,
+          selected_answer: a.selected_answer,
+          is_correct: a.is_correct,
+          time_seconds: a.time_seconds,
+          test_id: a.test_id,
+          created_at: a.created_at,
+        }));
+      skippedAttempts = data.attempts.length - validAttempts.length;
+      if (validAttempts.length > 0) {
+        const { error } = await supabaseAdmin.from("attempts").insert(validAttempts);
+        if (error) throw internalError(error);
+        insertedAttempts = validAttempts.length;
+      }
+    }
+
+    let insertedBookmarks = 0;
+    if (data.bookmarks && data.bookmarks.length > 0) {
+      const validBookmarks = Array.from(new Set(data.bookmarks))
+        .filter((qid) => validIds.has(qid))
+        .map((qid) => ({ user_id: uid, qbank_id: qbid, question_id: qid }));
+      if (validBookmarks.length > 0) {
+        const { error } = await supabaseAdmin
+          .from("bookmarks")
+          .upsert(validBookmarks, { onConflict: "user_id,qbank_id,question_id", ignoreDuplicates: true });
+        if (error) throw internalError(error);
+        insertedBookmarks = validBookmarks.length;
+      }
+    }
+
+    let insertedNotes = 0;
+    if (data.notes && data.notes.length > 0) {
+      const validNotes = data.notes
+        .filter((n) => validIds.has(n.question_id) && n.content.trim().length > 0)
+        .map((n) => ({
+          user_id: uid,
+          qbank_id: qbid,
+          question_id: n.question_id,
+          content: n.content.trim(),
+        }));
+      if (validNotes.length > 0) {
+        const { error } = await supabaseAdmin.from("question_notes").insert(validNotes);
+        if (error) throw internalError(error);
+        insertedNotes = validNotes.length;
+      }
+    }
+
+    return {
+      ok: true,
+      testIdMap,
+      insertedTests,
+      insertedAttempts,
+      skippedAttempts,
+      insertedBookmarks,
+      insertedNotes,
+    };
+  });
