@@ -111,8 +111,10 @@ function PeerRankingPage() {
         ) : data.totalPeers <= 1 ? (
           <div className="rounded-xl bg-card border border-border p-10 text-center">
             <Users className="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
-            <div className="font-semibold text-sm">Not enough peers yet</div>
-            <div className="text-xs text-muted-foreground mt-1">Peer ranking activates once at least 2 students have attempted this QBank.</div>
+            <div className="font-semibold text-sm">No global peer data for this exam</div>
+            <div className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
+              Global peer rankings are available for UWorld, AMBOSS, and UWorld Self Assessments. For NBME &amp; CMS forms, view your detailed score breakdown in Overall Performance or Self Assessments → Report.
+            </div>
           </div>
         ) : (
           <>

@@ -43,6 +43,37 @@ function aiChat(prompt: string): Promise<Response> {
 }
 
 
+// ============ Paginated question loader (avoids Supabase's 1,000-row PostgREST cap) ============
+async function fetchAllQuestionsBySource<T = any>(
+  client: any,
+  selectCols: string,
+  qbankId: number,
+  sources?: string[],
+): Promise<T[]> {
+  let countQ = client.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", qbankId);
+  if (sources?.length) countQ = countQ.in("source", sources);
+  const { count } = await countQ;
+  const total = count ?? 0;
+  if (total === 0) return [];
+  const PAGE = 1000;
+  const offsets: number[] = [];
+  for (let from = 0; from < total; from += PAGE) offsets.push(from);
+  const pages = await Promise.all(
+    offsets.map(async (from) => {
+      let q = client
+        .from("questions")
+        .select(selectCols)
+        .eq("qbank_id", qbankId)
+        .order("id", { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (sources?.length) q = q.in("source", sources);
+      const { data } = await q;
+      return (data ?? []) as T[];
+    }),
+  );
+  return pages.flat();
+}
+
 // ============ Performance Graphs ============
 export const getPerformanceGraphs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -57,16 +88,11 @@ export const getPerformanceGraphs = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const since = new Date(Date.now() - data.days * 86_400_000);
 
-    // Resolve question set if sources filter is active (filter in-memory to avoid PostgREST URI length limits on 3,500+ IDs)
+    // Resolve FULL question set for source filter (paginated past Supabase's 1,000-row cap)
     let sourceQIdSet: Set<number> | null = null;
     if (data.sources && data.sources.length) {
-      const { data: qs } = await supabase
-        .from("questions")
-        .select("id")
-        .eq("qbank_id", data.qbankId)
-        .in("source", data.sources)
-        .limit(50000);
-      sourceQIdSet = new Set((qs ?? []).map((r) => r.id));
+      const qs = await fetchAllQuestionsBySource<{ id: number }>(supabase, "id", data.qbankId, data.sources);
+      sourceQIdSet = new Set(qs.map((r) => r.id));
     }
 
     const { data: rawAttempts, error } = await supabase
@@ -82,17 +108,23 @@ export const getPerformanceGraphs = createServerFn({ method: "GET" })
       ? (rawAttempts ?? []).filter((a) => sourceQIdSet!.has(a.question_id))
       : (rawAttempts ?? []);
 
-    // question -> subject/system map (only for attempted qs)
-    const attemptedIds = Array.from(new Set((attempts ?? []).map((a) => a.question_id)));
-    let qMeta: { id: number; subject_id: number | null; system_id: number | null }[] = [];
+    // question -> subject/system map (chunked in 500s to avoid URI limits)
+    const attemptedIds = Array.from(new Set(attempts.map((a) => a.question_id)));
+    const qMeta: { id: number; subject_id: number | null; system_id: number | null }[] = [];
     if (attemptedIds.length) {
-      const { data: qs } = await supabase
-        .from("questions")
-        .select("id,subject_id,system_id")
-        .eq("qbank_id", data.qbankId)
-        .in("id", attemptedIds)
-        .limit(50000);
-      qMeta = qs ?? [];
+      const chunks: number[][] = [];
+      for (let i = 0; i < attemptedIds.length; i += 500) chunks.push(attemptedIds.slice(i, i + 500));
+      const resChunks = await Promise.all(
+        chunks.map(async (chunk) => {
+          const { data: qs } = await supabase
+            .from("questions")
+            .select("id,subject_id,system_id")
+            .eq("qbank_id", data.qbankId)
+            .in("id", chunk);
+          return (qs ?? []) as { id: number; subject_id: number | null; system_id: number | null }[];
+        }),
+      );
+      for (const rows of resChunks) qMeta.push(...rows);
     }
     const [{ data: subjects }, { data: systems }] = await Promise.all([
       supabase.from("subjects").select("id,name").eq("qbank_id", data.qbankId),
@@ -191,17 +223,14 @@ export const getPeerRanking = createServerFn({ method: "GET" })
     const { userId } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    let qQuery = supabaseAdmin
-      .from("questions")
-      .select("id,ppl_taken,corr_taken")
-      .eq("qbank_id", data.qbankId)
-      .limit(50000);
-    if (data.sources && data.sources.length) {
-      qQuery = qQuery.in("source", data.sources);
-    }
-    const { data: qs } = await qQuery;
+    const qs = await fetchAllQuestionsBySource<{ id: number; ppl_taken: number | null; corr_taken: number | null }>(
+      supabaseAdmin,
+      "id,ppl_taken,corr_taken",
+      data.qbankId,
+      data.sources,
+    );
     const sourceQIdSet = data.sources && data.sources.length
-      ? new Set((qs ?? []).map((r) => r.id))
+      ? new Set(qs.map((r) => r.id))
       : null;
 
     // Global peer benchmark from question-level corr_taken / ppl_taken (skips NBME/CMS placeholder 1/100 rows)
@@ -342,15 +371,14 @@ export const getPeerCategoryBreakdown = createServerFn({ method: "GET" })
     const { userId } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // Resolve question set + subject/system mapping + global question peer stats
-    let qQuery = supabaseAdmin
-      .from("questions")
-      .select("id,subject_id,system_id,ppl_taken,corr_taken")
-      .eq("qbank_id", data.qbankId)
-      .limit(100000);
-    if (data.sources?.length) qQuery = qQuery.in("source", data.sources);
-    const { data: qs, error: qErr } = await qQuery;
-    if (qErr) throw new Error(qErr.message);
+    // Resolve FULL question set + subject/system mapping + global question peer stats (paginated)
+    const qs = await fetchAllQuestionsBySource<{
+      id: number;
+      subject_id: number | null;
+      system_id: number | null;
+      ppl_taken: number | null;
+      corr_taken: number | null;
+    }>(supabaseAdmin, "id,subject_id,system_id,ppl_taken,corr_taken", data.qbankId, data.sources);
 
     const qSubject = new Map<number, number | null>();
     const qSystem = new Map<number, number | null>();
@@ -453,16 +481,11 @@ export const getPerformanceCharts = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
 
-    // Optionally resolve question set for source filter
+    // Optionally resolve FULL question set for source filter (paginated past 1,000-row cap)
     let sourceQIds: Set<number> | null = null;
     if (data.sources?.length) {
-      const { data: qs } = await supabase
-        .from("questions")
-        .select("id")
-        .eq("qbank_id", data.qbankId)
-        .in("source", data.sources)
-        .limit(100000);
-      sourceQIds = new Set((qs ?? []).map((r) => r.id));
+      const qs = await fetchAllQuestionsBySource<{ id: number }>(supabase, "id", data.qbankId, data.sources);
+      sourceQIds = new Set(qs.map((r) => r.id));
     }
 
     const { data: tests, error } = await supabase
