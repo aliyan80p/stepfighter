@@ -269,12 +269,13 @@ export function AmbossLibraryBrowser() {
       applyHighlightsToDom(el, readJson<TextHighlight[]>(hlStorageKey(doc.data.lc), []));
     }
     if (token) {
-      el.querySelectorAll<HTMLElement>("figure[data-img]").forEach((fig) => {
+      el.querySelectorAll<HTMLElement>("figure[data-img]").forEach((fig, idx) => {
         if (fig.querySelector("img")) return;
         const name = fig.dataset.img || "";
         if (!name) return;
         const img = document.createElement("img");
-        img.loading = "lazy";
+        img.loading = idx < 2 ? "eager" : "lazy";
+        if (idx < 2) (img as any).fetchPriority = "high";
         img.decoding = "async";
         img.alt = fig.querySelector("figcaption")?.textContent || "Figure";
         img.src = imageUrl(name, token);

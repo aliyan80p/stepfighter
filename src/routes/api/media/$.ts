@@ -495,6 +495,53 @@ export const Route = createFileRoute("/api/media/$")({
         const isImage = mediaType.startsWith("image/");
 
         const range = request.headers.get("range");
+        const isRetry = url.searchParams.has("r");
+
+        // Cloudflare Workers Edge Cache (checked AFTER verifyMediaToken so auth/entitlements
+        // are always enforced). Subsequent requests from any user/device hit Cloudflare's
+        // nearest PoP in ~15ms with zero Supabase Storage round-trips.
+        const edgeCache =
+          typeof caches !== "undefined" && (caches as any).default
+            ? ((caches as any).default as Cache)
+            : null;
+        const edgeCacheKey =
+          edgeCache && isImage && !range
+            ? new Request(`https://sf-media-edge.internal/${qbankSlug || "root"}/${encodeURIComponent(name)}`, {
+                method: "GET",
+              })
+            : null;
+
+        if (edgeCache && edgeCacheKey && !isRetry) {
+          try {
+            const edgeHit = await edgeCache.match(edgeCacheKey);
+            if (edgeHit) return edgeHit;
+          } catch {}
+        }
+
+        const withEdgeCache = (resp: Response): Response => {
+          if (edgeCache && edgeCacheKey && resp.ok && resp.status === 200) {
+            const toCache = new Response(resp.clone().body, {
+              status: 200,
+              headers: {
+                "Content-Type": resp.headers.get("Content-Type") || mediaType,
+                "Cache-Control": "public, max-age=31536000, immutable",
+              },
+            });
+            void edgeCache.put(edgeCacheKey, toCache).catch(() => {});
+          }
+          return resp;
+        };
+
+        // Fast-path for AMBOSS images (`big_*`): 100% live directly at the root of
+        // `qbank-media-plain` with no `highresdefault_` or `step1/`/`step3/` prefix.
+        // One single direct fetch avoids 3 wasted 404 probes per image.
+        if (isImage && /^big_/i.test(name)) {
+          const directAmboss = await fetchPlainExact(name, name, supaUrl, srk, range).catch(() => null);
+          if (directAmboss) {
+            plainNameCache.set(cacheKey, name);
+            return withEdgeCache(directAmboss);
+          }
+        }
 
         // Medical Library articles are shared by all qbanks, but their images
         // were warmed under whichever namespace first requested them (root /
@@ -522,14 +569,14 @@ export const Route = createFileRoute("/api/media/$")({
               : `${exactHit.path.slice(0, exactHit.path.lastIndexOf("/") + 1)}|${name}`,
             exactHit.path,
           );
-          return exactHit.response;
+          return withEdgeCache(exactHit.response);
         }
 
         // Fuzzy fallback: compact prefix/extension/case variants under active namespace first,
         // then only the stripped high-probability path across alternate namespaces so we
         // stay comfortably below Cloudflare Workers' 50-subrequest limit.
         const plainObject = await fetchPlainObject(`${storagePrefix}${name}`, cacheKey, supaUrl, srk, range);
-        if (plainObject) return plainObject;
+        if (plainObject) return withEdgeCache(plainObject);
 
         const strippedLeaf = stripPrefix(normalizeMediaLeafCase(name));
         const altQuickPaths = Array.from(
@@ -542,7 +589,7 @@ export const Route = createFileRoute("/api/media/$")({
         ).filter((p) => !exactPaths.includes(p));
         if (altQuickPaths.length) {
           const altHit = await firstPlainHit(altQuickPaths, `${storagePrefix}${name}`, supaUrl, srk, range, altQuickPaths.length);
-          if (altHit) return altHit.response;
+          if (altHit) return withEdgeCache(altHit.response);
         }
 
 
