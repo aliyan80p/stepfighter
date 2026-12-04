@@ -23,6 +23,7 @@ import { ExhibitModal, type ExhibitContent } from "@/components/exhibit-modal";
 import { CardEditorModal, type CardValue } from "@/components/flashcards/card-editor-modal";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { LibrarySourceSwitch } from "@/components/library-source-switch";
 import {
   ChevronRight, ChevronDown, BookOpen, Search, X, Star,
   Highlighter, StickyNote, Layers, Copy, Trash2, Minus, Plus,
@@ -835,6 +836,8 @@ export function MedicalLibraryBrowser({
               </button>
             </div>
           </div>
+
+          <LibrarySourceSwitch active="stepfighter" />
 
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
