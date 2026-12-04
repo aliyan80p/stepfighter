@@ -17,7 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import {
   getAdminAnalytics,
-  listUsers, deleteUser, updateEntitlement, setAdminRole,
+  listUsers, deleteUser, deleteAllNonAdminUsers, createUserByAdmin, updateEntitlement, setAdminRole,
   listFeedback, deleteFeedback,
   type AdminUserRow,
 } from "@/lib/admin.functions";
@@ -33,8 +33,7 @@ import { PublishTab } from "@/components/admin/PublishTab";
 import {
   Users, TrendingUp, CreditCard, Clock, ShieldAlert, Activity,
   Search, Trash2, Pencil, MessageSquare, BarChart3, UserCog, BookOpen, ShieldCheck,
-  Layers, Tags, GraduationCap, Image as ImageIcon, Rocket,
-
+  Layers, Tags, GraduationCap, Image as ImageIcon, Rocket, UserPlus, CheckCircle2, AlertCircle, Lock,
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -185,9 +184,13 @@ function UsersTab() {
   const qc = useQueryClient();
   const listFn = useServerFn(listUsers);
   const delFn = useServerFn(deleteUser);
+  const delNonAdminsFn = useServerFn(deleteAllNonAdminUsers);
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"all" | "admins" | "users">("all");
   const [editing, setEditing] = useState<AdminUserRow | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [status, setStatus] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["admin-users", q],
@@ -196,76 +199,311 @@ function UsersTab() {
 
   const delM = useMutation({
     mutationFn: (userId: string) => delFn({ data: { userId } }),
-    onSuccess: () => { toast.success("User deleted"); qc.invalidateQueries({ queryKey: ["admin-users"] }); },
-    onError: (e: Error) => toast.error(e.message),
+    onSuccess: () => {
+      setStatus({ kind: "ok", text: "User and all associated data permanently deleted." });
+      qc.invalidateQueries({ queryKey: ["admin-users"] });
+      qc.invalidateQueries({ queryKey: ["admin-analytics"] });
+    },
+    onError: (e: Error) => setStatus({ kind: "err", text: e.message }),
+  });
+
+  const purgeNonAdminsM = useMutation({
+    mutationFn: () => delNonAdminsFn(),
+    onSuccess: (res) => {
+      setStatus({
+        kind: "ok",
+        text: `Removed ${res.deletedCount} non-admin account${res.deletedCount === 1 ? "" : "s"}. ${res.keptAdmins} admin account${res.keptAdmins === 1 ? "" : "s"} kept.`,
+      });
+      qc.invalidateQueries({ queryKey: ["admin-users"] });
+      qc.invalidateQueries({ queryKey: ["admin-analytics"] });
+    },
+    onError: (e: Error) => setStatus({ kind: "err", text: e.message }),
+  });
+
+  const allRows = data?.rows ?? [];
+  const adminCount = allRows.filter((u) => u.is_admin).length;
+  const nonAdminCount = allRows.length - adminCount;
+  const filteredRows = allRows.filter((u) => {
+    if (roleFilter === "admins") return u.is_admin;
+    if (roleFilter === "users") return !u.is_admin;
+    return true;
   });
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Users className="h-5 w-5" /> Users
-        </CardTitle>
+      <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <Users className="h-5 w-5" /> Users
+            <span className="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              {adminCount} admin{adminCount === 1 ? "" : "s"} · {nonAdminCount} user{nonAdminCount === 1 ? "" : "s"}
+            </span>
+          </CardTitle>
+          <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Lock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            Public signups are disabled — only admins can create new accounts.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {nonAdminCount > 0 && (
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={purgeNonAdminsM.isPending}
+              onClick={() => {
+                if (
+                  confirm(
+                    `Permanently delete all ${nonAdminCount} non-admin user(s) and their data?\n\nOnly the ${adminCount} admin account(s) will remain. This cannot be undone.`,
+                  )
+                ) {
+                  setStatus(null);
+                  purgeNonAdminsM.mutate();
+                }
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+              {purgeNonAdminsM.isPending ? "Removing…" : `Remove all non-admins (${nonAdminCount})`}
+            </Button>
+          )}
+          <Button size="sm" onClick={() => { setStatus(null); setCreating(true); }}>
+            <UserPlus className="h-3.5 w-3.5 mr-1.5" /> Create user
+          </Button>
+        </div>
       </CardHeader>
-      <CardContent>
-        <form onSubmit={(e)=>{e.preventDefault(); setQ(search);}} className="flex gap-2 mb-4">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input placeholder="Search by email…" value={search} onChange={(e)=>setSearch(e.target.value)} className="pl-9" />
+      <CardContent className="space-y-4">
+        {status && (
+          <div
+            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+              status.kind === "ok"
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                : "border-destructive/30 bg-destructive/10 text-destructive"
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {status.kind === "ok" ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              ) : (
+                <AlertCircle className="h-4 w-4 shrink-0" />
+              )}
+              <span>{status.text}</span>
+            </div>
+            <button type="button" onClick={() => setStatus(null)} className="text-xs underline">
+              Dismiss
+            </button>
           </div>
-          <Button type="submit" variant="secondary">Search</Button>
-        </form>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <form onSubmit={(e) => { e.preventDefault(); setQ(search); }} className="flex flex-1 min-w-[220px] gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input placeholder="Search by email…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
+            </div>
+            <Button type="submit" variant="secondary">Search</Button>
+          </form>
+          <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
+            {(["all", "admins", "users"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setRoleFilter(f)}
+                className={`rounded px-2.5 py-1 capitalize transition-colors ${
+                  roleFilter === f
+                    ? "bg-background font-medium text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {isLoading ? <div className="text-sm text-muted-foreground py-8 text-center">Loading…</div> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-xs uppercase text-muted-foreground border-b">
                 <tr>
-                  <th className="py-2 pr-2">Email</th><th className="pr-2">Name</th>
-                  <th className="pr-2">Plan</th><th className="pr-2">Expires</th>
-                  <th className="pr-2">QBanks</th><th className="pr-2">Admin</th>
+                  <th className="py-2 pr-2">Email</th>
+                  <th className="pr-2">Name</th>
+                  <th className="pr-2">Role</th>
+                  <th className="pr-2">Plan</th>
+                  <th className="pr-2">Activity</th>
+                  <th className="pr-2">Last Sign-In</th>
+                  <th className="pr-2">QBanks</th>
                   <th className="pr-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {(data?.rows ?? []).map(u => {
-                  const expires = u.plan === "paid" ? u.paid_until : u.trial_ends_at;
+                {filteredRows.map((u) => {
                   return (
                     <tr key={u.id} className="border-b hover:bg-muted/30">
-                      <td className="py-2 pr-2 font-mono text-xs">{u.email}</td>
-                      <td className="pr-2">{u.display_name ?? u.full_name ?? "—"}</td>
+                      <td className="py-2.5 pr-2 font-mono text-xs">{u.email}</td>
+                      <td className="pr-2 text-xs">{u.display_name ?? u.full_name ?? "—"}</td>
+                      <td className="pr-2">
+                        {u.is_admin ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary">
+                            <ShieldCheck className="h-3 w-3" /> Admin
+                          </span>
+                        ) : (
+                          <span className="inline-block rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                            User
+                          </span>
+                        )}
+                      </td>
                       <td className="pr-2"><PlanBadge plan={u.plan} /></td>
-                      <td className="pr-2 text-xs">{expires ? new Date(expires).toLocaleDateString() : "—"}</td>
+                      <td className="pr-2 text-xs text-muted-foreground whitespace-nowrap">
+                        {u.attempts_count} Qs · {u.tests_count} tests
+                      </td>
+                      <td className="pr-2 text-xs text-muted-foreground whitespace-nowrap">
+                        {u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleDateString() : "Never"}
+                      </td>
                       <td className="pr-2 text-xs">{u.qbank_access.join(", ") || "—"}</td>
-                      <td className="pr-2">{u.is_admin ? "✓" : ""}</td>
                       <td className="pr-2 text-right space-x-1 whitespace-nowrap">
-                        <Button size="sm" variant="outline" onClick={()=>setEditing(u)}><Pencil className="h-3 w-3" /></Button>
-                        <Button size="sm" variant="outline" onClick={()=>{
-                          if (confirm(`Delete ${u.email}? This cannot be undone.`)) delM.mutate(u.id);
-                        }}><Trash2 className="h-3 w-3 text-destructive" /></Button>
+                        <Button size="sm" variant="outline" onClick={() => setEditing(u)} title="Edit user">
+                          <Pencil className="h-3 w-3" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={u.is_admin || delM.isPending}
+                          title={u.is_admin ? "Demote admin before deleting" : "Delete user"}
+                          onClick={() => {
+                            if (confirm(`Permanently delete ${u.email} and all their data? This cannot be undone.`)) {
+                              setStatus(null);
+                              delM.mutate(u.id);
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-3 w-3 text-destructive" />
+                        </Button>
                       </td>
                     </tr>
                   );
                 })}
-                {!data?.rows.length && <tr><td colSpan={7} className="py-8 text-center text-muted-foreground">No users found.</td></tr>}
+                {!filteredRows.length && <tr><td colSpan={8} className="py-8 text-center text-muted-foreground">No users found.</td></tr>}
               </tbody>
             </table>
           </div>
         )}
       </CardContent>
-      {editing && <EditUserDialog user={editing} onClose={()=>{setEditing(null); refetch();}} />}
+      {editing && (
+        <EditUserDialog
+          user={editing}
+          onClose={(savedMsg) => {
+            setEditing(null);
+            if (savedMsg) setStatus({ kind: "ok", text: savedMsg });
+            refetch();
+          }}
+        />
+      )}
+      {creating && (
+        <CreateUserDialog
+          onClose={(createdMsg) => {
+            setCreating(false);
+            if (createdMsg) setStatus({ kind: "ok", text: createdMsg });
+            refetch();
+          }}
+        />
+      )}
     </Card>
   );
 }
 
 function PlanBadge({ plan }: { plan: string | null }) {
-  const cls = plan === "paid" ? "bg-emerald-100 text-emerald-700"
-    : plan === "trial" ? "bg-amber-100 text-amber-700"
-    : "bg-slate-100 text-slate-600";
+  const cls = plan === "paid"
+    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+    : plan === "trial"
+      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+      : "bg-muted text-muted-foreground";
   return <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${cls}`}>{plan ?? "none"}</span>;
 }
 
-function EditUserDialog({ user, onClose }: { user: AdminUserRow; onClose: () => void }) {
+function CreateUserDialog({ onClose }: { onClose: (msg?: string) => void }) {
+  const createFn = useServerFn(createUserByAdmin);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [plan, setPlan] = useState<"trial" | "paid" | "expired">("paid");
+  const [qbanks, setQbanks] = useState<string[]>(["step2"]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const toggleQ = (id: string) => setQbanks(qbanks.includes(id) ? qbanks.filter((x) => x !== id) : [...qbanks, id]);
+
+  const submit = async () => {
+    setErr(null);
+    setSaving(true);
+    try {
+      const res = await createFn({
+        data: { email, password, full_name: fullName, plan, qbank_access: qbanks, is_admin: isAdmin },
+      });
+      onClose(`Created account for ${res.email}.`);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={() => onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle>Create user account</DialogTitle></DialogHeader>
+        <div className="space-y-4">
+          {err && (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive flex items-start gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{err}</span>
+            </div>
+          )}
+          <div>
+            <Label className="text-xs">Email</Label>
+            <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="doctor@example.com" />
+          </div>
+          <div>
+            <Label className="text-xs">Temporary password (min 8 chars)</Label>
+            <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
+          </div>
+          <div>
+            <Label className="text-xs">Full name (optional)</Label>
+            <Input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Dr. Name" />
+          </div>
+          <div>
+            <Label className="text-xs">Plan</Label>
+            <div className="flex gap-2 mt-1">
+              {(["paid", "trial", "expired"] as const).map((p) => (
+                <Button key={p} type="button" size="sm" variant={plan === p ? "default" : "outline"} onClick={() => setPlan(p)}>{p}</Button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <Label className="text-xs">QBank access</Label>
+            <div className="space-y-2 mt-1">
+              {QBANK_OPTIONS.map((o) => (
+                <label key={o.id} className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={qbanks.includes(o.id)} onCheckedChange={() => toggleQ(o.id)} /> {o.label}
+                </label>
+              ))}
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm border-t pt-3">
+            <Checkbox checked={isAdmin} onCheckedChange={(v) => setIsAdmin(!!v)} /> Grant admin role
+          </label>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onClose()}>Cancel</Button>
+          <Button onClick={submit} disabled={saving || !email.trim() || password.length < 8}>
+            {saving ? "Creating…" : "Create user"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EditUserDialog({ user, onClose }: { user: AdminUserRow; onClose: (msg?: string) => void }) {
   const updateFn = useServerFn(updateEntitlement);
   const roleFn = useServerFn(setAdminRole);
   const [plan, setPlan] = useState<"trial"|"paid"|"expired">((user.plan as any) ?? "trial");
@@ -274,10 +512,12 @@ function EditUserDialog({ user, onClose }: { user: AdminUserRow; onClose: () => 
   const [qbanks, setQbanks] = useState<string[]>(user.qbank_access);
   const [isAdmin, setIsAdmin] = useState(user.is_admin);
   const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
 
   const toggleQ = (id: string) => setQbanks(qbanks.includes(id) ? qbanks.filter(x=>x!==id) : [...qbanks, id]);
 
   const save = async () => {
+    setErr(null);
     setSaving(true);
     try {
       await updateFn({ data: {
@@ -289,9 +529,8 @@ function EditUserDialog({ user, onClose }: { user: AdminUserRow; onClose: () => 
       if (isAdmin !== user.is_admin) {
         await roleFn({ data: { userId: user.id, admin: isAdmin } });
       }
-      toast.success("Saved");
-      onClose();
-    } catch (e) { toast.error((e as Error).message); }
+      onClose(`Updated ${user.email ?? "user"}.`);
+    } catch (e) { setErr((e as Error).message); }
     finally { setSaving(false); }
   };
 
@@ -303,10 +542,16 @@ function EditUserDialog({ user, onClose }: { user: AdminUserRow; onClose: () => 
   };
 
   return (
-    <Dialog open onOpenChange={onClose}>
+    <Dialog open onOpenChange={() => onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader><DialogTitle>Edit {user.email}</DialogTitle></DialogHeader>
         <div className="space-y-4">
+          {err && (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive flex items-start gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{err}</span>
+            </div>
+          )}
           <div>
             <Label>Plan</Label>
             <div className="flex gap-2 mt-1">
@@ -339,7 +584,7 @@ function EditUserDialog({ user, onClose }: { user: AdminUserRow; onClose: () => 
           </label>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button variant="outline" onClick={() => onClose()}>Cancel</Button>
           <Button onClick={save} disabled={saving}>{saving?"Saving…":"Save"}</Button>
         </DialogFooter>
       </DialogContent>
@@ -352,16 +597,29 @@ function FeedbackTab() {
   const qc = useQueryClient();
   const listFn = useServerFn(listFeedback);
   const delFn = useServerFn(deleteFeedback);
+  const [status, setStatus] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const { data, isLoading } = useQuery({ queryKey: ["admin-feedback"], queryFn: () => listFn({ data: {} }) });
   const delM = useMutation({
     mutationFn: (id: string) => delFn({ data: { id } }),
-    onSuccess: () => { toast.success("Deleted"); qc.invalidateQueries({ queryKey: ["admin-feedback"] }); },
-    onError: (e: Error) => toast.error(e.message),
+    onSuccess: () => { setStatus({ kind: "ok", text: "Feedback deleted." }); qc.invalidateQueries({ queryKey: ["admin-feedback"] }); },
+    onError: (e: Error) => setStatus({ kind: "err", text: e.message }),
   });
   return (
     <Card>
       <CardHeader><CardTitle className="flex items-center gap-2"><MessageSquare className="h-5 w-5" /> Feedback</CardTitle></CardHeader>
-      <CardContent>
+      <CardContent className="space-y-3">
+        {status && (
+          <div
+            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+              status.kind === "ok"
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                : "border-destructive/30 bg-destructive/10 text-destructive"
+            }`}
+          >
+            <span>{status.text}</span>
+            <button type="button" onClick={() => setStatus(null)} className="underline">Dismiss</button>
+          </div>
+        )}
         {isLoading ? <div className="text-sm text-muted-foreground py-8 text-center">Loading…</div> : (
           <div className="space-y-3">
             {(data?.rows ?? []).map(f=>(
@@ -369,7 +627,7 @@ function FeedbackTab() {
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <div className="flex gap-2 items-center">
                     <span className="font-mono">{f.email ?? f.user_id.slice(0,8)}</span>
-                    {f.is_technical && <span className="px-1.5 rounded bg-blue-100 text-blue-700">technical</span>}
+                    {f.is_technical && <span className="px-1.5 rounded bg-blue-500/15 text-blue-700 dark:text-blue-300">technical</span>}
                     {f.qbank_id && <span>QB {f.qbank_id}</span>}
                     {f.question_id && <span>Q #{f.question_id}</span>}
                     <span>{new Date(f.created_at).toLocaleString()}</span>

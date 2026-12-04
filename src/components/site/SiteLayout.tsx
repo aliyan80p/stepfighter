@@ -30,10 +30,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
             ))}
           </nav>
           <div className="hidden lg:flex items-center gap-2">
-            <Link to="/auth" className="px-4 py-2 text-sm font-semibold text-[#1a4b7c] hover:bg-slate-100 rounded-md">Sign in</Link>
-            <Link to="/auth" search={{ mode: "signup" }} className="px-4 py-2 text-sm font-bold bg-[#1a4b7c] text-white rounded-md hover:bg-[#0d2b4e]">
-              Get Started
-            </Link>
+            <Link to="/auth" className="px-4 py-2 text-sm font-bold bg-[#1a4b7c] text-white rounded-md hover:bg-[#0d2b4e]">Sign in</Link>
           </div>
           <button onClick={() => setOpen(!open)} className="lg:hidden p-2 text-slate-700" aria-label="Menu">
             {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
@@ -48,8 +45,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                 </Link>
               ))}
               <div className="flex gap-2 pt-2 border-t border-slate-200 mt-2">
-                <Link to="/auth" onClick={() => setOpen(false)} className="flex-1 py-2 text-center text-sm font-semibold text-[#1a4b7c] border border-slate-300 rounded-md">Sign in</Link>
-                <Link to="/auth" search={{ mode: "signup" }} onClick={() => setOpen(false)} className="flex-1 py-2 text-center text-sm font-bold bg-[#1a4b7c] text-white rounded-md">Get Started</Link>
+                <Link to="/auth" onClick={() => setOpen(false)} className="flex-1 py-2 text-center text-sm font-bold bg-[#1a4b7c] text-white rounded-md">Sign in</Link>
               </div>
             </div>
           </div>

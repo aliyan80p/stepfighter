@@ -186,12 +186,41 @@ export type AdminUserRow = {
   country: string | null;
   target_exam: string | null;
   created_at: string;
+  last_sign_in_at: string | null;
   plan: string | null;
   trial_ends_at: string | null;
   paid_until: string | null;
   qbank_access: string[];
   is_admin: boolean;
+  attempts_count: number;
+  tests_count: number;
 };
+
+async function purgeUserDataAndAuth(supabaseAdmin: any, targetUserId: string) {
+  const userTables = [
+    "flashcard_reviews",
+    "flashcards",
+    "flashcard_decks",
+    "question_highlights",
+    "question_notes",
+    "library_user_data",
+    "bookmarks",
+    "attempts",
+    "tests",
+    "feedback",
+    "login_otps",
+    "qbank_resets",
+    "admin_access",
+    "user_roles",
+    "user_entitlements",
+  ];
+  for (const table of userTables) {
+    await supabaseAdmin.from(table).delete().eq("user_id", targetUserId);
+  }
+  await supabaseAdmin.from("profiles").delete().eq("id", targetUserId);
+  const { error } = await supabaseAdmin.auth.admin.deleteUser(targetUserId);
+  if (error) throw internalError(error);
+}
 
 export const listUsers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -217,15 +246,27 @@ export const listUsers = createServerFn({ method: "GET" })
     const ids = users.map((u) => u.id);
     if (ids.length === 0) return { rows: [], total: authList?.total ?? 0 };
 
-    const [{ data: profs }, { data: ents }, { data: roles }] = await Promise.all([
+    const [{ data: profs }, { data: ents }, { data: roles }, { data: attemptsRows }, { data: testsRows }] = await Promise.all([
       supabaseAdmin.from("profiles").select("id, display_name, full_name, country, target_exam, created_at").in("id", ids),
       supabaseAdmin.from("user_entitlements").select("user_id, plan, trial_ends_at, paid_until, qbank_access").in("user_id", ids),
       supabaseAdmin.from("user_roles").select("user_id, role").in("user_id", ids).eq("role", "admin"),
+      supabaseAdmin.from("attempts").select("user_id").in("user_id", ids).limit(100000),
+      supabaseAdmin.from("tests").select("user_id").in("user_id", ids).limit(50000),
     ]);
 
     const profMap = new Map((profs ?? []).map((p) => [p.id, p]));
     const entMap = new Map((ents ?? []).map((e) => [e.user_id, e]));
     const adminSet = new Set((roles ?? []).map((r) => r.user_id));
+    const attemptsMap = new Map<string, number>();
+    for (const r of attemptsRows ?? []) {
+      const uid = r.user_id as string;
+      attemptsMap.set(uid, (attemptsMap.get(uid) ?? 0) + 1);
+    }
+    const testsMap = new Map<string, number>();
+    for (const r of testsRows ?? []) {
+      const uid = r.user_id as string;
+      testsMap.set(uid, (testsMap.get(uid) ?? 0) + 1);
+    }
 
     const rows: AdminUserRow[] = users.map((u) => {
       const p = profMap.get(u.id);
@@ -238,12 +279,21 @@ export const listUsers = createServerFn({ method: "GET" })
         country: p?.country ?? null,
         target_exam: p?.target_exam ?? null,
         created_at: (p?.created_at as string) ?? u.created_at,
+        last_sign_in_at: u.last_sign_in_at ?? null,
         plan: e?.plan ?? null,
         trial_ends_at: (e?.trial_ends_at as string) ?? null,
         paid_until: (e?.paid_until as string) ?? null,
         qbank_access: normalizeQbankAccess(e?.qbank_access as string[] | null),
         is_admin: adminSet.has(u.id),
+        attempts_count: attemptsMap.get(u.id) ?? 0,
+        tests_count: testsMap.get(u.id) ?? 0,
       };
+    });
+
+    // Sort admins first, then newest users
+    rows.sort((a, b) => {
+      if (a.is_admin !== b.is_admin) return a.is_admin ? -1 : 1;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
 
     return { rows, total: authList?.total ?? rows.length };
@@ -256,9 +306,102 @@ export const deleteUser = createServerFn({ method: "POST" })
     await assertAdmin(context.supabase, context.userId);
     if (data.userId === context.userId) throw new Error("Cannot delete yourself");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.auth.admin.deleteUser(data.userId);
-    if (error) throw internalError(error);
+    const { data: roleRow } = await supabaseAdmin
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", data.userId)
+      .eq("role", "admin")
+      .maybeSingle();
+    if (roleRow) throw new Error("Cannot delete an admin account — remove admin role first.");
+    await purgeUserDataAndAuth(supabaseAdmin, data.userId);
     return { ok: true };
+  });
+
+export const deleteAllNonAdminUsers = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: adminRoles, error: roleErr } = await supabaseAdmin
+      .from("user_roles")
+      .select("user_id")
+      .eq("role", "admin");
+    if (roleErr) throw internalError(roleErr);
+    const adminIds = new Set<string>((adminRoles ?? []).map((r) => r.user_id as string));
+    adminIds.add(context.userId);
+
+    const { data: authList, error: authErr } = await supabaseAdmin.auth.admin.listUsers({
+      page: 1,
+      perPage: 1000,
+    });
+    if (authErr) throw new Error(authErr.message);
+
+    const targets = (authList?.users ?? []).filter((u) => !adminIds.has(u.id));
+    let deletedCount = 0;
+    for (const u of targets) {
+      await purgeUserDataAndAuth(supabaseAdmin, u.id);
+      deletedCount++;
+    }
+    return { ok: true, deletedCount, keptAdmins: adminIds.size };
+  });
+
+export const createUserByAdmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: {
+    email: string;
+    password: string;
+    full_name?: string;
+    plan: "trial" | "paid" | "expired";
+    qbank_access: string[];
+    is_admin?: boolean;
+  }) => d)
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const email = data.email.trim().toLowerCase();
+    if (!email) throw new Error("Email is required");
+    if (!data.password || data.password.length < 8) throw new Error("Password must be at least 8 characters");
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const fullName = data.full_name?.trim() || email.split("@")[0];
+    const displayName = fullName.split(" ")[0] || fullName;
+
+    const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
+      email,
+      password: data.password,
+      email_confirm: true,
+      user_metadata: {
+        full_name: fullName,
+        display_name: displayName,
+      },
+    });
+    if (createErr || !created.user) throw new Error(createErr?.message ?? "Failed to create user");
+    const uid = created.user.id;
+
+    await supabaseAdmin.from("profiles").upsert({
+      id: uid,
+      full_name: fullName,
+      display_name: displayName,
+    }, { onConflict: "id" });
+
+    const now = new Date();
+    const paidUntil = data.plan === "paid" ? new Date(now.getTime() + 365 * 86_400_000).toISOString() : null;
+    const trialEnds = data.plan === "trial" ? new Date(now.getTime() + 14 * 86_400_000).toISOString() : null;
+
+    await supabaseAdmin.from("user_entitlements").upsert({
+      user_id: uid,
+      plan: data.plan,
+      paid_until: paidUntil,
+      trial_ends_at: trialEnds ?? undefined,
+      qbank_access: normalizeQbankAccess(data.qbank_access),
+    }, { onConflict: "user_id" });
+
+    await supabaseAdmin.from("user_roles").upsert(
+      { user_id: uid, role: data.is_admin ? "admin" : "user" },
+      { onConflict: "user_id,role" },
+    );
+
+    return { ok: true, id: uid, email };
   });
 
 export const updateEntitlement = createServerFn({ method: "POST" })
