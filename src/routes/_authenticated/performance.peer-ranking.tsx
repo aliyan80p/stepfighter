@@ -36,6 +36,19 @@ function buildOptions(): Opt[] {
   for (const n of STEP1_NBMES) out.push({ key: `step1-nbme${n}`, label: `Step 1 NBME ${n}`, qbankId: s1, sources: [`NBME${n}`] });
   const s2 = qbId("step2");
   out.push({ key: "step2-uw", label: "UWorld Step 2 CK", qbankId: s2, sources: ["main"] });
+  out.push({ key: "step2-amb-main", label: "AMBOSS Step 2 CK — Main QBank", qbankId: s2, sources: ["AMB_main"] });
+  out.push({
+    key: "step2-amb-hy",
+    label: "AMBOSS Step 2 CK — High-Yield (All)",
+    qbankId: s2,
+    sources: ["AMB_HY_200", "AMB_HY_ETHICS", "AMB_HY_RISK", "AMB_HY_TABLES", "AMB_HY_SCREEN", "AMB_HY_NUTRITION", "AMB_HY_SAFETY"],
+  });
+  out.push({
+    key: "step2-amb-all",
+    label: "AMBOSS Step 2 CK — All (Main + High-Yield)",
+    qbankId: s2,
+    sources: ["AMB_main", "AMB_HY_200", "AMB_HY_ETHICS", "AMB_HY_RISK", "AMB_HY_TABLES", "AMB_HY_SCREEN", "AMB_HY_NUTRITION", "AMB_HY_SAFETY"],
+  });
   for (const n of [1, 2, 3]) out.push({ key: `step2-sa${n}`, label: `Step 2 SA ${n}`, qbankId: s2, sources: [`SA${n}`] });
   for (const n of STEP2_NBMES) out.push({ key: `step2-nbme${n}`, label: `Step 2 NBME ${n}`, qbankId: s2, sources: [`NBME${n}`] });
   for (const cms of STEP2_CMS) out.push({ key: `step2-cms-${cms.tag}`, label: `CMS ${cms.specialty}`, qbankId: s2, sources: cms.forms.map((n) => `CMS_${cms.tag}${n}`) });
