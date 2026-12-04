@@ -97,7 +97,7 @@ export function AskClaudeQuestionMenu({
     },
   ];
 
-  const hasProject = Boolean(projectUrl && /^https:\/\/claude\.ai\//i.test(projectUrl));
+  const hasProject = Boolean(projectUrl && /^https:\/\//i.test(projectUrl));
 
   return (
     <div ref={wrapRef} className="relative inline-block">
@@ -142,13 +142,13 @@ export function AskClaudeQuestionMenu({
           {editingProject && (
             <div className="mx-1.5 mb-2 rounded-lg border border-border bg-muted/40 p-2 space-y-1.5">
               <div className="text-[11px] text-muted-foreground">
-                Paste your Claude Project URL (e.g. <code>https://claude.ai/project/...</code>):
+                Paste any AI chat/project URL (Claude, ChatGPT, Gemini, etc.):
               </div>
               <input
                 type="url"
                 value={projectUrl}
                 onChange={(e) => setProjectUrl(e.target.value)}
-                placeholder="https://claude.ai/project/..."
+                placeholder="https://claude.ai/... or https://chatgpt.com/..."
                 className="w-full rounded-md border border-border bg-background px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
               <div className="flex justify-end gap-1.5">

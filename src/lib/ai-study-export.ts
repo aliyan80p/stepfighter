@@ -200,7 +200,7 @@ export function setClaudeProjectUrl(url: string): string {
 
 export function openClaudeTarget(): { isProject: boolean } {
   const projectUrl = getClaudeProjectUrl();
-  if (projectUrl && /^https:\/\/claude\.ai\//i.test(projectUrl)) {
+  if (projectUrl && /^https:\/\//i.test(projectUrl)) {
     window.open(projectUrl, "_blank", "noopener,noreferrer");
     return { isProject: true };
   }
@@ -209,13 +209,13 @@ export function openClaudeTarget(): { isProject: boolean } {
 }
 
 /**
- * Copy prompt to clipboard AND open Claude.ai synchronously (so iPad/iOS Safari
- * never blocks the new tab or Universal Link into the Claude iPad app).
+ * Copy prompt to clipboard AND open your saved AI URL synchronously (Claude, ChatGPT,
+ * Gemini, etc.) so iPad/iOS Safari never blocks the new tab or app Universal Link.
  */
 export function sendToClaude(prompt: string): { prefilled: boolean; isProject: boolean } {
   void copyText(prompt);
   const projectUrl = getClaudeProjectUrl();
-  if (projectUrl && /^https:\/\/claude\.ai\//i.test(projectUrl)) {
+  if (projectUrl && /^https:\/\//i.test(projectUrl)) {
     window.open(projectUrl, "_blank", "noopener,noreferrer");
     return { prefilled: false, isProject: true };
   }
