@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { X, Maximize2, Minimize2, ZoomIn, ZoomOut, RotateCcw, Sun } from "lucide-react";
+import { X, Maximize2, Minimize2, ZoomIn, ZoomOut, RotateCcw, Sun, Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useHydratedSettings } from "@/lib/user-settings";
+import { copyImageToClipboard } from "@/lib/ai-study-export";
 
 const UWORLD_NAVY = "#004a77";
 
@@ -26,6 +27,7 @@ export function ExhibitModal({
   const [maximized, setMaximized] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [bright, setBright] = useState(false);
+  const [copiedImg, setCopiedImg] = useState(false);
   const userSettings = useHydratedSettings();
 
   const viewerWidthClass =
@@ -159,6 +161,31 @@ export function ExhibitModal({
             <span className="text-[11px] font-medium text-slate-500 tabular-nums ml-1">
               {Math.round(zoom * 100)}%
             </span>
+            <span className="h-4 w-px bg-slate-200 mx-1" />
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await copyImageToClipboard(content.src);
+                if (ok) {
+                  setCopiedImg(true);
+                  setTimeout(() => setCopiedImg(false), 2000);
+                }
+              }}
+              title="Copy image to clipboard (paste into Claude with Cmd+V)"
+              className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+            >
+              {copiedImg ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  <span className="text-emerald-700">Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Copy Image</span>
+                </>
+              )}
+            </button>
           </div>
         )}
 

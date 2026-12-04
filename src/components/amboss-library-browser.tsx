@@ -3,8 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   BookOpen, ChevronDown, ChevronRight, Search, X, ArrowLeft,
-  Highlighter, Trash2, ZoomIn, ZoomOut, RotateCcw,
+  Highlighter, Trash2, ZoomIn, ZoomOut, RotateCcw, Copy, Check,
 } from "lucide-react";
+import { copyImageToClipboard } from "@/lib/ai-study-export";
 import { getAmbossToc, getAmbossDoc, searchAmboss, type AmbossNode } from "@/lib/amboss-library.functions";
 import { useLibraryMediaToken } from "@/lib/use-media-token";
 import { withMediaToken } from "@/lib/media";
@@ -160,6 +161,7 @@ export function AmbossLibraryBrowser() {
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
   const [zoom, setZoom] = useState<{ src: string; caption: string; desc: string } | null>(null);
   const [zoomScale, setZoomScale] = useState(1);
+  const [copiedImg, setCopiedImg] = useState(false);
 
   // Highlighter state
   const [highlights, setHighlights] = useState<TextHighlight[]>([]);
@@ -650,6 +652,21 @@ export function AmbossLibraryBrowser() {
                     <RotateCcw className="h-4 w-4" />
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyImageToClipboard(zoom.src);
+                    if (ok) {
+                      setCopiedImg(true);
+                      setTimeout(() => setCopiedImg(false), 2000);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                  title="Copy image to clipboard"
+                >
+                  {copiedImg ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedImg ? "Copied" : "Copy"}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setZoom(null)}

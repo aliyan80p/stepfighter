@@ -136,7 +136,40 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 const CLAUDE_PROJECT_URL_KEY = "sf:claude:projectUrl:v1";
-const DEFAULT_CLAUDE_PROJECT_URL = "https://claude.ai/cowork/project/019f6140-d4d8-7006-89c1-0396dcc6e8d5";
+const DEFAULT_CLAUDE_PROJECT_URL = "https://claude.ai/chat/bcecfb0b-ee1b-430f-8467-3e64a9fed8c1";
+
+/**
+ * Copy a clinical image (X-ray, EKG, histology, etc.) to the system clipboard as PNG
+ * so it can be pasted directly into Claude.ai with Cmd+V / Ctrl+V.
+ */
+export async function copyImageToClipboard(src: string): Promise<boolean> {
+  if (typeof window === "undefined" || typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+    return false;
+  }
+  try {
+    const res = await fetch(src, { credentials: "same-origin" });
+    if (!res.ok) return false;
+    const rawBlob = await res.blob();
+    let pngBlob: Blob = rawBlob;
+    if (rawBlob.type !== "image/png") {
+      const bitmap = await createImageBitmap(rawBlob);
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return false;
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const converted = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!converted) return false;
+      pngBlob = converted;
+    }
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function getClaudeProjectUrl(): string {
   if (typeof window === "undefined") return DEFAULT_CLAUDE_PROJECT_URL;
