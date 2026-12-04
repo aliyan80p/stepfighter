@@ -1050,3 +1050,125 @@ export const getScorePredictorData = createServerFn({ method: "GET" })
       mainAccuracy: mainAttempted ? Math.round((mainCorrect / mainAttempted) * 100) : 0,
     };
   });
+
+// ============ Full Progress Snapshot for Claude Study Coach ============
+export const getFullProgressForClaude = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ qbankId: qb() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+
+    const [totalRes, attemptsRes, testsRes, subjectsRes, systemsRes] = await Promise.all([
+      supabase.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", data.qbankId),
+      supabase
+        .from("attempts")
+        .select("question_id,is_correct,created_at")
+        .eq("user_id", userId)
+        .eq("qbank_id", data.qbankId)
+        .order("created_at", { ascending: false })
+        .limit(50000),
+      supabase
+        .from("tests")
+        .select("id,name,created_at,right_count,total,done")
+        .eq("user_id", userId)
+        .eq("qbank_id", data.qbankId)
+        .eq("done", true)
+        .order("created_at", { ascending: false })
+        .limit(20),
+      supabase.from("subjects").select("id,name").eq("qbank_id", data.qbankId),
+      supabase.from("systems").select("id,name").eq("qbank_id", data.qbankId),
+    ]);
+
+    const attempts = attemptsRes.data ?? [];
+    const latestByQ = new Map<number, { is_correct: boolean; created_at: string }>();
+    for (const a of attempts) {
+      if (!latestByQ.has(a.question_id)) {
+        latestByQ.set(a.question_id, { is_correct: Boolean(a.is_correct), created_at: a.created_at });
+      }
+    }
+
+    const uniqueIds = Array.from(latestByQ.keys());
+    const qMetaRows: Array<{ id: number; subject_id: number | null; system_id: number | null; title: string | null }> = [];
+    for (let i = 0; i < uniqueIds.length; i += 500) {
+      const chunk = uniqueIds.slice(i, i + 500);
+      const { data: rows } = await supabase
+        .from("questions")
+        .select("id,subject_id,system_id,title")
+        .eq("qbank_id", data.qbankId)
+        .in("id", chunk);
+      if (rows) qMetaRows.push(...rows);
+    }
+
+    const subjMap = new Map((subjectsRes.data ?? []).map((s) => [s.id, s.name]));
+    const sysMap = new Map((systemsRes.data ?? []).map((s) => [s.id, s.name]));
+    const qMap = new Map(qMetaRows.map((q) => [q.id, q]));
+
+    const bySubj = new Map<string, { correct: number; total: number }>();
+    const bySys = new Map<string, { correct: number; total: number }>();
+    const byTopic = new Map<string, { correct: number; total: number }>();
+
+    let correctUnique = 0;
+    const recentMissed: Array<{ id: number; subject: string; system: string; topic: string }> = [];
+
+    for (const [qid, st] of latestByQ.entries()) {
+      if (st.is_correct) correctUnique++;
+      const meta = qMap.get(qid);
+      const sName = (meta?.subject_id != null && subjMap.get(meta.subject_id)) || "Other";
+      const yName = (meta?.system_id != null && sysMap.get(meta.system_id)) || "Other";
+      const tName = (meta?.title ?? "").trim();
+
+      const sb = bySubj.get(sName) ?? { correct: 0, total: 0 };
+      sb.total++;
+      if (st.is_correct) sb.correct++;
+      bySubj.set(sName, sb);
+
+      const sy = bySys.get(yName) ?? { correct: 0, total: 0 };
+      sy.total++;
+      if (st.is_correct) sy.correct++;
+      bySys.set(yName, sy);
+
+      if (tName) {
+        const tp = byTopic.get(tName) ?? { correct: 0, total: 0 };
+        tp.total++;
+        if (st.is_correct) tp.correct++;
+        byTopic.set(tName, tp);
+      }
+
+      if (!st.is_correct && recentMissed.length < 25) {
+        recentMissed.push({ id: qid, subject: sName, system: yName, topic: tName });
+      }
+    }
+
+    const toSorted = (m: Map<string, { correct: number; total: number }>) =>
+      Array.from(m.entries())
+        .map(([name, v]) => ({ name, correct: v.correct, total: v.total, pct: Math.round((v.correct / v.total) * 100) }))
+        .sort((a, b) => a.pct - b.pct || b.total - a.total);
+
+    const weakestTopics = toSorted(byTopic)
+      .filter((t) => t.total - t.correct > 0)
+      .sort((a, b) => a.pct - b.pct || (b.total - b.correct) - (a.total - a.correct))
+      .slice(0, 30);
+
+    const recentTests = (testsRes.data ?? []).map((t: any) => ({
+      id: t.id,
+      name: t.name || `Test #${t.id}`,
+      date: new Date(t.created_at).toLocaleDateString(),
+      correct: t.right_count ?? 0,
+      total: t.total ?? 0,
+      pct: t.total ? Math.round(((t.right_count ?? 0) / t.total) * 100) : 0,
+    }));
+
+    const attemptedUnique = latestByQ.size;
+    return {
+      totalQuestions: totalRes.count ?? 0,
+      attemptedUnique,
+      correctUnique,
+      incorrectUnique: attemptedUnique - correctUnique,
+      accuracyPct: attemptedUnique ? Math.round((correctUnique / attemptedUnique) * 100) : 0,
+      weakestSubjects: toSorted(bySubj),
+      weakestSystems: toSorted(bySys),
+      weakestTopics,
+      recentTests,
+      recentMissed,
+    };
+  });

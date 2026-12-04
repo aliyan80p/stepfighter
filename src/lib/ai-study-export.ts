@@ -386,3 +386,53 @@ export function buildWeaknessProfileMarkdown(
   const slug = qbankName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   return { filename: `${slug}-weakness-profile-claude.md`, content: lines.join("\n") };
 }
+
+export type FullProgressSnapshot = {
+  totalQuestions: number;
+  attemptedUnique: number;
+  correctUnique: number;
+  incorrectUnique: number;
+  accuracyPct: number;
+  weakestSubjects: Array<{ name: string; correct: number; total: number; pct: number }>;
+  weakestSystems: Array<{ name: string; correct: number; total: number; pct: number }>;
+  weakestTopics: Array<{ name: string; correct: number; total: number; pct: number }>;
+  recentTests: Array<{ id: number; name: string; date: string; correct: number; total: number; pct: number }>;
+  recentMissed: Array<{ id: number; subject: string; system: string; topic: string }>;
+};
+
+export function buildFullProgressMarkdown(p: FullProgressSnapshot, qbankName: string): string {
+  const completionPct = p.totalQuestions ? Math.round((p.attemptedUnique / p.totalQuestions) * 100) : 0;
+  const lines: string[] = [
+    `# StepFighter Full Progress Report — ${qbankName}`,
+    ``,
+    `## Overall Progress`,
+    `- **QBank Completion:** ${p.attemptedUnique.toLocaleString()} / ${p.totalQuestions.toLocaleString()} (${completionPct}%)`,
+    `- **Overall Accuracy:** ${p.accuracyPct}% (${p.correctUnique.toLocaleString()} correct, ${p.incorrectUnique.toLocaleString()} incorrect)`,
+    ``,
+    `## Weakest Subjects (Lowest → Highest)`,
+    ...(p.weakestSubjects.length
+      ? p.weakestSubjects.map((s) => `- **${s.name}:** ${s.pct}% (${s.correct}/${s.total})`)
+      : ["- No subject data yet."]),
+    ``,
+    `## Weakest Systems (Lowest → Highest)`,
+    ...(p.weakestSystems.length
+      ? p.weakestSystems.map((s) => `- **${s.name}:** ${s.pct}% (${s.correct}/${s.total})`)
+      : ["- No system data yet."]),
+    ``,
+    `## Weakest Specific Topics (Top 30 to Review)`,
+    ...(p.weakestTopics.length
+      ? p.weakestTopics.map((t) => `- **${t.name}:** ${t.pct}% (${t.correct}/${t.total} — ${t.total - t.correct} missed)`)
+      : ["- No topic-level data yet."]),
+    ``,
+    `## Recent Completed Blocks (Latest 20)`,
+    ...(p.recentTests.length
+      ? p.recentTests.map((t) => `- **${t.date}** — ${t.name} (#${t.id}): **${t.pct}%** (${t.correct}/${t.total})`)
+      : ["- No completed blocks yet."]),
+    ``,
+    `## Most Recently Missed Questions (Latest 25)`,
+    ...(p.recentMissed.length
+      ? p.recentMissed.map((m) => `- **QID ${m.id}** — ${m.subject} / ${m.system}${m.topic ? ` / ${m.topic}` : ""}`)
+      : ["- None."]),
+  ];
+  return lines.join("\n");
+}

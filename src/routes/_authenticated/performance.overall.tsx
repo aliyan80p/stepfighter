@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { getDashboardStats } from "@/lib/qbank.functions";
-import { getPerformanceGraphs } from "@/lib/performance.functions";
+import { getPerformanceGraphs, getFullProgressForClaude } from "@/lib/performance.functions";
 import { QBANKS, useActiveQbankId } from "@/lib/active-qbank";
 import {
   CheckCircle2, XCircle, MinusCircle, HelpCircle, User, ArrowRightLeft,
@@ -11,7 +11,7 @@ import {
   BarChart3, PlusCircle, Clock, AlertTriangle, Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { buildWeaknessProfileMarkdown, copyText, openClaudeTarget } from "@/lib/ai-study-export";
+import { buildFullProgressMarkdown, buildWeaknessProfileMarkdown, copyText, openClaudeTarget } from "@/lib/ai-study-export";
 
 export const Route = createFileRoute("/_authenticated/performance/overall")({
   component: OverallPerformance,
@@ -68,6 +68,7 @@ const OPTIONS = buildOptions();
 function OverallPerformance() {
   const fn = useServerFn(getDashboardStats);
   const graphsFn = useServerFn(getPerformanceGraphs);
+  const fullProgressFn = useServerFn(getFullProgressForClaude);
   const activeQbankId = useActiveQbankId();
   const activeQbank = QBANKS.find((q) => q.id === activeQbankId) ?? QBANKS[0];
   const activeSlug = activeQbank.slug ?? "step2";
@@ -99,6 +100,12 @@ function OverallPerformance() {
     staleTime: 60_000,
   });
 
+  const { data: fullProgress } = useQuery({
+    queryKey: ["full-progress-claude", activeQbankId],
+    queryFn: () => fullProgressFn({ data: { qbankId: activeQbankId } }),
+    staleTime: 2 * 60_000,
+  });
+
   return (
     <div className="min-h-screen bg-muted/20">
       <div className="sf-fluid-page space-y-5">
@@ -118,17 +125,21 @@ function OverallPerformance() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={!data}
+              disabled={!data && !fullProgress}
               onClick={() => {
-                if (!data) return;
-                const { content } = buildWeaknessProfileMarkdown(data, activeQbank.name, opt.label);
+                const content = fullProgress
+                  ? buildFullProgressMarkdown(fullProgress, activeQbank.name)
+                  : data
+                    ? buildWeaknessProfileMarkdown(data, activeQbank.name, opt.label).content
+                    : "";
+                if (!content) return;
                 void copyText(content);
                 openClaudeTarget();
               }}
               className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-primary/40 bg-primary/10 text-xs font-semibold text-primary hover:bg-primary/15 transition-colors disabled:opacity-40"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              Send to Claude
+              Send Full Progress → Claude
             </button>
             <Link
               to="/performance/graphs"

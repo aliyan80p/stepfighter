@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AskClaudeQuestionMenu } from "@/components/claude-study-menu";
+import { copyImageToClipboard } from "@/lib/ai-study-export";
 import { useConfirm } from "@/components/confirm-dialog";
 import reverseColorIcon from "@/assets/icons/reverse-color.png.asset.json";
 import lockIconImg from "@/assets/icons/lock.png.asset.json";
@@ -2639,6 +2640,7 @@ function ExhibitModal({
 }: { src: string; zoom: number; setZoom: (v: number) => void; onClose: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const [bright, setBright] = useState(false);
+  const [copiedImg, setCopiedImg] = useState(false);
   const userSettings = useHydratedSettings();
   const sizeClass =
     userSettings.exhibitViewerSize === "small"
@@ -2741,6 +2743,31 @@ function ExhibitModal({
           <span className="text-[11px] font-medium text-slate-500 tabular-nums ml-1">
             {Math.round(zoom * 100)}%
           </span>
+          <span className="h-4 w-px bg-slate-200 mx-1" />
+          <button
+            type="button"
+            onClick={async () => {
+              const ok = await copyImageToClipboard(src);
+              if (ok) {
+                setCopiedImg(true);
+                setTimeout(() => setCopiedImg(false), 2000);
+              }
+            }}
+            title="Copy image to clipboard (paste into Claude with Cmd+V)"
+            className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+          >
+            {copiedImg ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                <span className="text-emerald-700">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy Image</span>
+              </>
+            )}
+          </button>
         </div>
 
         {/* Solid UWorld ocean-navy bottom bar */}

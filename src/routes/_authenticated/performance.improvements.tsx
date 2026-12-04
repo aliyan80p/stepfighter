@@ -7,7 +7,9 @@ import {
   getImprovementsOverview,
   generatePerformancePrediction,
   getStudyPlan,
+  getFullProgressForClaude,
 } from "@/lib/performance.functions";
+import { buildFullProgressMarkdown, copyText, openClaudeTarget } from "@/lib/ai-study-export";
 import { createCustomTest } from "@/lib/qbank.functions";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +33,7 @@ function ImprovementsPage() {
   const overviewFn = useServerFn(getImprovementsOverview);
   const planFn = useServerFn(getStudyPlan);
   const predictFn = useServerFn(generatePerformancePrediction);
+  const fullProgressFn = useServerFn(getFullProgressForClaude);
   const createFn = useServerFn(createCustomTest);
 
   const [statsOpen, setStatsOpen] = useState(false);
@@ -43,6 +46,11 @@ function ImprovementsPage() {
   const plan = useQuery({
     queryKey: ["study-plan", qbankId],
     queryFn: () => planFn({ data: { qbankId } }),
+  });
+  const fullProgress = useQuery({
+    queryKey: ["full-progress-claude", qbankId],
+    queryFn: () => fullProgressFn({ data: { qbankId } }),
+    staleTime: 2 * 60_000,
   });
   const prediction = useQuery({
     queryKey: ["prediction", qbankId, overview.data?.overallPct, plan.data?.totalQuestions],
@@ -93,7 +101,21 @@ function ImprovementsPage() {
               Targeted weak-area diagnostics and sequential study plan quizzes
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!fullProgress.data}
+              onClick={() => {
+                if (!fullProgress.data) return;
+                void copyText(buildFullProgressMarkdown(fullProgress.data, activeQbank.name));
+                openClaudeTarget();
+              }}
+              className="h-9 text-xs border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
+            >
+              <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+              Send Full Progress → Claude
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setHowOpen((v) => !v)} className="h-9 text-xs">
               <Info className="h-3.5 w-3.5 mr-1.5" />
               How it works
