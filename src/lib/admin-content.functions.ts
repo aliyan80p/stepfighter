@@ -1759,11 +1759,12 @@ export const listMedia = createServerFn({ method: "GET" })
       const { data: page, error: pErr } = await q;
       if (pErr) throw internalError(pErr);
       for (const r of page ?? []) {
-        if (r.media_name) names.add((r.media_name as string).trim());
-        if (r.other_medias) {
-          for (const part of (r.other_medias as string).split(",")) {
-            const p = part.trim();
-            if (p) names.add(p);
+        for (const field of [r.media_name, r.other_medias]) {
+          if (field) {
+            for (const part of String(field).split(/[;,|\n\r\t]+/)) {
+              const p = part.trim();
+              if (p) names.add(p);
+            }
           }
         }
         for (const html of [r.question, r.explanation]) {

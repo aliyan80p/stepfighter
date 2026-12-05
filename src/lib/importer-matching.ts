@@ -111,9 +111,11 @@ export function extractMediaRefs(item: {
     if (base && /\.[a-z0-9]{2,5}$/i.test(base)) out.add(base);
   };
 
-  add(item.media_name);
+  if (item.media_name) {
+    for (const part of item.media_name.split(/[,;]+/)) add(part);
+  }
   if (item.other_medias) {
-    for (const part of item.other_medias.split(",")) add(part);
+    for (const part of item.other_medias.split(/[,;]+/)) add(part);
   }
 
   const tagRe = /(?:src|href)=["']([^"']+\.(?:png|jpe?g|gif|webp|svg|mp4|mp3|wav))["']/gi;

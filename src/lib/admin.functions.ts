@@ -743,11 +743,12 @@ export const runContentHealthAudit = createServerFn({ method: "GET" })
           if (missingCorrectAnswer.length < 50) missingCorrectAnswer.push({ id: qid, source: src, detail: "No correct answer set" });
         }
         const refs: string[] = [];
-        if (q.media_name) refs.push((q.media_name as string).trim());
-        if (q.other_medias) {
-          for (const part of (q.other_medias as string).split(",")) {
-            const p = part.trim();
-            if (p) refs.push(p);
+        for (const field of [q.media_name, q.other_medias]) {
+          if (field) {
+            for (const part of String(field).split(/[;,|\n\r\t]+/)) {
+              const p = part.trim();
+              if (p) refs.push(p);
+            }
           }
         }
         for (const ref of refs) {

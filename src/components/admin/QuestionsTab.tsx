@@ -203,7 +203,7 @@ function QuestionEditor({
   const [correct, setCorrect] = useState<number | null>(question.correct_answer);
   const [mediaName, setMediaName] = useState(question.media_name ?? "");
   const [others, setOthers] = useState<string[]>(
-    (question.other_medias ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    (question.other_medias ?? "").split(/[;,|\n\r\t]+/).map((s) => s.trim()).filter(Boolean),
   );
   const [choices, setChoices] = useState<Choice[]>(
     question.answers.map((a) => ({ id: a.id, answer_index: a.answer_index, answer_text: a.answer_text })),
