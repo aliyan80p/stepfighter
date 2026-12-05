@@ -118,15 +118,17 @@ async function resolveTaxonomy(
     byName.set(String(row.name).trim().toLowerCase(), Number(row.id));
     nextId = Math.max(nextId, Number(row.id));
   }
+  const toInsert: { id: number; qbank_id: number; name: string; count: number }[] = [];
   for (const rawName of [...new Set(names.map((name) => name.trim()).filter(Boolean))]) {
     const key = rawName.toLowerCase();
     if (key === "all subjects" || key === "all systems" || byName.has(key)) continue;
     nextId++;
-    const { error: insertError } = await admin
-      .from(table)
-      .insert({ id: nextId, qbank_id: qbankId, name: rawName, count: 0 });
-    if (insertError) throw internalError(insertError);
+    toInsert.push({ id: nextId, qbank_id: qbankId, name: rawName, count: 0 });
     byName.set(key, nextId);
+  }
+  if (toInsert.length) {
+    const { error: insertError } = await admin.from(table).insert(toInsert);
+    if (insertError) throw internalError(insertError);
   }
   return byName;
 }
