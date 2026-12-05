@@ -19,6 +19,7 @@ import {
   type MediaCompareRow,
 } from "@/lib/admin-content.functions";
 import type { ImportAnalysisReport } from "@/lib/importer-matching";
+import { parsePlainSqliteQuestions } from "@/lib/sqlite-plain-reader";
 import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
 type StagedImport = {
@@ -128,37 +129,44 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     setStatus(null);
     setStaged(null);
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const raw: any[] = Array.isArray(parsed) ? parsed : (parsed?.questions ?? []);
-      if (!Array.isArray(raw) || !raw.length) throw new Error("That file has no questions in it.");
+      let items: ImportItem[];
+      if (/\.(db|sqlite|sqlite3)$/i.test(file.name)) {
+        const buf = await file.arrayBuffer();
+        const res = await parsePlainSqliteQuestions(buf);
+        items = res.items.map((i) => ({ ...i, source: targetSource }));
+      } else {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const raw: any[] = Array.isArray(parsed) ? parsed : (parsed?.questions ?? []);
+        if (!Array.isArray(raw) || !raw.length) throw new Error("That file has no questions in it.");
 
-      const items: ImportItem[] = raw.map((r) => ({
-        id: Number(r.id ?? r.question_id),
-        title: r.title ?? null,
-        question: String(r.question ?? r.stem ?? ""),
-        explanation: r.explanation ?? null,
-        correct_answer: r.correct_answer ?? null,
-        media_name: r.media_name ?? r.mediaName ?? null,
-        other_medias: r.other_medias ?? r.otherMedias ?? null,
-        source: targetSource,
-        subject_id: r.subject_id ?? null,
-        system_id: r.system_id ?? null,
-        answers: Array.isArray(r.answers)
-          ? r.answers.map((a: any, i: number) => ({
-              answer_index: typeof a.answer_index === "number" ? a.answer_index : i + 1,
-              answer_text: String(a.answer_text ?? a.text ?? ""),
-              correct_percentage: a.correct_percentage ?? null,
-            }))
-          : [],
-        refs: Array.isArray(r.refs)
-          ? r.refs.map((ref: any) => ({
-              ref_title: ref.ref_title ?? null,
-              ref_link: ref.ref_link ?? null,
-              ref_type: ref.ref_type ?? null,
-            }))
-          : [],
-      }));
+        items = raw.map((r) => ({
+          id: Number(r.id ?? r.question_id),
+          title: r.title ?? null,
+          question: String(r.question ?? r.stem ?? ""),
+          explanation: r.explanation ?? null,
+          correct_answer: r.correct_answer ?? null,
+          media_name: r.media_name ?? r.mediaName ?? null,
+          other_medias: r.other_medias ?? r.otherMedias ?? null,
+          source: targetSource,
+          subject_id: r.subject_id ?? null,
+          system_id: r.system_id ?? null,
+          answers: Array.isArray(r.answers)
+            ? r.answers.map((a: any, i: number) => ({
+                answer_index: typeof a.answer_index === "number" ? a.answer_index : i + 1,
+                answer_text: String(a.answer_text ?? a.text ?? ""),
+                correct_percentage: a.correct_percentage ?? null,
+              }))
+            : [],
+          refs: Array.isArray(r.refs)
+            ? r.refs.map((ref: any) => ({
+                ref_title: ref.ref_title ?? null,
+                ref_link: ref.ref_link ?? null,
+                ref_type: ref.ref_type ?? null,
+              }))
+            : [],
+        }));
+      }
       if (items.some((i) => !Number.isFinite(i.id))) {
         throw new Error("Every question in the file needs a numeric id / question_id.");
       }
@@ -406,12 +414,12 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
           <input
             ref={fileRef}
             type="file"
-            accept="application/json,.json"
+            accept="application/json,.json,.db,.sqlite,.sqlite3"
             className="hidden"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) readQuestionFile(f); e.target.value = ""; }}
           />
           <Button variant="default" size="sm" onClick={() => fileRef.current?.click()} disabled={busy !== null}>
-            <Upload className="h-4 w-4 mr-1.5" /> Analyze Questions JSON
+            <Upload className="h-4 w-4 mr-1.5" /> Analyze Questions (.db / .json)
           </Button>
 
           <input

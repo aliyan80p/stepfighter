@@ -12,7 +12,6 @@ import {
   type AdminQuestionFull,
 } from "@/lib/admin-content.functions";
 import { ImportExportPanel } from "./ImportExportPanel";
-import { QbankPackageUpdater } from "./QbankPackageUpdater";
 import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
 type Choice = { id?: number; answer_index: number; answer_text: string };
@@ -104,14 +103,11 @@ export function QuestionsTab({
   return (
     <div className="space-y-4">
       {qbankId !== null && (
-        <>
-          <QbankPackageUpdater qbankId={qbankId} onChanged={() => listQ.refetch()} />
-          <ImportExportPanel
-            qbankId={qbankId}
-            qbankName={currentQbank?.name ?? "questions"}
-            onChanged={() => listQ.refetch()}
-          />
-        </>
+        <ImportExportPanel
+          qbankId={qbankId}
+          qbankName={currentQbank?.name ?? "questions"}
+          onChanged={() => listQ.refetch()}
+        />
       )}
       <Card>
         <CardHeader>

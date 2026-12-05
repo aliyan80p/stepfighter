@@ -1,0 +1,144 @@
+/**
+ * Client-side plain SQLite (.db / .sqlite) reader for standard QBank schemas.
+ * Reads unencrypted `questions` and `answers` tables into StepFighter's ImportItem[] format.
+ */
+import initSqlJs from "sql.js";
+import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
+import type { ImportItem } from "./admin-content.functions";
+
+let sqlPromise: ReturnType<typeof initSqlJs> | null = null;
+
+function getSql() {
+  if (!sqlPromise) {
+    sqlPromise = initSqlJs({ locateFile: () => wasmUrl });
+  }
+  return sqlPromise;
+}
+
+function queryRows(db: any, sql: string): Record<string, any>[] {
+  const res = db.exec(sql);
+  if (!res.length) return [];
+  const { columns, values } = res[0];
+  return values.map((row: any[]) => {
+    const obj: Record<string, any> = {};
+    columns.forEach((col: string, i: number) => {
+      obj[col.toLowerCase()] = row[i];
+    });
+    return obj;
+  });
+}
+
+function pickStr(row: Record<string, any>, keys: string[]): string | null {
+  for (const k of keys) {
+    const v = row[k];
+    if (v !== undefined && v !== null && String(v).trim() !== "") return String(v);
+  }
+  return null;
+}
+
+function pickNum(row: Record<string, any>, keys: string[]): number | null {
+  for (const k of keys) {
+    const v = row[k];
+    if (v !== undefined && v !== null && v !== "") {
+      const n = Number(v);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return null;
+}
+
+export async function parsePlainSqliteQuestions(
+  buffer: ArrayBuffer,
+): Promise<{ items: ImportItem[]; tables: string[] }> {
+  const SQL = await getSql();
+  const db = new SQL.Database(new Uint8Array(buffer));
+  try {
+    const tableRows = queryRows(
+      db,
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    );
+    const tables = tableRows.map((r) => String(r.name));
+    const lowerMap = new Map(tables.map((t) => [t.toLowerCase(), t]));
+
+    const qTable =
+      lowerMap.get("questions") ??
+      lowerMap.get("question") ??
+      tables.find((t) => /question/i.test(t));
+    if (!qTable) {
+      throw new Error(`No questions table found in SQLite file. Tables present: ${tables.join(", ") || "none"}`);
+    }
+
+    const qRows = queryRows(db, `SELECT * FROM "${qTable.replace(/"/g, '""')}"`);
+    if (!qRows.length) throw new Error(`Table "${qTable}" contains 0 rows.`);
+
+    // Optional answers / choices table
+    const aTable =
+      lowerMap.get("answers") ??
+      lowerMap.get("answer") ??
+      lowerMap.get("choices") ??
+      tables.find((t) => /^(answers|choices)/i.test(t));
+
+    const answersByQ = new Map<number, { answer_index: number; answer_text: string; is_correct?: boolean }[]>();
+    if (aTable) {
+      const aRows = queryRows(db, `SELECT * FROM "${aTable.replace(/"/g, '""')}"`);
+      for (const a of aRows) {
+        const qid = pickNum(a, ["question_id", "questionid", "qid", "q_id"]);
+        if (qid === null) continue;
+        const text = pickStr(a, ["answer_text", "answertext", "text", "answer", "choice", "body"]) ?? "";
+        const idx = pickNum(a, ["answer_index", "answerindex", "choice_index", "idx", "order_index"]);
+        const isCorr = pickNum(a, ["is_correct", "iscorrect", "correct"]);
+        const list = answersByQ.get(qid) ?? [];
+        list.push({
+          answer_index: idx !== null ? idx : list.length + 1,
+          answer_text: text,
+          is_correct: isCorr === 1,
+        });
+        answersByQ.set(qid, list);
+      }
+      for (const list of answersByQ.values()) {
+        list.sort((x, y) => x.answer_index - y.answer_index);
+      }
+    }
+
+    const items: ImportItem[] = [];
+    for (const r of qRows) {
+      const id = pickNum(r, ["id", "question_id", "questionid", "qid", "q_id", "number"]);
+      if (id === null) continue;
+      const stem = pickStr(r, ["question", "stem", "qtext", "question_text", "body", "text"]) ?? "";
+      const explanation = pickStr(r, ["explanation", "exp", "rationale", "answer_explanation"]);
+      const title = pickStr(r, ["title", "topic", "topic_name", "subject"]);
+      const media_name = pickStr(r, ["media_name", "medianame", "media", "image"]);
+      const other_medias = pickStr(r, ["other_medias", "othermedias", "extra_media"]);
+      const subject_id = pickNum(r, ["subject_id", "subjectid"]);
+      const system_id = pickNum(r, ["system_id", "systemid"]);
+
+      const ansList = answersByQ.get(id) ?? [];
+      let correct_answer = pickNum(r, ["correct_answer", "correctanswer", "correct_index", "answer_index"]);
+      if (correct_answer === null && ansList.length) {
+        const corrChoice = ansList.find((a) => a.is_correct);
+        if (corrChoice) correct_answer = corrChoice.answer_index;
+      }
+
+      items.push({
+        id,
+        title,
+        question: stem,
+        explanation,
+        correct_answer,
+        media_name,
+        other_medias,
+        subject_id,
+        system_id,
+        answers: ansList.map((a) => ({ answer_index: a.answer_index, answer_text: a.answer_text })),
+      });
+    }
+
+    if (!items.length) {
+      throw new Error(`Could not extract numeric question IDs from table "${qTable}".`);
+    }
+
+    return { items, tables };
+  } finally {
+    db.close();
+  }
+}
