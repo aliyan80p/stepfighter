@@ -36,13 +36,110 @@ type StagedMedia = {
   rows: MediaCompareRow[];
 };
 
-const SOURCE_PRESETS = [
-  { value: "SA1", label: "SA1 (UWSA 1)" },
-  { value: "SA2", label: "SA2 (UWSA 2)" },
-  { value: "SA3", label: "SA3 (UWSA 3)" },
-  { value: "main", label: "main (UWorld Main)" },
-  { value: "AMB_main", label: "AMB_main (AMBOSS Main)" },
-];
+type SourceGroup = { label: string; options: { value: string; label: string }[] };
+
+function getSourceGroups(qbankId: number): SourceGroup[] {
+  if (qbankId === 2) {
+    return [
+      { label: "Main QBank", options: [{ value: "main", label: "main (UWorld Step 1 Main)" }] },
+      {
+        label: "UWSA Self-Assessments",
+        options: [
+          { value: "SA1", label: "SA1 (UWSA 1)" },
+          { value: "SA2", label: "SA2 (UWSA 2)" },
+          { value: "SA3", label: "SA3 (UWSA 3)" },
+        ],
+      },
+      {
+        label: "NBME Forms",
+        options: [25, 26, 27, 28, 29, 30, 31, 32, 33].map((n) => ({
+          value: `NBME${n}`,
+          label: `NBME ${n}`,
+        })),
+      },
+    ];
+  }
+  if (qbankId === 3) {
+    return [
+      { label: "Main QBank", options: [{ value: "main", label: "main (UWorld Step 3 Main)" }] },
+      {
+        label: "UWSA Self-Assessments",
+        options: [
+          { value: "SA1", label: "SA1 (UWSA 1)" },
+          { value: "SA2", label: "SA2 (UWSA 2)" },
+        ],
+      },
+    ];
+  }
+  return [
+    {
+      label: "Main QBanks",
+      options: [
+        { value: "main", label: "main (UWorld Main)" },
+        { value: "AMB_main", label: "AMB_main (AMBOSS Main)" },
+      ],
+    },
+    {
+      label: "UWSA Self-Assessments",
+      options: [
+        { value: "SA1", label: "SA1 (UWSA 1)" },
+        { value: "SA2", label: "SA2 (UWSA 2)" },
+        { value: "SA3", label: "SA3 (UWSA 3)" },
+      ],
+    },
+    {
+      label: "NBME Forms",
+      options: [8, 9, 10, 11, 12, 13, 14, 15, 16].map((n) => ({
+        value: `NBME${n}`,
+        label: `NBME ${n}`,
+      })),
+    },
+    {
+      label: "CMS — Internal Medicine",
+      options: [5, 6, 7, 8, 9, 10].map((n) => ({ value: `CMS_IM${n}`, label: `Medicine Form ${n} (CMS_IM${n})` })),
+    },
+    {
+      label: "CMS — Surgery",
+      options: [5, 6, 7, 8, 9].map((n) => ({ value: `CMS_SUR${n}`, label: `Surgery Form ${n} (CMS_SUR${n})` })),
+    },
+    {
+      label: "CMS — Pediatrics",
+      options: [5, 6, 7, 8, 9].map((n) => ({ value: `CMS_PEDS${n}`, label: `Pediatrics Form ${n} (CMS_PEDS${n})` })),
+    },
+    {
+      label: "CMS — OB/GYN",
+      options: [5, 6, 7, 8, 9, 10].map((n) => ({ value: `CMS_OBG${n}`, label: `OB/GYN Form ${n} (CMS_OBG${n})` })),
+    },
+    {
+      label: "CMS — Psychiatry",
+      options: [5, 6, 7, 8, 9].map((n) => ({ value: `CMS_PSY${n}`, label: `Psychiatry Form ${n} (CMS_PSY${n})` })),
+    },
+    {
+      label: "CMS — Neurology",
+      options: [5, 6, 7, 8, 9].map((n) => ({ value: `CMS_NEU${n}`, label: `Neurology Form ${n} (CMS_NEU${n})` })),
+    },
+    {
+      label: "CMS — Family Medicine",
+      options: [2, 3, 5].map((n) => ({ value: `CMS_FM${n}`, label: `Family Med Form ${n} (CMS_FM${n})` })),
+    },
+    {
+      label: "CMS — Emergency Medicine",
+      options: [1, 2, 3].map((n) => ({ value: `CMS_EM${n}`, label: `Emergency Med Form ${n} (CMS_EM${n})` })),
+    },
+    {
+      label: "AMBOSS High-Yield",
+      options: [
+        { value: "AMB_HY_200", label: "AMBOSS HY 200" },
+        { value: "AMB_HY_ETHICS", label: "AMBOSS HY Ethics" },
+        { value: "AMB_HY_RISK", label: "AMBOSS HY Risk Factors" },
+        { value: "AMB_HY_TABLES", label: "AMBOSS HY Tables" },
+        { value: "AMB_HY_SCREEN", label: "AMBOSS HY Screening" },
+        { value: "AMB_HY_NUTRITION", label: "AMBOSS HY Nutrition" },
+        { value: "AMB_HY_SAFETY", label: "AMBOSS HY Patient Safety" },
+      ],
+    },
+  ];
+}
 
 const CHUNK = 100;
 
@@ -333,22 +430,35 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     setStatus(null);
     setPreviewFile(null);
     try {
-      const allRows: MediaCompareRow[] = [];
       const COMPARE_CHUNK = 200;
+      const chunks: File[][] = [];
       for (let i = 0; i < files.length; i += COMPARE_CHUNK) {
-        const slice = files.slice(i, i + COMPARE_CHUNK);
-        setMediaBusy(`Comparing ${Math.min(i + slice.length, files.length)} / ${files.length} media files…`);
-        const res = await compareMediaFn({
-          data: {
-            qbank_id: qbankId,
-            files: slice.map((f) => ({ name: f.name, size_bytes: f.size })),
-          },
-        });
-        if (!res || !Array.isArray(res.rows)) {
-          throw new Error("Server returned an empty comparison response — please refresh and try again.");
-        }
-        allRows.push(...res.rows);
+        chunks.push(files.slice(i, i + COMPARE_CHUNK));
       }
+      const chunkResults: MediaCompareRow[][] = new Array(chunks.length);
+      let compared = 0;
+      let nextChunk = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(4, chunks.length) }, async () => {
+          while (nextChunk < chunks.length) {
+            const ci = nextChunk++;
+            const slice = chunks[ci];
+            const res = await compareMediaFn({
+              data: {
+                qbank_id: qbankId,
+                files: slice.map((f) => ({ name: f.name, size_bytes: f.size })),
+              },
+            });
+            if (!res || !Array.isArray(res.rows)) {
+              throw new Error("Server returned an empty comparison response — please refresh and try again.");
+            }
+            chunkResults[ci] = res.rows;
+            compared += slice.length;
+            setMediaBusy(`Comparing ${compared.toLocaleString()} / ${files.length.toLocaleString()} media files…`);
+          }
+        }),
+      );
+      const allRows = chunkResults.flat();
       const fileMap = new Map<string, File>();
       files.forEach((f, idx) => {
         const safeName = allRows[idx]?.name ?? f.name;
@@ -381,55 +491,104 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     const failed: string[] = [];
 
     try {
-      // 1. Fetch signed URLs in batches of 40 (reduces Worker calls from N to N/40)
-      const signedMap = new Map<string, string>();
-      const SIGN_BATCH = 40;
-      for (let i = 0; i < targets.length; i += SIGN_BATCH) {
-        const chunkNames = targets.slice(i, i + SIGN_BATCH).map((r) => r.name);
-        const res = await signedBatchFn({ data: { qbank_id: qbankId, filenames: chunkNames } });
-        for (const item of res.items) signedMap.set(item.name, item.signedUrl);
-      }
-
-      // 2. Direct binary PUT to Supabase Storage with 12-way concurrency (no base64, no Worker relay)
-      const CONCURRENCY = 12;
-      let cursor = 0;
-      const uploadOne = async (row: MediaCompareRow) => {
-        const file = stagedMedia.fileMap.get(row.name);
-        const signedUrl = signedMap.get(row.name);
-        if (!file || !signedUrl) {
-          failed.push(`${row.name}: Could not get upload URL`);
-          doneCount++;
-          return;
-        }
-        try {
-          const putResp = await fetch(signedUrl, {
-            method: "PUT",
-            headers: {
-              "content-type": file.type || "application/octet-stream",
-              "x-upsert": "true",
-            },
-            body: file,
-          });
-          if (!putResp.ok) {
-            const errText = await putResp.text().catch(() => "");
-            throw new Error(`HTTP ${putResp.status}: ${errText.slice(0, 100)}`);
-          }
-          succeeded.push({ name: row.name, size_bytes: file.size });
-        } catch (err) {
-          failed.push(`${row.name}: ${(err as Error).message}`);
-        } finally {
-          doneCount++;
-          setMediaBusy(`Uploading ${doneCount} / ${targets.length} media files…`);
-        }
+      // Pipelined fast upload: sign URLs in parallel (4 × 40) while 24 direct binary PUTs
+      // upload to Supabase Storage immediately as URLs arrive (no waiting for all URLs first!)
+      const startedAt = Date.now();
+      let lastUiUpdate = 0;
+      const updateProgress = (force = false) => {
+        const now = Date.now();
+        if (!force && now - lastUiUpdate < 150) return;
+        lastUiUpdate = now;
+        const elapsedSec = Math.max((now - startedAt) / 1000, 0.5);
+        const rate = Math.round(doneCount / elapsedSec);
+        setMediaBusy(`Uploading ${doneCount.toLocaleString()} / ${targets.length.toLocaleString()} (${rate} files/s)…`);
       };
 
-      const workers = Array.from({ length: Math.min(CONCURRENCY, targets.length) }, async () => {
-        while (cursor < targets.length) {
-          const idx = cursor++;
-          await uploadOne(targets[idx]);
+      const SIGN_BATCH = 40;
+      const UPLOAD_CONCURRENCY = 24;
+      const signBatches: MediaCompareRow[][] = [];
+      for (let i = 0; i < targets.length; i += SIGN_BATCH) {
+        signBatches.push(targets.slice(i, i + SIGN_BATCH));
+      }
+
+      const readyQueue: { row: MediaCompareRow; signedUrl: string }[] = [];
+      let signingDone = false;
+      let wakeUploaders: (() => void)[] = [];
+      const notifyUploaders = () => {
+        const list = wakeUploaders;
+        wakeUploaders = [];
+        for (const fn of list) fn();
+      };
+
+      // Producer: 4 parallel URL signers
+      let signCursor = 0;
+      const signPromise = Promise.all(
+        Array.from({ length: Math.min(4, signBatches.length) }, async () => {
+          while (signCursor < signBatches.length) {
+            const batch = signBatches[signCursor++];
+            const res = await signedBatchFn({
+              data: { qbank_id: qbankId, filenames: batch.map((r) => r.name) },
+            });
+            const urlMap = new Map(res.items.map((x) => [x.name, x.signedUrl]));
+            for (const row of batch) {
+              const signedUrl = urlMap.get(row.name);
+              if (signedUrl) {
+                readyQueue.push({ row, signedUrl });
+              } else {
+                failed.push(`${row.name}: Could not get upload URL`);
+                doneCount++;
+              }
+            }
+            notifyUploaders();
+          }
+        }),
+      ).finally(() => {
+        signingDone = true;
+        notifyUploaders();
+      });
+
+      // Consumers: 24 concurrent direct binary PUTs to Supabase Storage
+      const uploadWorkers = Array.from({ length: Math.min(UPLOAD_CONCURRENCY, targets.length) }, async () => {
+        while (true) {
+          const job = readyQueue.shift();
+          if (!job) {
+            if (signingDone) break;
+            await new Promise<void>((resolve) => wakeUploaders.push(resolve));
+            continue;
+          }
+          const { row, signedUrl } = job;
+          const file = stagedMedia.fileMap.get(row.name);
+          if (!file) {
+            failed.push(`${row.name}: File not found`);
+            doneCount++;
+            updateProgress();
+            continue;
+          }
+          try {
+            const putResp = await fetch(signedUrl, {
+              method: "PUT",
+              headers: {
+                "content-type": file.type || "application/octet-stream",
+                "x-upsert": "true",
+              },
+              body: file,
+            });
+            if (!putResp.ok) {
+              const errText = await putResp.text().catch(() => "");
+              throw new Error(`HTTP ${putResp.status}: ${errText.slice(0, 100)}`);
+            }
+            succeeded.push({ name: row.name, size_bytes: file.size });
+          } catch (err) {
+            failed.push(`${row.name}: ${(err as Error).message}`);
+          } finally {
+            doneCount++;
+            updateProgress();
+          }
         }
       });
-      await Promise.all(workers);
+
+      await Promise.all([signPromise, ...uploadWorkers]);
+      updateProgress(true);
 
       // 3. Register all uploaded files in qbank_media in ONE batch DB call
       if (succeeded.length > 0) {
@@ -478,10 +637,14 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
             <select
               value={targetSource}
               onChange={(e) => { setTargetSource(e.target.value); setStaged(null); }}
-              className="border rounded h-9 px-2 text-sm block bg-background"
+              className="border rounded h-9 px-2 text-sm block bg-background min-w-[220px]"
             >
-              {SOURCE_PRESETS.map((s) => (
-                <option key={s.value} value={s.value}>{s.label}</option>
+              {getSourceGroups(qbankId).map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.options.map((s) => (
+                    <option key={s.value} value={s.value}>{s.label}</option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </div>
