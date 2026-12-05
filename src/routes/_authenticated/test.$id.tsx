@@ -8,7 +8,7 @@ import { useMediaToken } from "@/lib/use-media-token";
 import {
   Flag, ChevronLeft, ChevronRight, Maximize2, Minimize2, FlaskConical, StickyNote,
   Notebook, Calculator, Settings, BookOpen, Library, Zap, MessageSquare, Pencil,
-  ArrowLeft, Clock, CheckCircle2, FileText, Eraser, Copy, ImageIcon, Lock as LockIcon,
+  ArrowLeft, Clock, Check, CheckCircle2, FileText, Eraser, Copy, ImageIcon, Lock as LockIcon,
   ExternalLink, PauseCircle, XCircle, BarChart2, ZoomIn, ZoomOut, RotateCcw, Sun, X,
 } from "lucide-react";
 import { isCurrentUserAdmin } from "@/lib/admin.functions";
@@ -2242,12 +2242,12 @@ function TestRunner() {
                           isCorrect: i === correctIdx,
                           isSelected: selected === i,
                         })),
-                        subject: data?.subjects?.[question.subject_id] ?? null,
-                        system: data?.systems?.[question.system_id] ?? null,
+                        subject: question.subject_id != null ? data?.subjectMap?.[question.subject_id] ?? null : null,
+                        system: question.system_id != null ? data?.systemMap?.[question.system_id] ?? null : null,
                         topic: question.title ?? null,
                         revealed: true,
                         selectedLetter: selected != null ? String.fromCharCode(65 + selected) : null,
-                        correctLetter: correctIdx >= 0 ? String.fromCharCode(65 + correctIdx) : null,
+                        correctLetter: correctIdx != null && correctIdx >= 0 ? String.fromCharCode(65 + correctIdx) : null,
                       }}
                     />
                     {userSettings.splitExplanations && (

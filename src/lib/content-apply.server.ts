@@ -24,6 +24,7 @@ export type DraftEntity =
   | "question"
   | "question_import"
   | "question_delete"
+  | "source_prune"
   | "media_upsert"
   | "library_upsert"
   | "library_delete"

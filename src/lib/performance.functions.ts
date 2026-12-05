@@ -185,7 +185,7 @@ export const getPerformanceGraphs = createServerFn({ method: "GET" })
         else if (a.is_correct) bucket.correct++;
         else bucket.incorrect++;
       }
-      if (a.time_seconds != null) { totalTime += a.time_seconds; timeSamples++; }
+      if (a.time_seconds != null && a.time_seconds > 0 && a.time_seconds <= 600) { totalTime += a.time_seconds; timeSamples++; }
       const sid = qSubject.get(a.question_id) ?? null;
       const syid = qSystem.get(a.question_id) ?? null;
       if (sid != null) {
@@ -590,7 +590,7 @@ export const getAiTestAnalysis = createServerFn({ method: "POST" })
       const syx = bySystem.get(syName) ?? { correct: 0, total: 0 };
       syx.total++; if (a.is_correct) syx.correct++;
       bySystem.set(syName, syx);
-      if (a.time_seconds != null) { totalTime += a.time_seconds; timeSamples++; }
+      if (a.time_seconds != null && a.time_seconds > 0 && a.time_seconds <= 600) { totalTime += a.time_seconds; timeSamples++; }
       if (a.selected_answer == null) omitted++;
       else if (a.is_correct) correct++; else incorrect++;
     }

@@ -623,7 +623,7 @@ export const getContentInventory = createServerFn({ method: "GET" })
       supabaseAdmin.from("qbank_media").select("name", { count: "exact", head: true }),
       supabaseAdmin.from("attempts").select("id", { count: "exact", head: true }),
       supabaseAdmin.from("tests").select("id", { count: "exact", head: true }),
-      supabaseAdmin.from("bookmarks").select("id", { count: "exact", head: true }),
+      supabaseAdmin.from("bookmarks").select("question_id", { count: "exact", head: true }),
       supabaseAdmin.from("flashcards").select("id", { count: "exact", head: true }),
       supabaseAdmin.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", 1).eq("source", "main"),
       supabaseAdmin.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", 1).eq("source", "AMB_main"),
