@@ -284,7 +284,10 @@ export const revokeAdminAccess = createServerFn({ method: "POST" })
       .eq("user_id", data.userId)
       .maybeSingle();
     if (target?.is_super) {
-      throw new Error("Super admin accounts are protected and cannot be removed.");
+      const { data: iAmSuper } = await context.supabase.rpc("is_super_admin", {
+        _user_id: context.userId,
+      });
+      if (!iAmSuper) throw new Error("Only a super admin can remove a super admin");
     }
 
     await supabaseAdmin.from("admin_access").delete().eq("user_id", data.userId);
@@ -342,31 +345,18 @@ export type QuestionSearchRow = {
 
 export const searchQuestions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; search?: string; source?: string; limit?: number; offset?: number }) => d)
+  .inputValidator((d: { qbank_id: number; search?: string; limit?: number; offset?: number }) => d)
   .handler(async ({ context, data }): Promise<{ rows: QuestionSearchRow[] }> => {
     await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const limit = Math.min(Math.max(data.limit ?? 40, 1), 100);
     const offset = Math.max(data.offset ?? 0, 0);
     const term = (data.search ?? "").trim();
-    const src = (data.source ?? "").trim();
 
     let query = supabaseAdmin
       .from("questions")
       .select("id, qbank_id, title, question, source")
       .eq("qbank_id", data.qbank_id);
-
-    if (src === "AMB_HY") {
-      query = query.like("source", "AMB_HY_%");
-    } else if (src === "NBME") {
-      query = query.like("source", "NBME%");
-    } else if (src === "SA") {
-      query = query.like("source", "SA%");
-    } else if (src === "CMS") {
-      query = query.like("source", "CMS_%");
-    } else if (src) {
-      query = query.eq("source", src);
-    }
 
     if (/^\d+$/.test(term)) {
       query = query.eq("id", Number(term));
@@ -392,8 +382,6 @@ export type AdminQuestionFull = {
   media_name: string | null;
   other_medias: string | null;
   source: string;
-  subject_id: number | null;
-  system_id: number | null;
   answers: AdminAnswer[];
 };
 
@@ -406,7 +394,7 @@ export const getQuestionFull = createServerFn({ method: "GET" })
 
     const { data: q, error } = await supabaseAdmin
       .from("questions")
-      .select("id, qbank_id, title, question, explanation, correct_answer, media_name, other_medias, source, subject_id, system_id")
+      .select("id, qbank_id, title, question, explanation, correct_answer, media_name, other_medias, source")
       .eq("qbank_id", data.qbank_id)
       .eq("id", data.id)
       .maybeSingle();
@@ -422,22 +410,6 @@ export const getQuestionFull = createServerFn({ method: "GET" })
     if (aErr) throw internalError(aErr);
 
     return { ...(q as any), answers: (answers ?? []) as AdminAnswer[] };
-  });
-
-export const deleteQuestion = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; id: number }) => d)
-  .handler(async ({ context, data }): Promise<{ ok: true }> => {
-    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin.from("answers").delete().eq("qbank_id", data.qbank_id).eq("question_id", data.id);
-    const { error } = await supabaseAdmin
-      .from("questions")
-      .delete()
-      .eq("qbank_id", data.qbank_id)
-      .eq("id", data.id);
-    if (error) throw internalError(error);
-    return { ok: true };
   });
 
 export const updateQuestionFull = createServerFn({ method: "POST" })
@@ -544,28 +516,6 @@ export const uploadQuestionMedia = createServerFn({ method: "POST" })
 // ============================================================================
 
 export type LibraryDocRow = { id: number; qbank_id: number; title: string; path: string | null };
-
-export type AmbossLibraryAdminRow = { id: string; lc: string; title: string };
-
-export const listAmbossLibraryDocs = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: { search?: string; limit?: number; offset?: number }) => d)
-  .handler(async ({ context, data }): Promise<{ rows: AmbossLibraryAdminRow[]; total: number }> => {
-    await assertPerm(context.supabase, context.userId, "library");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const limit = Math.min(Math.max(data.limit ?? 60, 1), 200);
-    const offset = Math.max(data.offset ?? 0, 0);
-    const term = (data.search ?? "").trim().replace(/[%_,()]/g, " ");
-
-    let query = (supabaseAdmin as any)
-      .from("amboss_library_docs")
-      .select("id, lc, title", { count: "exact" });
-    if (term) query = query.ilike("title", `%${term}%`);
-
-    const { data: rows, count, error } = await query.order("title").range(offset, offset + limit - 1);
-    if (error) throw internalError(error);
-    return { rows: (rows ?? []) as AmbossLibraryAdminRow[], total: count ?? 0 };
-  });
 
 export const listLibraryDocs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -694,7 +644,12 @@ export type ExportedQuestion = {
   source: string;
   subject_id: number | null;
   system_id: number | null;
-  answers: { answer_index: number; answer_text: string }[];
+  ppl_taken: number | null;
+  corr_taken: number | null;
+  question_type: number | null;
+  question_format_type: number | null;
+  answers: { answer_index: number; answer_text: string; correct_percentage: number | null }[];
+  refs: { ref_title: string | null; ref_link: string | null; ref_type: number | null }[];
 };
 
 const EXPORT_PAGE = 200;
@@ -702,41 +657,68 @@ const EXPORT_PAGE = 200;
 /** One page of a full question export (questions + their answer choices). */
 export const exportQuestionsPage = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; offset?: number }) => d)
+  .inputValidator((d: { qbank_id: number; source?: string; offset?: number }) => d)
   .handler(async ({ context, data }): Promise<{ rows: ExportedQuestion[]; done: boolean; nextOffset: number }> => {
     await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const offset = Math.max(data.offset ?? 0, 0);
 
-    const { data: qs, error } = await supabaseAdmin
+    let questionQuery = supabaseAdmin
       .from("questions")
-      .select("id, qbank_id, title, question, explanation, correct_answer, media_name, other_medias, source, subject_id, system_id")
-      .eq("qbank_id", data.qbank_id)
+      .select("id, qbank_id, title, question, explanation, correct_answer, media_name, other_medias, source, subject_id, system_id, ppl_taken, corr_taken, question_type, question_format_type")
+      .eq("qbank_id", data.qbank_id);
+    if (data.source) questionQuery = questionQuery.eq("source", data.source);
+    const { data: qs, error } = await questionQuery
       .order("id")
       .range(offset, offset + EXPORT_PAGE - 1);
     if (error) throw internalError(error);
 
     const ids = (qs ?? []).map((q) => q.id as number);
     let answers: any[] = [];
+    let refs: any[] = [];
     if (ids.length) {
-      const { data: ans, error: aErr } = await supabaseAdmin
-        .from("answers")
-        .select("question_id, answer_index, answer_text")
-        .eq("qbank_id", data.qbank_id)
-        .in("question_id", ids)
-        .order("answer_index");
+      const [{ data: ans, error: aErr }, { data: refRows, error: rErr }] = await Promise.all([
+        supabaseAdmin
+          .from("answers")
+          .select("question_id, answer_index, answer_text, correct_percentage")
+          .eq("qbank_id", data.qbank_id)
+          .in("question_id", ids)
+          .order("answer_index"),
+        supabaseAdmin
+          .from("refs")
+          .select("question_id, ref_title, ref_link, ref_type")
+          .eq("qbank_id", data.qbank_id)
+          .in("question_id", ids)
+          .order("id"),
+      ]);
       if (aErr) throw internalError(aErr);
+      if (rErr) throw internalError(rErr);
       answers = ans ?? [];
+      refs = refRows ?? [];
     }
 
-    const byQuestion = new Map<number, { answer_index: number; answer_text: string }[]>();
+    const byQuestion = new Map<number, { answer_index: number; answer_text: string; correct_percentage: number | null }[]>();
     for (const a of answers) {
       const list = byQuestion.get(a.question_id) ?? [];
-      list.push({ answer_index: a.answer_index, answer_text: a.answer_text });
+      list.push({
+        answer_index: a.answer_index,
+        answer_text: a.answer_text,
+        correct_percentage: a.correct_percentage ?? null,
+      });
       byQuestion.set(a.question_id, list);
     }
+    const refsByQuestion = new Map<number, { ref_title: string | null; ref_link: string | null; ref_type: number | null }[]>();
+    for (const r of refs) {
+      const list = refsByQuestion.get(r.question_id) ?? [];
+      list.push({ ref_title: r.ref_title ?? null, ref_link: r.ref_link ?? null, ref_type: r.ref_type ?? null });
+      refsByQuestion.set(r.question_id, list);
+    }
 
-    const rows = (qs ?? []).map((q) => ({ ...(q as any), answers: byQuestion.get(q.id as number) ?? [] }));
+    const rows = (qs ?? []).map((q) => ({
+      ...(q as any),
+      answers: byQuestion.get(q.id as number) ?? [],
+      refs: refsByQuestion.get(q.id as number) ?? [],
+    }));
     return {
       rows: rows as ExportedQuestion[],
       done: rows.length < EXPORT_PAGE,
@@ -781,7 +763,14 @@ export type ImportItem = {
   source?: string | null;
   subject_id?: number | null;
   system_id?: number | null;
-  answers?: { answer_index: number; answer_text: string }[];
+  subject_name?: string | null;
+  system_name?: string | null;
+  ppl_taken?: number | null;
+  corr_taken?: number | null;
+  question_type?: number | null;
+  question_format_type?: number | null;
+  answers?: { answer_index: number; answer_text: string; correct_percentage?: number | null }[];
+  refs?: { ref_title: string | null; ref_link: string | null; ref_type: number | null }[];
 };
 
 const MAX_IMPORT_CHUNK = 200;
@@ -837,6 +826,192 @@ export const importQuestions = createServerFn({ method: "POST" })
     },
   );
 
+export const listPackageTaxonomy = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number }) => d)
+  .handler(async ({ context, data }): Promise<{ subjects: TaxonomyRow[]; systems: TaxonomyRow[] }> => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const [{ data: subjects, error: subjectError }, { data: systems, error: systemError }] = await Promise.all([
+      supabaseAdmin.from("subjects").select("id, name, count").eq("qbank_id", data.qbank_id).order("name"),
+      supabaseAdmin.from("systems").select("id, name, count").eq("qbank_id", data.qbank_id).order("name"),
+    ]);
+    if (subjectError) throw internalError(subjectError);
+    if (systemError) throw internalError(systemError);
+    return { subjects: (subjects ?? []) as TaxonomyRow[], systems: (systems ?? []) as TaxonomyRow[] };
+  });
+
+export const listQuestionSources = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number }) => d)
+  .handler(async ({ context, data }): Promise<{ rows: { source: string; count: number }[] }> => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const counts = new Map<string, number>();
+    for (let from = 0; from < 50000; from += 1000) {
+      const { data: rows, error } = await supabaseAdmin
+        .from("questions")
+        .select("source")
+        .eq("qbank_id", data.qbank_id)
+        .order("id")
+        .range(from, from + 999);
+      if (error) throw internalError(error);
+      for (const row of rows ?? []) {
+        const source = String(row.source ?? "main");
+        counts.set(source, (counts.get(source) ?? 0) + 1);
+      }
+      if (!rows || rows.length < 1000) break;
+    }
+    return {
+      rows: [...counts.entries()]
+        .map(([source, count]) => ({ source, count }))
+        .sort((a, b) => a.source.localeCompare(b.source)),
+    };
+  });
+
+/** Remove only the reviewed questions from one source, never a whole course. */
+export const deleteQuestions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number; source: string; ids: number[] }) => d)
+  .handler(async ({ context, data }): Promise<{ deleted: number; draft: boolean; queued: number }> => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    const ids = [...new Set(data.ids.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))];
+    if (!ids.length) return { deleted: 0, draft: false, queued: 0 };
+    if (ids.length !== data.ids.length) throw new Error("The removal list contains an invalid question number");
+    if (ids.length > MAX_IMPORT_CHUNK) throw new Error("Too many questions in one removal batch");
+    if (!data.source.trim()) throw new Error("A source is required for removals");
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { draft, result } = await draftOrApply(supabaseAdmin, context.userId, {
+      entity: "question_delete",
+      qbank_id: data.qbank_id,
+      label: `Remove ${ids.length} questions from ${data.source}`,
+      payload: { qbank_id: data.qbank_id, source: data.source, ids },
+    });
+    if (draft) return { deleted: 0, draft: true, queued: ids.length };
+
+    const deletedIds = (result?.deletedIds ?? []) as number[];
+    const { recordChanges } = await import("./content-changes.server");
+    await recordChanges(
+      supabaseAdmin,
+      deletedIds.map((id) => ({
+        entity: "question" as const,
+        qbank_id: data.qbank_id,
+        ref_id: id,
+        action: "delete",
+        label: `Question ${id}`,
+        changed_by: context.userId,
+      })),
+    );
+    return { deleted: deletedIds.length, draft: false, queued: 0 };
+  });
+
+/** Checks object existence, not merely the qbank_media index. */
+export const checkPackageMedia = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number; names: string[] }) => d)
+  .handler(async ({ context, data }): Promise<{ existing: string[]; missing: string[] }> => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    if (data.names.length > 10000) throw new Error("Too many media names in one package");
+    const requested = new Set(data.names.map((name) => name.trim()).filter(Boolean));
+    if (!requested.size) return { existing: [], missing: [] };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const found = new Set<string>();
+    for (const folder of ["", "step1", "step3"]) {
+      for (let offset = 0; offset < 100000; offset += 1000) {
+        const { data: objects, error } = await supabaseAdmin.storage
+          .from(MEDIA_BUCKET)
+          .list(folder, { limit: 1000, offset, sortBy: { column: "name", order: "asc" } });
+        if (error) throw internalError(error);
+        for (const object of objects ?? []) {
+          if (object.id && requested.has(object.name)) found.add(object.name);
+        }
+        if (!objects || objects.length < 1000) break;
+      }
+    }
+    const existing = [...requested].filter((name) => found.has(name));
+    const missing = [...requested].filter((name) => !found.has(name));
+    return { existing, missing };
+  });
+
+/** Decrypts one original file without recompression; test-site files stay staged. */
+export const uploadPackageMedia = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: {
+    qbank_id: number;
+    filename: string;
+    sourceName?: string;
+    contentBase64: string;
+  }) => d)
+  .handler(async ({ context, data }): Promise<{ ok: true; name: string; draft: boolean; bytes: number }> => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    const safeName = data.filename.replace(/^.*[\\/]/, "").replace(/[^\w.\-]/g, "_");
+    if (!/\.[a-z0-9]{2,5}$/i.test(safeName)) throw new Error("Media needs a normal file extension");
+    const encrypted = Buffer.from(data.contentBase64, "base64");
+    if (!encrypted.length) throw new Error(`${safeName} is empty`);
+    if (encrypted.length > MAX_UPLOAD_BYTES) throw new Error(`${safeName} is larger than 15 MB`);
+
+    const { decryptImdMedia, looksLikePlainMedia, contentTypeFromBytes } = await import("./imd-media-crypto");
+    const plain = decryptImdMedia(encrypted, [data.sourceName ?? safeName, safeName]);
+    if (!looksLikePlainMedia(plain)) {
+      throw new Error(`${data.sourceName ?? safeName} could not be decrypted or is not a supported media file`);
+    }
+    const contentType = contentTypeFromBytes(plain, "application/octet-stream");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { isDraftSite, saveDraft } = await import("./content-drafts.server");
+
+    if (isDraftSite()) {
+      const stagingPath = `package-drafts/${crypto.randomUUID()}/${safeName}`;
+      const { error } = await supabaseAdmin.storage
+        .from(MEDIA_BUCKET)
+        .upload(stagingPath, plain, { contentType, upsert: false });
+      if (error) throw internalError(error);
+      try {
+        await saveDraft(supabaseAdmin, {
+          entity: "media_upsert",
+          qbank_id: data.qbank_id,
+          ref_key: safeName,
+          label: safeName,
+          payload: {
+            qbank_id: data.qbank_id,
+            name: safeName,
+            stagingPath,
+            contentType,
+            sizeBytes: plain.length,
+          },
+          created_by: context.userId,
+        });
+      } catch (error) {
+        await supabaseAdmin.storage.from(MEDIA_BUCKET).remove([stagingPath]);
+        throw error;
+      }
+      return { ok: true, name: safeName, draft: true, bytes: plain.length };
+    }
+
+    const { error } = await supabaseAdmin.storage
+      .from(MEDIA_BUCKET)
+      .upload(safeName, plain, { contentType, upsert: true });
+    if (error) throw internalError(error);
+    const { error: metaError } = await supabaseAdmin.from("qbank_media").upsert(
+      {
+        qbank_id: data.qbank_id,
+        name: safeName,
+        drive_file_id: "",
+        size_bytes: plain.length,
+      },
+      { onConflict: "qbank_id,name" },
+    );
+    if (metaError) throw internalError(metaError);
+    await recordChange(supabaseAdmin, {
+      entity: "media",
+      qbank_id: data.qbank_id,
+      ref_key: safeName,
+      label: safeName,
+      changed_by: context.userId,
+    });
+    return { ok: true, name: safeName, draft: false, bytes: plain.length };
+  });
+
 // ============================================================================
 // Subjects & systems
 // ============================================================================
@@ -849,20 +1024,9 @@ function taxTable(kind: string): TaxonomyKind {
   return kind;
 }
 
-function applySourceFilter<T>(query: T, source?: string): T {
-  const src = (source ?? "").trim();
-  const q: any = query;
-  if (src === "AMB_HY") return q.like("source", "AMB_HY_%");
-  if (src === "NBME") return q.like("source", "NBME%");
-  if (src === "SA") return q.like("source", "SA%");
-  if (src === "CMS") return q.like("source", "CMS_%");
-  if (src) return q.eq("source", src);
-  return q;
-}
-
 export const listTaxonomy = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; kind: string; source?: string }) => d)
+  .inputValidator((d: { qbank_id: number; kind: string }) => d)
   .handler(async ({ context, data }): Promise<{ rows: TaxonomyRow[] }> => {
     await assertPerm(context.supabase, context.userId, "subjects", data.qbank_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -872,33 +1036,7 @@ export const listTaxonomy = createServerFn({ method: "GET" })
       .eq("qbank_id", data.qbank_id)
       .order("name");
     if (error) throw internalError(error);
-    const base = (rows ?? []) as TaxonomyRow[];
-    const src = (data.source ?? "").trim();
-    if (!src) return { rows: base };
-
-    const col = data.kind === "subjects" ? "subject_id" : "system_id";
-    const counts = new Map<number, number>();
-    for (let from = 0; from < 40000; from += 1000) {
-      let q = supabaseAdmin
-        .from("questions")
-        .select(col)
-        .eq("qbank_id", data.qbank_id)
-        .range(from, from + 999);
-      q = applySourceFilter(q, src);
-      const { data: page, error: pErr } = await q;
-      if (pErr) throw internalError(pErr);
-      for (const r of page ?? []) {
-        const id = (r as any)[col] as number | null;
-        if (id != null) counts.set(id, (counts.get(id) ?? 0) + 1);
-      }
-      if (!page || page.length < 1000) break;
-    }
-
-    return {
-      rows: base
-        .map((r) => ({ ...r, count: counts.get(r.id) ?? 0 }))
-        .filter((r) => (r.count ?? 0) > 0),
-    };
+    return { rows: (rows ?? []) as TaxonomyRow[] };
   });
 
 export const saveTaxonomy = createServerFn({ method: "POST" })
@@ -976,13 +1114,12 @@ export type TopicRow = { name: string; count: number };
 
 export const listTopics = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; search?: string; source?: string }) => d)
+  .inputValidator((d: { qbank_id: number; search?: string }) => d)
   .handler(async ({ context, data }): Promise<{ rows: TopicRow[] }> => {
     await assertPerm(context.supabase, context.userId, "topics", data.qbank_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const term = (data.search ?? "").trim().replace(/[%_,()]/g, " ");
-    const src = (data.source ?? "").trim();
     const counts = new Map<string, number>();
     for (let from = 0; from < 40000; from += 1000) {
       let q = supabaseAdmin
@@ -990,7 +1127,6 @@ export const listTopics = createServerFn({ method: "GET" })
         .select("title")
         .eq("qbank_id", data.qbank_id)
         .range(from, from + 999);
-      q = applySourceFilter(q, src);
       if (term) q = q.ilike("title", `%${term}%`);
       const { data: page, error } = await q;
       if (error) throw internalError(error);
@@ -1106,79 +1242,22 @@ export type MediaRow = { name: string; size_bytes: number | null };
 
 export const listMedia = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; search?: string; source?: string; limit?: number }) => d)
+  .inputValidator((d: { qbank_id: number; search?: string; limit?: number }) => d)
   .handler(async ({ context, data }): Promise<{ rows: MediaRow[]; total: number }> => {
     await assertPerm(context.supabase, context.userId, "media", data.qbank_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const limit = Math.min(Math.max(data.limit ?? 60, 1), 200);
     const term = (data.search ?? "").trim().replace(/[%_,()]/g, " ");
-    const src = (data.source ?? "").trim();
 
-    if (!src) {
-      let query = supabaseAdmin
-        .from("qbank_media")
-        .select("name, size_bytes", { count: "exact" })
-        .eq("qbank_id", data.qbank_id);
-      if (term) query = query.ilike("name", `%${term}%`);
+    let query = supabaseAdmin
+      .from("qbank_media")
+      .select("name, size_bytes", { count: "exact" })
+      .eq("qbank_id", data.qbank_id);
+    if (term) query = query.ilike("name", `%${term}%`);
 
-      const { data: rows, error, count } = await query.order("name").range(0, limit - 1);
-      if (error) throw internalError(error);
-      return { rows: (rows ?? []) as MediaRow[], total: count ?? 0 };
-    }
-
-    // Source-scoped media: collect unique media names referenced by questions in this source
-    const names = new Set<string>();
-    const imgRe = /\/api\/media\/([^"'?\s>]+)|(?:src|href)=["']([^"'/?\s>]+\.(?:png|jpe?g|gif|webp|svg|mp4))["']/gi;
-    for (let from = 0; from < 25000; from += 1000) {
-      let q = supabaseAdmin
-        .from("questions")
-        .select("media_name, other_medias, question, explanation")
-        .eq("qbank_id", data.qbank_id)
-        .range(from, from + 999);
-      q = applySourceFilter(q, src);
-      const { data: page, error: pErr } = await q;
-      if (pErr) throw internalError(pErr);
-      for (const r of page ?? []) {
-        if (r.media_name) names.add((r.media_name as string).trim());
-        if (r.other_medias) {
-          for (const part of (r.other_medias as string).split(",")) {
-            const p = part.trim();
-            if (p) names.add(p);
-          }
-        }
-        for (const html of [r.question, r.explanation]) {
-          if (!html) continue;
-          let m: RegExpExecArray | null;
-          imgRe.lastIndex = 0;
-          while ((m = imgRe.exec(html as string)) !== null) {
-            const raw = decodeURIComponent((m[1] ?? m[2] ?? "").split("/").pop() ?? "").trim();
-            if (raw) names.add(raw);
-          }
-        }
-      }
-      if (!page || page.length < 1000) break;
-    }
-
-    const lowerTerm = term.toLowerCase();
-    const filtered = Array.from(names)
-      .filter((n) => !n.startsWith("http") && (!lowerTerm || n.toLowerCase().includes(lowerTerm)))
-      .sort((a, b) => a.localeCompare(b));
-    const slice = filtered.slice(0, limit);
-
-    const sizeMap = new Map<string, number | null>();
-    if (slice.length > 0) {
-      const { data: meta } = await supabaseAdmin
-        .from("qbank_media")
-        .select("name, size_bytes")
-        .eq("qbank_id", data.qbank_id)
-        .in("name", slice);
-      for (const m of meta ?? []) sizeMap.set(m.name as string, (m.size_bytes as number | null) ?? null);
-    }
-
-    return {
-      rows: slice.map((name) => ({ name, size_bytes: sizeMap.get(name) ?? null })),
-      total: filtered.length,
-    };
+    const { data: rows, error, count } = await query.order("name").range(0, limit - 1);
+    if (error) throw internalError(error);
+    return { rows: (rows ?? []) as MediaRow[], total: count ?? 0 };
   });
 
 export const deleteMedia = createServerFn({ method: "POST" })

@@ -63,12 +63,30 @@ export function decryptImdMedia(data: Uint8Array, names: string[]): Buffer {
   if (looksLikePlainMedia(input)) return input;
 
   const attempts = new Set<string>();
-  for (const name of names) {
+  const bases = new Set<string>();
+  for (const original of names) {
+    const name = original.replace(/^.*[\\/]/, "").replace(/^.*__/, "");
     if (!name) continue;
+    bases.add(name);
+    bases.add(name.toLowerCase());
+    if (/^L\d/i.test(name)) bases.add(`U${name.slice(1)}`);
+    if (/^U\d/i.test(name)) bases.add(`L${name.slice(1)}`);
+  }
+  const prefixes = ["highresdefault_", "hqdefault_", "sddefault_", "default_"];
+  for (const name of [...bases]) {
+    for (const prefix of prefixes) {
+      if (name.toLowerCase().startsWith(prefix)) {
+        const unprefixed = name.slice(prefix.length);
+        bases.add(unprefixed);
+        bases.add(unprefixed.toLowerCase());
+        if (/^L\d/i.test(unprefixed)) bases.add(`U${unprefixed.slice(1)}`);
+        if (/^U\d/i.test(unprefixed)) bases.add(`L${unprefixed.slice(1)}`);
+      }
+    }
+  }
+  for (const name of bases) {
     attempts.add(name);
-    attempts.add(name.toLowerCase());
-    if (/^L\d/i.test(name)) attempts.add(`U${name.slice(1)}`);
-    if (/^U\d/i.test(name)) attempts.add(`L${name.slice(1)}`);
+    for (const prefix of prefixes) attempts.add(`${prefix}${name}`);
   }
 
   for (const name of attempts) {
