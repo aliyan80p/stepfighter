@@ -30,7 +30,7 @@ function Dashboard() {
   const fn = useServerFn(getDashboardStats);
   const qbankId = useActiveQbankId();
   const activeBank = QBANKS.find((q) => q.id === qbankId);
-  const showSourceSwitcher = qbankId === 1 || qbankId === 2 || qbankId === 3;
+  const showSourceSwitcher = qbankId === 1 || qbankId === 2;
 
   const [dashTab, setDashTab] = useState<DashTab>(() => {
     if (typeof window === "undefined") return "uworld";

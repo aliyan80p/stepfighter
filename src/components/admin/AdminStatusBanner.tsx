@@ -12,6 +12,27 @@ export const ADMIN_SOURCE_FILTERS = [
   { value: "CMS", label: "CMS Forms" },
 ] as const;
 
+export function getAdminSourceFilters(qbankId: number | null) {
+  if (qbankId === 3) {
+    return [
+      { value: "", label: "All sources" },
+      { value: "main", label: "UWorld Main" },
+      { value: "SA", label: "UWSA" },
+    ];
+  }
+  if (qbankId === 2) {
+    return [
+      { value: "", label: "All sources" },
+      { value: "main", label: "UWorld Main" },
+      { value: "AMB_main", label: "AMBOSS Main" },
+      { value: "AMB_HY", label: "AMBOSS High-Yield" },
+      { value: "NBME", label: "NBME Forms" },
+      { value: "SA", label: "UWSA" },
+    ];
+  }
+  return [...ADMIN_SOURCE_FILTERS];
+}
+
 export function AdminStatusBanner({
   status,
   onDismiss,

@@ -46,9 +46,7 @@ function buildOptions(): Opt[] {
   for (const cms of STEP2_CMS) out.push({ key: `step2-cms-${cms.tag}`, label: `CMS ${cms.specialty}`, qbankId: s2, sources: cms.forms.map((n) => `CMS_${cms.tag}${n}`) });
   const s3 = qbId("step3");
   out.push({ key: "step3-uw", label: "UWorld Step 3", qbankId: s3, sources: ["main"] });
-  out.push({ key: "step3-amb-main", label: "AMBOSS Step 3", qbankId: s3, sources: ["AMB_main"] });
-  out.push({ key: "step3-amb-hy", label: "AMBOSS Step 3 High-Yield", qbankId: s3, sources: AMB_HY_SOURCES });
-  for (const n of [1, 2, 3]) out.push({ key: `step3-sa${n}`, label: `Step 3 SA ${n}`, qbankId: s3, sources: [`SA${n}`] });
+  for (const n of [1, 2]) out.push({ key: `step3-sa${n}`, label: `Step 3 SA ${n}`, qbankId: s3, sources: [`SA${n}`] });
   return out;
 }
 const OPTIONS = buildOptions();

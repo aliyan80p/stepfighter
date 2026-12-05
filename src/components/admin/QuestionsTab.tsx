@@ -12,19 +12,10 @@ import {
   type AdminQuestionFull,
 } from "@/lib/admin-content.functions";
 import { ImportExportPanel } from "./ImportExportPanel";
-import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
+import { AdminStatusBanner, getAdminSourceFilters, type AdminStatus } from "./AdminStatusBanner";
+import { useActiveQbankId } from "@/lib/active-qbank";
 
 type Choice = { id?: number; answer_index: number; answer_text: string };
-
-const SOURCE_FILTERS = [
-  { value: "", label: "All sources" },
-  { value: "main", label: "UWorld Main" },
-  { value: "AMB_main", label: "AMBOSS Main" },
-  { value: "AMB_HY", label: "AMBOSS High-Yield" },
-  { value: "NBME", label: "NBME Forms" },
-  { value: "SA", label: "UWSA" },
-  { value: "CMS", label: "CMS Forms" },
-];
 
 export function QuestionsTab({
   initialQbankId,
@@ -39,8 +30,9 @@ export function QuestionsTab({
   const searchFn = useServerFn(searchQuestions);
   const getFn = useServerFn(getQuestionFull);
 
+  const activeAppQbankId = useActiveQbankId();
   const qbanksQ = useQuery({ queryKey: ["admin-qbanks"], queryFn: () => qbanksFn() });
-  const [qbankId, setQbankId] = useState<number | null>(initialQbankId ?? null);
+  const [qbankId, setQbankId] = useState<number | null>(initialQbankId ?? activeAppQbankId ?? null);
   const [source, setSource] = useState<string>("");
   const [term, setTerm] = useState("");
   const [submitted, setSubmitted] = useState("");
@@ -99,11 +91,30 @@ export function QuestionsTab({
   }
 
   const currentQbank = (qbanksQ.data?.rows ?? []).find((q) => q.id === qbankId);
+  const sourceFilters = getAdminSourceFilters(qbankId);
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-4 py-2.5">
+        <div className="text-sm font-medium">
+          Active Course Scope: <span className="text-primary font-semibold">{currentQbank?.name ?? "Select course"}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <Label className="text-xs text-muted-foreground">Course</Label>
+          <select
+            value={qbankId ?? ""}
+            onChange={(e) => { setQbankId(Number(e.target.value)); setSource(""); }}
+            className="border rounded h-8 px-2 text-sm bg-background"
+          >
+            {(qbanksQ.data?.rows ?? []).map((q) => (
+              <option key={q.id} value={q.id}>{q.name}</option>
+            ))}
+          </select>
+        </div>
+      </div>
       {qbankId !== null && (
         <ImportExportPanel
+          key={qbankId}
           qbankId={qbankId}
           qbankName={currentQbank?.name ?? "questions"}
           onChanged={() => listQ.refetch()}
@@ -138,7 +149,7 @@ export function QuestionsTab({
                 onChange={(e) => setSource(e.target.value)}
                 className="border rounded h-9 px-2 text-sm block bg-background"
               >
-                {SOURCE_FILTERS.map((s) => (
+                {sourceFilters.map((s) => (
                   <option key={s.value} value={s.value}>{s.label}</option>
                 ))}
               </select>

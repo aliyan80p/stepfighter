@@ -43,6 +43,12 @@ export const ADMIN_PERMISSION_LABELS: Record<AdminPermission, string> = {
 };
 
 const MEDIA_BUCKET = "qbank-media-plain";
+
+function mediaStoragePrefix(qbankId: number): string {
+  if (qbankId === 2) return "step1/";
+  if (qbankId === 3) return "step3/";
+  return "";
+}
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 /**
@@ -513,9 +519,10 @@ export const uploadQuestionMedia = createServerFn({ method: "POST" })
       : ext === "mp4" ? "video/mp4"
       : "image/jpeg";
 
+    const storagePath = `${mediaStoragePrefix(data.qbank_id)}${safeName}`;
     const { error } = await supabaseAdmin.storage
       .from(MEDIA_BUCKET)
-      .upload(safeName, binary, { contentType, upsert: true });
+      .upload(storagePath, binary, { contentType, upsert: true });
     if (error) throw internalError(error);
 
     await supabaseAdmin.from("qbank_media").upsert(
@@ -551,10 +558,11 @@ export const createMediaSignedUploadUrl = createServerFn({ method: "POST" })
     const safeName = data.filename.replace(/[^\w.\-]/g, "_");
     if (!/\.[a-z0-9]{2,5}$/i.test(safeName)) throw new Error("File needs a normal media extension");
 
+    const storagePath = `${mediaStoragePrefix(data.qbank_id)}${safeName}`;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: signed, error } = await supabaseAdmin.storage
       .from(MEDIA_BUCKET)
-      .createSignedUploadUrl(safeName, { upsert: true });
+      .createSignedUploadUrl(storagePath, { upsert: true });
     if (error || !signed) throw internalError(error ?? new Error("Could not create upload URL"));
     return {
       name: safeName,
@@ -601,13 +609,14 @@ export const createMediaSignedUploadBatch = createServerFn({ method: "POST" })
       await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const batch = data.filenames.slice(0, 50);
+      const prefix = mediaStoragePrefix(data.qbank_id);
       const results = await Promise.all(
         batch.map(async (raw) => {
           const safeName = raw.replace(/[^\w.\-]/g, "_");
           if (!/\.[a-z0-9]{2,5}$/i.test(safeName)) return null;
           const { data: signed, error } = await supabaseAdmin.storage
             .from(MEDIA_BUCKET)
-            .createSignedUploadUrl(safeName, { upsert: true });
+            .createSignedUploadUrl(`${prefix}${safeName}`, { upsert: true });
           if (error || !signed) return null;
           return { name: safeName, signedUrl: signed.signedUrl };
         }),
@@ -1315,6 +1324,7 @@ export const compareMediaBatch = createServerFn({ method: "POST" })
       }
     }
 
+    const prefix = mediaStoragePrefix(data.qbank_id);
     const rows: MediaCompareRow[] = data.files.map((f, idx) => {
       const safe = cleanNames[idx];
       const key = safe.toLowerCase();
@@ -1329,7 +1339,7 @@ export const compareMediaBatch = createServerFn({ method: "POST" })
         incoming_size: f.size_bytes,
         existing_size: exSize,
         status,
-        existing_url: `/api/media/${encodeURIComponent(safe)}`,
+        existing_url: `/api/media/${prefix}${encodeURIComponent(safe)}`,
       };
     });
 

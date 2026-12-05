@@ -9,7 +9,8 @@ import { Image as ImageIcon, Search, Trash2, Upload, AlertTriangle, Copy, Check,
 import {
   listQbanks, listMedia, deleteMedia, findMissingMedia, uploadQuestionMedia,
 } from "@/lib/admin-content.functions";
-import { AdminStatusBanner, ADMIN_SOURCE_FILTERS, type AdminStatus } from "./AdminStatusBanner";
+import { AdminStatusBanner, getAdminSourceFilters, type AdminStatus } from "./AdminStatusBanner";
+import { useActiveQbankId } from "@/lib/active-qbank";
 
 export function MediaTab() {
   const qbanksFn = useServerFn(listQbanks);
@@ -18,8 +19,9 @@ export function MediaTab() {
   const missingFn = useServerFn(findMissingMedia);
   const uploadFn = useServerFn(uploadQuestionMedia);
 
+  const activeAppQbankId = useActiveQbankId();
   const qbanksQ = useQuery({ queryKey: ["admin-qbanks"], queryFn: () => qbanksFn() });
-  const [qbankId, setQbankId] = useState<number | null>(null);
+  const [qbankId, setQbankId] = useState<number | null>(activeAppQbankId ?? null);
   const [source, setSource] = useState<string>("");
   const [term, setTerm] = useState("");
   const [submitted, setSubmitted] = useState("");
@@ -110,6 +112,11 @@ export function MediaTab() {
         <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
           <CardTitle className="flex items-center gap-2">
             <ImageIcon className="h-5 w-5" /> Media library
+            {qbankId !== null && (
+              <span className="text-xs font-normal rounded-full border bg-muted/50 px-2.5 py-0.5 text-muted-foreground font-mono">
+                {qbankId === 2 ? "step1/" : qbankId === 3 ? "step3/" : "root"}
+              </span>
+            )}
           </CardTitle>
           <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
             <button
@@ -153,7 +160,7 @@ export function MediaTab() {
                 onChange={(e) => setSource(e.target.value)}
                 className="border rounded h-9 px-2 text-sm block bg-background"
               >
-                {ADMIN_SOURCE_FILTERS.map((s) => (
+                {getAdminSourceFilters(qbankId).map((s) => (
                   <option key={s.value} value={s.value}>{s.label}</option>
                 ))}
               </select>
@@ -195,7 +202,7 @@ export function MediaTab() {
                   <div className="h-28 bg-muted/40 flex items-center justify-center overflow-hidden p-1">
                     {isImage(m.name) ? (
                       <img
-                        src={`/api/media/${encodeURIComponent(m.name)}`}
+                        src={`/api/media/${qbankId === 2 ? "step1/" : qbankId === 3 ? "step3/" : ""}${encodeURIComponent(m.name)}`}
                         alt={m.name}
                         loading="lazy"
                         className="max-h-full max-w-full object-contain"
@@ -229,7 +236,7 @@ export function MediaTab() {
                 <div key={m.name} className="flex items-center gap-2 p-2">
                   {isImage(m.name) && (
                     <img
-                      src={`/api/media/${encodeURIComponent(m.name)}`}
+                      src={`/api/media/${qbankId === 2 ? "step1/" : qbankId === 3 ? "step3/" : ""}${encodeURIComponent(m.name)}`}
                       alt={m.name}
                       loading="lazy"
                       className="h-9 w-9 rounded object-cover border shrink-0 bg-muted/30"

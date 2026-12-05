@@ -229,9 +229,10 @@ function NewTest() {
       const ambMatch = k.match(/^(\d+):(AMB_.+)$/);
       if (ambMatch) {
         const qbId = Number(ambMatch[1]);
+        if (qbId === 3) continue;
         const src = ambMatch[2];
-        const slug = qbId === 1 ? "step2" : qbId === 2 ? "step1" : `step${qbId}`;
-        const stepLabel = qbId === 2 ? "Step 1" : qbId === 3 ? "Step 3" : "Step 2 CK";
+        const slug = qbId === 1 ? "step2" : "step1";
+        const stepLabel = qbId === 2 ? "Step 1" : "Step 2 CK";
         const isMain = src === "AMB_main";
         const hyName = src.replace(/^AMB_HY_/, "").replace(/_/g, " ");
         updated.push({
