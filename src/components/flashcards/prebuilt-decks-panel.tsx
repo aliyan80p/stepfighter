@@ -15,7 +15,15 @@ import {
 } from "@/lib/prebuilt-flashcards.functions";
 import { useActiveQbankId, QBANKS } from "@/lib/active-qbank";
 
-export function PrebuiltDecksPanel({ searchQuery }: { searchQuery: string }) {
+export function PrebuiltDecksPanel({
+  searchQuery,
+  view = "grid",
+  hideEmptyWhenAll = false,
+}: {
+  searchQuery: string;
+  view?: "grid" | "table";
+  hideEmptyWhenAll?: boolean;
+}) {
   const qc = useQueryClient();
   const qbankId = useActiveQbankId();
   const activeBank = QBANKS.find((q) => q.id === qbankId);
@@ -320,6 +328,7 @@ export function PrebuiltDecksPanel({ searchQuery }: { searchQuery: string }) {
   }
 
   if (!decks.length) {
+    if (hideEmptyWhenAll) return null;
     return (
       <div className="rounded-xl bg-card border border-border p-10 text-center space-y-2">
         <Layers className="h-8 w-8 text-muted-foreground mx-auto opacity-60" />
@@ -331,43 +340,128 @@ export function PrebuiltDecksPanel({ searchQuery }: { searchQuery: string }) {
     );
   }
 
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-      {filteredDecks.map((d) => (
-        <div key={d.id} className="rounded-xl bg-card border border-border p-4 flex flex-col justify-between gap-4 shadow-xs hover:border-primary/40 transition-colors">
-          <div className="space-y-1.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="text-sm font-semibold leading-snug">{d.name}</div>
-              <span className="shrink-0 rounded-full bg-primary/10 text-primary px-2 py-0.5 text-[11px] font-semibold tabular-nums">
-                {d.card_count.toLocaleString()}
-              </span>
-            </div>
-            {d.category && <div className="text-xs text-muted-foreground">{d.category}</div>}
-            <div className="flex flex-wrap gap-2 pt-1 text-[11px] text-muted-foreground tabular-nums">
-              <span className="text-blue-600 dark:text-blue-400 font-medium">{d.new_count} new</span>
-              <span className="text-amber-600 dark:text-amber-400 font-medium">{d.due_count} due</span>
-              <span className="text-emerald-600 dark:text-emerald-400 font-medium">{d.mastered_count} mastered</span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 pt-2 border-t border-border">
-            <button
-              type="button"
-              onClick={() => { setBrowseDeck(d); setBrowseOffset(0); setBrowseSearch(""); }}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-border text-xs font-medium hover:bg-muted/60"
-            >
-              <BookOpen className="h-3.5 w-3.5" /> Browse
-            </button>
-            <button
-              type="button"
-              onClick={() => { setStudyDeck(d); setStudyIndex(0); setShowAnswer(false); }}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90"
-            >
-              <GraduationCap className="h-3.5 w-3.5" /> Study
-            </button>
-          </div>
+  if (view === "table") {
+    return (
+      <div className="rounded-xl bg-card border border-border overflow-hidden">
+        <div className="px-4 py-2.5 border-b border-border bg-muted/30 flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Prebuilt {activeBank?.name ?? "Course"} Decks ({filteredDecks.length})
+          </span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {(decksQ.data?.totalCards ?? 0).toLocaleString()} cards
+          </span>
         </div>
-      ))}
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm">
+            <thead>
+              <tr className="bg-muted/40 border-b border-border text-muted-foreground">
+                <th className="text-left font-semibold uppercase tracking-wide text-[11px] py-2.5 px-4">Deck</th>
+                <th className="text-center font-semibold uppercase tracking-wide text-[11px] py-2.5 px-3">New</th>
+                <th className="text-center font-semibold uppercase tracking-wide text-[11px] py-2.5 px-3">Learning</th>
+                <th className="text-center font-semibold uppercase tracking-wide text-[11px] py-2.5 px-3">Due</th>
+                <th className="text-center font-semibold uppercase tracking-wide text-[11px] py-2.5 px-3">Mastered</th>
+                <th className="text-right font-semibold uppercase tracking-wide text-[11px] py-2.5 px-4">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {filteredDecks.map((d) => (
+                <tr key={d.id} className="hover:bg-muted/30 transition-colors">
+                  <td className="py-3 px-4">
+                    <button
+                      type="button"
+                      onClick={() => { setStudyDeck(d); setStudyIndex(0); setShowAnswer(false); }}
+                      className="flex items-center gap-2.5 text-left group"
+                    >
+                      <span className="w-7 h-7 rounded-lg bg-primary/15 text-primary text-xs font-bold flex items-center justify-center shrink-0">
+                        {d.name[0]?.toUpperCase()}
+                      </span>
+                      <div>
+                        <div className="font-medium group-hover:text-primary transition-colors">{d.name}</div>
+                        <div className="text-[11px] text-muted-foreground">{d.card_count.toLocaleString()} cards</div>
+                      </div>
+                    </button>
+                  </td>
+                  <td className="text-center py-3 px-3 text-blue-600 dark:text-blue-400 font-semibold tabular-nums">{d.new_count}</td>
+                  <td className="text-center py-3 px-3 text-amber-600 dark:text-amber-400 font-semibold tabular-nums">{d.learning_count}</td>
+                  <td className="text-center py-3 px-3 text-rose-600 dark:text-rose-400 font-semibold tabular-nums">{d.due_count}</td>
+                  <td className="text-center py-3 px-3 text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">{d.mastered_count}</td>
+                  <td className="text-right py-3 px-4">
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => { setBrowseDeck(d); setBrowseOffset(0); setBrowseSearch(""); }}
+                        className="h-7 px-2.5 rounded-md border border-border text-xs font-medium hover:bg-muted/60"
+                      >
+                        Browse
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setStudyDeck(d); setStudyIndex(0); setShowAnswer(false); }}
+                        className="h-7 px-3 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90"
+                      >
+                        Study
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {!filteredDecks.length && (
+                <tr><td colSpan={6} className="py-6 text-center text-xs text-muted-foreground">No matching prebuilt decks.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Prebuilt {activeBank?.name ?? "Course"} Decks ({filteredDecks.length})
+        </h2>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {(decksQ.data?.totalCards ?? 0).toLocaleString()} cards
+        </span>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {filteredDecks.map((d) => (
+          <div key={d.id} className="rounded-xl bg-card border border-border p-4 flex flex-col justify-between gap-4 shadow-xs hover:border-primary/40 transition-colors">
+            <div className="space-y-1.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="text-sm font-semibold leading-snug">{d.name}</div>
+                <span className="shrink-0 rounded-full bg-primary/10 text-primary px-2 py-0.5 text-[11px] font-semibold tabular-nums">
+                  {d.card_count.toLocaleString()}
+                </span>
+              </div>
+              {d.category && <div className="text-xs text-muted-foreground">{d.category}</div>}
+              <div className="flex flex-wrap gap-2 pt-1 text-[11px] text-muted-foreground tabular-nums">
+                <span className="text-blue-600 dark:text-blue-400 font-medium">{d.new_count} new</span>
+                <span className="text-amber-600 dark:text-amber-400 font-medium">{d.due_count} due</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-medium">{d.mastered_count} mastered</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => { setBrowseDeck(d); setBrowseOffset(0); setBrowseSearch(""); }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-border text-xs font-medium hover:bg-muted/60"
+              >
+                <BookOpen className="h-3.5 w-3.5" /> Browse
+              </button>
+              <button
+                type="button"
+                onClick={() => { setStudyDeck(d); setStudyIndex(0); setShowAnswer(false); }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90"
+              >
+                <GraduationCap className="h-3.5 w-3.5" /> Study
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

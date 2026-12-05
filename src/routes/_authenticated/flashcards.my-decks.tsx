@@ -9,6 +9,8 @@ import {
 import { toast } from "sonner";
 import { listDecks, createDeck, updateDeck, deleteDeck, touchDeck } from "@/lib/decks.functions";
 import { listFlashcards, createFlashcard, updateFlashcard, deleteFlashcard } from "@/lib/flashcards.functions";
+import { listPrebuiltDecks } from "@/lib/prebuilt-flashcards.functions";
+import { useActiveQbankId } from "@/lib/active-qbank";
 import { CreateDeckModal } from "@/components/flashcards/create-deck-modal";
 import { CardEditorModal, type CardValue } from "@/components/flashcards/card-editor-modal";
 import { DeckSettingsModal } from "@/components/flashcards/deck-settings-modal";
@@ -41,7 +43,10 @@ function FlashcardsPage() {
   const updateCardFn = useServerFn(updateFlashcard);
   const deleteCardFn = useServerFn(deleteFlashcard);
 
-  const [tab, setTab] = useState<"browse" | "study" | "prebuilt">("browse");
+  const activeQbankId = useActiveQbankId();
+  const listPrebuiltFn = useServerFn(listPrebuiltDecks);
+  const [tab, setTab] = useState<"browse" | "study">("browse");
+  const [deckSource, setDeckSource] = useState<"all" | "prebuilt" | "mine">("all");
   const [q, setQ] = useState("");
   const [showCreateDeck, setShowCreateDeck] = useState(false);
   const [editDeck, setEditDeck] = useState<Deck | null>(null);
@@ -59,10 +64,19 @@ function FlashcardsPage() {
   const decks: Deck[] = (decksData?.decks as Deck[]) ?? [];
   const stats = decksData?.stats ?? {};
 
+  const { data: prebuiltSummary } = useQuery({
+    queryKey: ["prebuilt-decks", activeQbankId],
+    queryFn: () => listPrebuiltFn({ data: { qbankId: activeQbankId } }),
+  });
+  const prebuiltCount = prebuiltSummary?.decks?.length ?? 0;
+  const prebuiltCardCount = prebuiltSummary?.totalCards ?? 0;
+
   const { data: cards = [] } = useQuery({
     queryKey: ["cards", "all"],
     queryFn: () => listCardsFn({ data: {} }),
   });
+  const totalDeckCount = decks.length + prebuiltCount;
+  const totalCardCount = (cards as any[]).length + prebuiltCardCount;
 
   const filteredDecks = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -147,7 +161,7 @@ function FlashcardsPage() {
             <div className="flex items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Flashcards</h1>
               <span className="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
-                {decks.length} {decks.length === 1 ? "deck" : "decks"} · {(cards as any[]).length} cards
+                {totalDeckCount} {totalDeckCount === 1 ? "deck" : "decks"} · {totalCardCount.toLocaleString()} cards
               </span>
             </div>
             <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
@@ -177,12 +191,36 @@ function FlashcardsPage() {
           </div>
         </div>
 
-        {/* Control bar: Tabs + Search */}
+        {/* Control bar: Mode Tabs + Deck Source Filter + Search */}
         <div className="rounded-xl bg-card border border-border p-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-lg bg-muted/60 p-1">
-            <TabBtn active={tab === "browse"} onClick={() => setTab("browse")} icon={<LayoutGrid className="h-3.5 w-3.5" />}>Browse Decks</TabBtn>
-            <TabBtn active={tab === "study"} onClick={() => setTab("study")} icon={<GraduationCap className="h-3.5 w-3.5" />}>Study Mode</TabBtn>
-            <TabBtn active={tab === "prebuilt"} onClick={() => setTab("prebuilt")} icon={<Layers className="h-3.5 w-3.5" />}>Prebuilt Decks</TabBtn>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg bg-muted/60 p-1">
+              <TabBtn active={tab === "browse"} onClick={() => setTab("browse")} icon={<LayoutGrid className="h-3.5 w-3.5" />}>Browse Decks</TabBtn>
+              <TabBtn active={tab === "study"} onClick={() => setTab("study")} icon={<GraduationCap className="h-3.5 w-3.5" />}>Study Mode</TabBtn>
+            </div>
+            <div className="inline-flex rounded-lg border border-border bg-background p-0.5 text-xs">
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "prebuilt", label: `Prebuilt (${prebuiltCount})` },
+                  { id: "mine", label: `My Decks (${decks.length})` },
+                ] as const
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setDeckSource(s.id)}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md font-medium transition-colors",
+                    deckSource === s.id
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="relative w-full sm:w-72">
@@ -196,13 +234,28 @@ function FlashcardsPage() {
           </div>
         </div>
 
-        {tab === "prebuilt" && <PrebuiltDecksPanel searchQuery={q} />}
-
         {tab === "browse" && (
-          <div className="space-y-4">
-            {!decks.length && !(cardsByDeck["__none"]?.length) ? (
-              <EmptyDecks onCreate={() => setShowCreateDeck(true)} />
-            ) : (
+          <div className="space-y-6">
+            {(deckSource === "all" || deckSource === "prebuilt") && (
+              <PrebuiltDecksPanel
+                searchQuery={q}
+                view="grid"
+                hideEmptyWhenAll={deckSource === "all" && (decks.length > 0 || (cardsByDeck["__none"]?.length ?? 0) > 0)}
+              />
+            )}
+
+            {(deckSource === "all" || deckSource === "mine") && (
+              <div className="space-y-4">
+                {deckSource === "all" && (decks.length > 0 || (cardsByDeck["__none"]?.length ?? 0) > 0) && (
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    My Personal Decks ({filteredDecks.length})
+                  </h2>
+                )}
+                {!decks.length && !(cardsByDeck["__none"]?.length) ? (
+                  deckSource === "mine" || prebuiltCount === 0 ? (
+                    <EmptyDecks onCreate={() => setShowCreateDeck(true)} />
+                  ) : null
+                ) : (
               <>
                 {(cardsByDeck["__none"]?.length ?? 0) > 0 && (
                   <section className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-4">
@@ -294,12 +347,29 @@ function FlashcardsPage() {
                   );
                 })}
               </>
+                )}
+              </div>
             )}
           </div>
         )}
 
         {tab === "study" && (
+          <div className="space-y-6">
+            {(deckSource === "all" || deckSource === "prebuilt") && (
+              <PrebuiltDecksPanel
+                searchQuery={q}
+                view="table"
+                hideEmptyWhenAll={deckSource === "all" && decks.length > 0}
+              />
+            )}
+
+            {(deckSource === "all" || deckSource === "mine") && (deckSource === "mine" || decks.length > 0 || prebuiltCount === 0) && (
           <div className="rounded-xl bg-card border border-border overflow-hidden">
+            {deckSource === "all" && decks.length > 0 && (
+              <div className="px-4 py-2.5 border-b border-border bg-muted/30 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                My Personal Decks ({filteredDecks.length})
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full text-xs sm:text-sm">
                 <thead>
@@ -348,6 +418,8 @@ function FlashcardsPage() {
                 </tbody>
               </table>
             </div>
+          </div>
+            )}
           </div>
         )}
       </div>
