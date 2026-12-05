@@ -335,12 +335,16 @@ export function analyzeImportItems(params: {
   const targetIdSet = new Set<number>();
   const existingById = new Map<number, ExistingSourceQuestion>();
   const stemToTargetId = new Map<string, number>();
+  const stemHashToTargetId = new Map<string, number>();
   for (const ex of existingInTargetSource) {
     targetIdSet.add(ex.id);
     existingById.set(ex.id, ex);
     const norm = normalizeStem(ex.question);
     if (norm.length >= 25 && !stemToTargetId.has(norm)) {
       stemToTargetId.set(norm, ex.id);
+    }
+    if (ex.stem_hash && !stemHashToTargetId.has(ex.stem_hash)) {
+      stemHashToTargetId.set(ex.stem_hash, ex.id);
     }
   }
 
@@ -427,38 +431,55 @@ export function analyzeImportItems(params: {
     let resolvedId = item.id + appliedOffset;
     let matchKind: MatchKind = "new";
 
+    const stemOverlap = (a: string, b: string): number => {
+      const aw = new Set(normalizeStemPreview(a).split(/\s+/).filter((w) => w.length >= 3));
+      const bw = new Set(normalizeStemPreview(b).split(/\s+/).filter((w) => w.length >= 3));
+      if (aw.size < 4 || bw.size < 4) return 1;
+      let shared = 0;
+      for (const w of aw) if (bw.has(w)) shared++;
+      return shared / Math.min(aw.size, bw.size);
+    };
+
+    const norm = normalizeStem(item.question);
+    const exactHashHit =
+      item.stem_hash && stemHashToTargetId.has(item.stem_hash)
+        ? stemHashToTargetId.get(item.stem_hash)
+        : undefined;
+    const exactTextHit = norm.length >= 25 ? stemToTargetId.get(norm) : undefined;
+
     if (targetIdSet.has(item.id)) {
       resolvedId = item.id;
       matchKind = "exact_id";
       matchedById++;
-    } else if (appliedOffset !== 0 && targetIdSet.has(item.id + appliedOffset)) {
-      const candidateEx = existingById.get(item.id + appliedOffset);
-      const norm = normalizeStem(item.question);
-      const offsetStemOk =
-        !candidateEx ||
-        !isSevereStemMismatch(normalizeStemPreview(candidateEx.question), normalizeStemPreview(item.question));
-      if (offsetStemOk) {
-        resolvedId = item.id + appliedOffset;
-        matchKind = "offset_id";
-        matchedByOffset++;
-      } else {
-        // Offset ID landed on a different question (e.g. dense sequential CMS IDs with an ID gap) — match by stem text!
-        const textHit =
-          (norm.length >= 25 ? stemToTargetId.get(norm) : undefined) ?? findFuzzyStemMatch(item.question);
-        if (textHit !== undefined) {
-          resolvedId = textHit;
-          matchKind = "stem_text";
-          matchedByText++;
-        } else {
-          newQuestions++;
-        }
-      }
+    } else if (
+      appliedOffset !== 0 &&
+      targetIdSet.has(item.id + appliedOffset) &&
+      !claimedTargetIds.has(item.id + appliedOffset) &&
+      (() => {
+        const candidateEx = existingById.get(item.id + appliedOffset);
+        if (!candidateEx) return true;
+        if (item.stem_hash && candidateEx.stem_hash && item.stem_hash === candidateEx.stem_hash) return true;
+        // If another ID in targetSource has an EXACT stem match, don't force this wrong offset ID!
+        if (exactHashHit !== undefined && exactHashHit !== item.id + appliedOffset) return false;
+        if (exactTextHit !== undefined && exactTextHit !== item.id + appliedOffset) return false;
+        return stemOverlap(candidateEx.question, item.question) >= 0.35;
+      })()
+    ) {
+      resolvedId = item.id + appliedOffset;
+      matchKind = "offset_id";
+      matchedByOffset++;
+    } else if (exactHashHit !== undefined && !claimedTargetIds.has(exactHashHit)) {
+      resolvedId = exactHashHit;
+      matchKind = "stem_text";
+      matchedByText++;
+    } else if (exactTextHit !== undefined && !claimedTargetIds.has(exactTextHit)) {
+      resolvedId = exactTextHit;
+      matchKind = "stem_text";
+      matchedByText++;
     } else {
-      const norm = normalizeStem(item.question);
-      const textHit =
-        (norm.length >= 25 ? stemToTargetId.get(norm) : undefined) ?? findFuzzyStemMatch(item.question);
-      if (textHit !== undefined) {
-        resolvedId = textHit;
+      const fuzzyHit = findFuzzyStemMatch(item.question);
+      if (fuzzyHit !== undefined) {
+        resolvedId = fuzzyHit;
         matchKind = "stem_text";
         matchedByText++;
       } else {
