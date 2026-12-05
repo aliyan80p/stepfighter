@@ -4,8 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { toast } from "sonner";
 import { Rocket } from "lucide-react";
+import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 import {
   listPendingChanges,
   publishChanges,
@@ -76,6 +76,7 @@ export function PublishTab() {
 
   const [selected, setSelected] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<AdminStatus>(null);
 
   const rows = listQ.data ?? [];
   const allSelected = useMemo(
@@ -89,29 +90,32 @@ export function PublishTab() {
   const run = async (kind: "publish" | "discard") => {
     if (!selected.length) return;
     setBusy(true);
+    setStatus(null);
     try {
       if (kind === "publish") {
         const res = draftMode
           ? await publishDraftsFn({ data: { ids: selected } })
           : await publishChangesFn({ data: { ids: selected } });
         if (res.failed.length) {
-          toast.error(
-            `${res.published} published, ${res.failed.length} failed: ${res.failed[0].message}`,
-          );
+          setStatus({
+            kind: "err",
+            text: `${res.published} published, ${res.failed.length} failed: ${res.failed[0].message}`,
+          });
         } else {
-          toast.success(
-            `${res.published} change${res.published === 1 ? "" : "s"} are now live`,
-          );
+          setStatus({
+            kind: "ok",
+            text: `${res.published} change${res.published === 1 ? "" : "s"} are now live.`,
+          });
         }
       } else {
         if (draftMode) await discardDraftsFn({ data: { ids: selected } });
         else await discardChangesFn({ data: { ids: selected } });
-        toast.success("Removed from the list");
+        setStatus({ kind: "ok", text: "Removed from the list." });
       }
       setSelected([]);
       listQ.refetch();
     } catch (e) {
-      toast.error((e as Error).message);
+      setStatus({ kind: "err", text: (e as Error).message });
     } finally {
       setBusy(false);
     }
@@ -127,6 +131,7 @@ export function PublishTab() {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
+        <AdminStatusBanner status={status} onDismiss={() => setStatus(null)} />
         {draftMode ? (
           <p className="text-sm text-muted-foreground">
             You are on the test address, so your edits are parked here as drafts and real users do

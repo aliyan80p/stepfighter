@@ -284,10 +284,7 @@ export const revokeAdminAccess = createServerFn({ method: "POST" })
       .eq("user_id", data.userId)
       .maybeSingle();
     if (target?.is_super) {
-      const { data: iAmSuper } = await context.supabase.rpc("is_super_admin", {
-        _user_id: context.userId,
-      });
-      if (!iAmSuper) throw new Error("Only a super admin can remove a super admin");
+      throw new Error("Super admin accounts are protected and cannot be removed.");
     }
 
     await supabaseAdmin.from("admin_access").delete().eq("user_id", data.userId);
@@ -345,18 +342,31 @@ export type QuestionSearchRow = {
 
 export const searchQuestions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; search?: string; limit?: number; offset?: number }) => d)
+  .inputValidator((d: { qbank_id: number; search?: string; source?: string; limit?: number; offset?: number }) => d)
   .handler(async ({ context, data }): Promise<{ rows: QuestionSearchRow[] }> => {
     await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const limit = Math.min(Math.max(data.limit ?? 40, 1), 100);
     const offset = Math.max(data.offset ?? 0, 0);
     const term = (data.search ?? "").trim();
+    const src = (data.source ?? "").trim();
 
     let query = supabaseAdmin
       .from("questions")
       .select("id, qbank_id, title, question, source")
       .eq("qbank_id", data.qbank_id);
+
+    if (src === "AMB_HY") {
+      query = query.like("source", "AMB_HY_%");
+    } else if (src === "NBME") {
+      query = query.like("source", "NBME%");
+    } else if (src === "SA") {
+      query = query.like("source", "SA%");
+    } else if (src === "CMS") {
+      query = query.like("source", "CMS_%");
+    } else if (src) {
+      query = query.eq("source", src);
+    }
 
     if (/^\d+$/.test(term)) {
       query = query.eq("id", Number(term));
@@ -382,6 +392,8 @@ export type AdminQuestionFull = {
   media_name: string | null;
   other_medias: string | null;
   source: string;
+  subject_id: number | null;
+  system_id: number | null;
   answers: AdminAnswer[];
 };
 
@@ -394,7 +406,7 @@ export const getQuestionFull = createServerFn({ method: "GET" })
 
     const { data: q, error } = await supabaseAdmin
       .from("questions")
-      .select("id, qbank_id, title, question, explanation, correct_answer, media_name, other_medias, source")
+      .select("id, qbank_id, title, question, explanation, correct_answer, media_name, other_medias, source, subject_id, system_id")
       .eq("qbank_id", data.qbank_id)
       .eq("id", data.id)
       .maybeSingle();
@@ -410,6 +422,22 @@ export const getQuestionFull = createServerFn({ method: "GET" })
     if (aErr) throw internalError(aErr);
 
     return { ...(q as any), answers: (answers ?? []) as AdminAnswer[] };
+  });
+
+export const deleteQuestion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number; id: number }) => d)
+  .handler(async ({ context, data }): Promise<{ ok: true }> => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.from("answers").delete().eq("qbank_id", data.qbank_id).eq("question_id", data.id);
+    const { error } = await supabaseAdmin
+      .from("questions")
+      .delete()
+      .eq("qbank_id", data.qbank_id)
+      .eq("id", data.id);
+    if (error) throw internalError(error);
+    return { ok: true };
   });
 
 export const updateQuestionFull = createServerFn({ method: "POST" })
@@ -516,6 +544,28 @@ export const uploadQuestionMedia = createServerFn({ method: "POST" })
 // ============================================================================
 
 export type LibraryDocRow = { id: number; qbank_id: number; title: string; path: string | null };
+
+export type AmbossLibraryAdminRow = { id: string; lc: string; title: string };
+
+export const listAmbossLibraryDocs = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { search?: string; limit?: number; offset?: number }) => d)
+  .handler(async ({ context, data }): Promise<{ rows: AmbossLibraryAdminRow[]; total: number }> => {
+    await assertPerm(context.supabase, context.userId, "library");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const limit = Math.min(Math.max(data.limit ?? 60, 1), 200);
+    const offset = Math.max(data.offset ?? 0, 0);
+    const term = (data.search ?? "").trim().replace(/[%_,()]/g, " ");
+
+    let query = (supabaseAdmin as any)
+      .from("amboss_library_docs")
+      .select("id, lc, title", { count: "exact" });
+    if (term) query = query.ilike("title", `%${term}%`);
+
+    const { data: rows, count, error } = await query.order("title").range(offset, offset + limit - 1);
+    if (error) throw internalError(error);
+    return { rows: (rows ?? []) as AmbossLibraryAdminRow[], total: count ?? 0 };
+  });
 
 export const listLibraryDocs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -1024,9 +1074,20 @@ function taxTable(kind: string): TaxonomyKind {
   return kind;
 }
 
+function applySourceFilter<T>(query: T, source?: string): T {
+  const src = (source ?? "").trim();
+  const q: any = query;
+  if (src === "AMB_HY") return q.like("source", "AMB_HY_%");
+  if (src === "NBME") return q.like("source", "NBME%");
+  if (src === "SA") return q.like("source", "SA%");
+  if (src === "CMS") return q.like("source", "CMS_%");
+  if (src) return q.eq("source", src);
+  return q;
+}
+
 export const listTaxonomy = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; kind: string }) => d)
+  .inputValidator((d: { qbank_id: number; kind: string; source?: string }) => d)
   .handler(async ({ context, data }): Promise<{ rows: TaxonomyRow[] }> => {
     await assertPerm(context.supabase, context.userId, "subjects", data.qbank_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -1036,7 +1097,33 @@ export const listTaxonomy = createServerFn({ method: "GET" })
       .eq("qbank_id", data.qbank_id)
       .order("name");
     if (error) throw internalError(error);
-    return { rows: (rows ?? []) as TaxonomyRow[] };
+    const base = (rows ?? []) as TaxonomyRow[];
+    const src = (data.source ?? "").trim();
+    if (!src) return { rows: base };
+
+    const col = data.kind === "subjects" ? "subject_id" : "system_id";
+    const counts = new Map<number, number>();
+    for (let from = 0; from < 40000; from += 1000) {
+      let q = supabaseAdmin
+        .from("questions")
+        .select(col)
+        .eq("qbank_id", data.qbank_id)
+        .range(from, from + 999);
+      q = applySourceFilter(q, src);
+      const { data: page, error: pErr } = await q;
+      if (pErr) throw internalError(pErr);
+      for (const r of page ?? []) {
+        const id = (r as any)[col] as number | null;
+        if (id != null) counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+      if (!page || page.length < 1000) break;
+    }
+
+    return {
+      rows: base
+        .map((r) => ({ ...r, count: counts.get(r.id) ?? 0 }))
+        .filter((r) => (r.count ?? 0) > 0),
+    };
   });
 
 export const saveTaxonomy = createServerFn({ method: "POST" })
@@ -1114,12 +1201,13 @@ export type TopicRow = { name: string; count: number };
 
 export const listTopics = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; search?: string }) => d)
+  .inputValidator((d: { qbank_id: number; search?: string; source?: string }) => d)
   .handler(async ({ context, data }): Promise<{ rows: TopicRow[] }> => {
     await assertPerm(context.supabase, context.userId, "topics", data.qbank_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const term = (data.search ?? "").trim().replace(/[%_,()]/g, " ");
+    const src = (data.source ?? "").trim();
     const counts = new Map<string, number>();
     for (let from = 0; from < 40000; from += 1000) {
       let q = supabaseAdmin
@@ -1127,6 +1215,7 @@ export const listTopics = createServerFn({ method: "GET" })
         .select("title")
         .eq("qbank_id", data.qbank_id)
         .range(from, from + 999);
+      q = applySourceFilter(q, src);
       if (term) q = q.ilike("title", `%${term}%`);
       const { data: page, error } = await q;
       if (error) throw internalError(error);
@@ -1242,22 +1331,79 @@ export type MediaRow = { name: string; size_bytes: number | null };
 
 export const listMedia = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; search?: string; limit?: number }) => d)
+  .inputValidator((d: { qbank_id: number; search?: string; source?: string; limit?: number }) => d)
   .handler(async ({ context, data }): Promise<{ rows: MediaRow[]; total: number }> => {
     await assertPerm(context.supabase, context.userId, "media", data.qbank_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const limit = Math.min(Math.max(data.limit ?? 60, 1), 200);
     const term = (data.search ?? "").trim().replace(/[%_,()]/g, " ");
+    const src = (data.source ?? "").trim();
 
-    let query = supabaseAdmin
-      .from("qbank_media")
-      .select("name, size_bytes", { count: "exact" })
-      .eq("qbank_id", data.qbank_id);
-    if (term) query = query.ilike("name", `%${term}%`);
+    if (!src) {
+      let query = supabaseAdmin
+        .from("qbank_media")
+        .select("name, size_bytes", { count: "exact" })
+        .eq("qbank_id", data.qbank_id);
+      if (term) query = query.ilike("name", `%${term}%`);
 
-    const { data: rows, error, count } = await query.order("name").range(0, limit - 1);
-    if (error) throw internalError(error);
-    return { rows: (rows ?? []) as MediaRow[], total: count ?? 0 };
+      const { data: rows, error, count } = await query.order("name").range(0, limit - 1);
+      if (error) throw internalError(error);
+      return { rows: (rows ?? []) as MediaRow[], total: count ?? 0 };
+    }
+
+    // Source-scoped media: collect unique media names referenced by questions in this source
+    const names = new Set<string>();
+    const imgRe = /\/api\/media\/([^"'?\s>]+)|(?:src|href)=["']([^"'/?\s>]+\.(?:png|jpe?g|gif|webp|svg|mp4))["']/gi;
+    for (let from = 0; from < 25000; from += 1000) {
+      let q = supabaseAdmin
+        .from("questions")
+        .select("media_name, other_medias, question, explanation")
+        .eq("qbank_id", data.qbank_id)
+        .range(from, from + 999);
+      q = applySourceFilter(q, src);
+      const { data: page, error: pErr } = await q;
+      if (pErr) throw internalError(pErr);
+      for (const r of page ?? []) {
+        if (r.media_name) names.add((r.media_name as string).trim());
+        if (r.other_medias) {
+          for (const part of (r.other_medias as string).split(",")) {
+            const p = part.trim();
+            if (p) names.add(p);
+          }
+        }
+        for (const html of [r.question, r.explanation]) {
+          if (!html) continue;
+          let m: RegExpExecArray | null;
+          imgRe.lastIndex = 0;
+          while ((m = imgRe.exec(html as string)) !== null) {
+            const raw = decodeURIComponent((m[1] ?? m[2] ?? "").split("/").pop() ?? "").trim();
+            if (raw) names.add(raw);
+          }
+        }
+      }
+      if (!page || page.length < 1000) break;
+    }
+
+    const lowerTerm = term.toLowerCase();
+    const filtered = Array.from(names)
+      .filter((n) => !n.startsWith("http") && (!lowerTerm || n.toLowerCase().includes(lowerTerm)))
+      .sort((a, b) => a.localeCompare(b));
+    const slice = filtered.slice(0, limit);
+
+    const sizeMap = new Map<string, number | null>();
+    if (slice.length > 0) {
+      const { data: meta } = await supabaseAdmin
+        .from("qbank_media")
+        .select("name, size_bytes")
+        .eq("qbank_id", data.qbank_id)
+        .in("name", slice);
+      for (const m of meta ?? []) sizeMap.set(m.name as string, (m.size_bytes as number | null) ?? null);
+    }
+
+    return {
+      rows: slice.map((name) => ({ name, size_bytes: sizeMap.get(name) ?? null })),
+      total: filtered.length,
+    };
   });
 
 export const deleteMedia = createServerFn({ method: "POST" })

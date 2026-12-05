@@ -1,9 +1,17 @@
-# Roadmap
-- [x] Add admin whole-QBank package updater: auto-detect and decrypt Amboss, UWorld, and other supported .db/media packages; match existing questions, preview additions/changes/removals, and apply only after approval
-- [x] Replace DO Screening, Nutrition, and Table-Based sets with Regular versions on the test site; label all High Yield sets clearly
-- [x] Decrypt 7 High Yield study plan packages (text + images)
-- [x] Add "Amboss Step 2 CK" main QBank + High Yield sets to Step 2 (questions in shared DB, images in storage, Create Test options on test branch)
-- [x] Decrypt Amboss medical library articles (7,537)
-- [x] Import Amboss library: cleaned articles in storage, index in DB, new Amboss Library page + switch (on test branch)
-- [x] Retry library pictures (7,519 of 7,548 present; 29 not in Drive)
-- [ ] User reviews test site, then approves merge to live
+# StepFighter standby + reconnection roadmap
+
+- [x] Connect Google Drive in the new workspace
+- [x] Document where to obtain Cloudflare standby secrets (docs/STANDBY-DEPLOY.md)
+- [x] Replace Lovable email SDK for login OTP on standby (EMAIL_PROVIDER=brevo)
+
+## Full migration off Lovable (docs/CUTOVER.md)
+
+- [x] Phase 0 — standby readiness verified (deploy, data, media, auth)
+- [x] Phase 2 — final data/media delta sync run + verified (scripts/sync-user-data.mjs)
+- [ ] Phase 3 — move stepfighter.com DNS out of Lovable into your Cloudflare, then attach to the Worker
+- [x] Phase 4 — nightly bucket backups via pg_cron on your Supabase (deploy Worker + off-site copy pending)
+- [ ] Phase 5 — decommission Lovable, rotate secrets, drop @lovable.dev deps
+
+## QBank maintenance
+
+- [x] Whole-QBank package updater with supported SQLite auto-detection, Amboss v2 text decryption, media decryption, matching, preview, protected removals, and test-site draft publishing
