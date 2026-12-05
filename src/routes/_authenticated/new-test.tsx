@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, useEffect } from "react";
 import { getFilters, createTest, getPoolCount, createCustomTest, getTestQuestionIds, getQbankSourceCounts } from "@/lib/qbank.functions";
 import { useActiveQbankId, setActiveQbankId, QBANKS as ALL_QBANKS } from "@/lib/active-qbank";
@@ -158,6 +158,7 @@ const DIFFICULTY_OPTIONS: { v: Difficulty; l: string; hint: string }[] = [
 ];
 
 function NewTest() {
+  const qc = useQueryClient();
   const getFn = useServerFn(getFilters);
   const createFn = useServerFn(createTest);
   const createCustomFn = useServerFn(createCustomTest);
@@ -425,6 +426,22 @@ function NewTest() {
     return data.subjects.map((s) => ({ ...s, count: counts.get(s.id) ?? 0 }));
   }, [data, questionMeta, systemIds, hasSystem]);
 
+  // Silently warm filters & main pool counts for Step 1, Step 2, and Step 3 in the background
+  // so switching courses or QBank tabs calibrates Subjects, Systems, and counts instantly.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const qb of [1, 2, 3]) {
+        if (qb === selectedQbankId) continue;
+        void qc.prefetchQuery({
+          queryKey: ["filters", qb, ["main"]],
+          queryFn: () => getFn({ data: { qbankId: qb, sources: ["main"] } }),
+          staleTime: 10 * 60 * 1000,
+        });
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [qc, selectedQbankId, getFn]);
+
   const { data: pool, isFetching: poolFetching } = useQuery({
     queryKey: ["pool", selectedQbankId, selectedSources, subjectIds, systemIds, topicNames, scope, difficulty],
     queryFn: () =>
@@ -432,9 +449,19 @@ function NewTest() {
         data: { qbankId: selectedQbankId, sources: selectedSources, subjectIds, systemIds, topicNames, scope, difficulty },
       }),
     enabled: selectedSources.length > 0,
-    staleTime: 60 * 1000,
+    staleTime: 30 * 1000,
     gcTime: 10 * 60 * 1000,
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, prevQuery) => {
+      const pk = prevQuery?.queryKey;
+      if (
+        Array.isArray(pk) &&
+        pk[1] === selectedQbankId &&
+        JSON.stringify(pk[2]) === JSON.stringify(selectedSources)
+      ) {
+        return prev;
+      }
+      return undefined;
+    },
   });
 
   const poolCount = selectedSources.length > 0 ? (pool?.count ?? 0) : 0;
@@ -1156,7 +1183,7 @@ function NewTest() {
                     <span className="font-semibold text-sm">Session Builder</span>
                   </div>
                   <span className="text-xs font-semibold rounded-full bg-primary/12 text-primary px-2.5 py-0.5 tabular-nums">
-                    {poolCount.toLocaleString()} match
+                    {poolFetching && pool == null ? "Calibrating…" : `${poolCount.toLocaleString()} match`}
                   </span>
                 </div>
 
@@ -1221,7 +1248,7 @@ function NewTest() {
           <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
             <div className="min-w-0 leading-tight">
               <div className="text-xs font-semibold text-foreground tabular-nums">
-                {poolCount.toLocaleString()} matching · {count} Qs
+                {poolFetching && pool == null ? "Calibrating…" : `${poolCount.toLocaleString()} matching · ${count} Qs`}
               </div>
               <div className="text-[11px] text-muted-foreground truncate">
                 {timed ? "Timed" : "Untimed"} · {mode === "practice" ? "Tutor" : "Exam"} · <span className="capitalize">{scope}</span>

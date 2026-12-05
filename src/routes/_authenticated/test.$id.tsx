@@ -767,19 +767,28 @@ function TestRunner() {
     };
   }, [question?.id, submitted]);
 
-  // Silently prefetch the next question's images in the background so clicking Next renders them instantly
+  // Silently prefetch the next 2 questions' images (inline + attachments) so clicking Next renders in 0ms
   useEffect(() => {
     if (typeof window === "undefined" || !mediaToken) return;
-    const nextQ = data?.questions?.[idx + 1];
-    if (!nextQ) return;
-    const html = rewriteMedia(`${nextQ.question ?? ""} ${nextQ.explanation ?? ""}`, {
-      qbankId: data?.qbankId,
-      mediaToken,
-    });
+    const upcoming = [data?.questions?.[idx + 1], data?.questions?.[idx + 2]].filter(Boolean);
+    if (!upcoming.length) return;
     const srcs = new Set<string>();
-    for (const m of html.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi)) {
-      if (m[1]) srcs.add(m[1]);
-      if (srcs.size >= 4) break;
+    const prefix = data?.qbankId === 2 ? "step1/" : data?.qbankId === 3 ? "step3/" : "";
+    for (const nq of upcoming) {
+      if (!nq) continue;
+      const html = rewriteMedia(`${nq.question ?? ""} ${nq.explanation ?? ""}`, {
+        qbankId: data?.qbankId,
+        mediaToken,
+      });
+      for (const m of html.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi)) {
+        if (m[1]) srcs.add(m[1]);
+        if (srcs.size >= 8) break;
+      }
+      if (nq.media_name && /\.(png|jpe?g|gif|webp|svg)$/i.test(nq.media_name) && srcs.size < 8) {
+        const clean = nq.media_name.split("/").pop()?.trim() ?? nq.media_name;
+        srcs.add(`/api/media/${prefix}${encodeURIComponent(clean)}?t=${encodeURIComponent(mediaToken)}`);
+      }
+      if (srcs.size >= 8) break;
     }
     if (srcs.size === 0) return;
     const timer = window.setTimeout(() => {
@@ -788,7 +797,7 @@ function TestRunner() {
         img.decoding = "async";
         img.src = src;
       }
-    }, 250);
+    }, 120);
     return () => window.clearTimeout(timer);
   }, [data?.questions, data?.qbankId, idx, mediaToken]);
 
@@ -940,6 +949,8 @@ function TestRunner() {
       .then(() => {
         qc.invalidateQueries({ queryKey: ["tests"] });
         qc.invalidateQueries({ queryKey: ["dashboard"] });
+        qc.invalidateQueries({ queryKey: ["pool"] });
+        qc.invalidateQueries({ queryKey: ["filters"] });
       })
       .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to save test completion"));
     nav({ to: "/test-results/$id", params: { id } });

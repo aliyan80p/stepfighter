@@ -532,26 +532,27 @@ export const Route = createFileRoute("/api/media/$")({
           return resp;
         };
 
-        // Fast-path for AMBOSS images (`big_*`): 100% live directly at the root of
-        // `qbank-media-plain` with no `highresdefault_` or `step1/`/`step3/` prefix.
-        // One single direct fetch avoids 3 wasted 404 probes per image.
+        // Fast-path for AMBOSS images (`big_*`): live directly under the active course
+        // namespace (`step1/big_*` for Step 1, root `big_*` for Step 2) with no `highresdefault_` prefix.
         if (isImage && /^big_/i.test(name)) {
-          const directAmboss = await fetchPlainExact(name, name, supaUrl, srk, range).catch(() => null);
-          if (directAmboss) {
-            plainNameCache.set(cacheKey, name);
-            return withEdgeCache(directAmboss);
+          const ambPaths = storagePrefix ? [`${storagePrefix}${name}`, name] : [name];
+          const ambHit = await firstPlainHit(ambPaths, `${storagePrefix}${name}`, supaUrl, srk, range, ambPaths.length).catch(() => null);
+          if (ambHit) {
+            plainNameCache.set(cacheKey, ambHit.path);
+            return withEdgeCache(ambHit.response);
           }
         }
 
         // Medical Library articles are shared by all qbanks, but their images
         // were warmed under whichever namespace first requested them (root /
-        // step1 / step3). For images, also probe `highresdefault_<name>` in the
+        // step1 / step3). For UWorld images, also probe `highresdefault_<name>` in the
         // same parallel batch FIRST so users automatically receive the sharper
         // high-resolution version whenever it exists (zero extra round trips).
         const altPrefixes = ["", "step1/", "step3/"].filter((p) => p !== storagePrefix);
         const normName = normalizeMediaLeafCase(name);
         const alreadyHighres = /^highresdefault_/i.test(normName);
-        const highresName = alreadyHighres ? null : `highresdefault_${stripPrefix(normName)}`;
+        const canHaveHighres = !alreadyHighres && !/^(big_|6-|nbme)/i.test(normName);
+        const highresName = canHaveHighres ? `highresdefault_${stripPrefix(normName)}` : null;
         const exactPaths = Array.from(
           new Set([
             ...(isImage && highresName ? [`${storagePrefix}${highresName}`] : []),
