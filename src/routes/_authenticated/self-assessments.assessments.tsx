@@ -29,8 +29,8 @@ const NBME_COUNTS: Record<string, number> = {
 
 const ASSESSMENTS: Assessment[] = [
   { id: "step1:SA1", label: "UWorld Self Assessment 1", source: "SA1", qbankId: 2, total: 160 },
-  { id: "step1:SA2", label: "UWorld Self Assessment 2", source: "SA2", qbankId: 2, total: 159 },
-  { id: "step1:SA3", label: "UWorld Self Assessment 3", source: "SA3", qbankId: 2, total: 158 },
+  { id: "step1:SA2", label: "UWorld Self Assessment 2", source: "SA2", qbankId: 2, total: 160 },
+  { id: "step1:SA3", label: "UWorld Self Assessment 3", source: "SA3", qbankId: 2, total: 160 },
   ...[25, 26, 27, 28, 29, 30, 31, 32, 33, 34].map((n) => ({
     id: `step1:NBME${n}`, label: `NBME ${n}`, source: `NBME${n}`, qbankId: 2, total: NBME_COUNTS[`NBME${n}`],
   })),

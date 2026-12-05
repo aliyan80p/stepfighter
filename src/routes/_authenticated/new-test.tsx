@@ -63,11 +63,11 @@ const STEP2_CMS: Array<{ specialty: string; tag: string; forms: number[] }> = [
   { specialty: "Internal Medicine",  tag: "IM",   forms: [5, 6, 7, 8, 9, 10] },
   { specialty: "Surgery",            tag: "SUR",  forms: [5, 6, 7, 8, 9] },
   { specialty: "Pediatrics",         tag: "PEDS", forms: [5, 6, 7, 8, 9] },
-  { specialty: "Ob/Gyn",             tag: "OBG",  forms: [5, 6, 7, 8, 9, 10] },
-  { specialty: "Neurology",          tag: "NEU",  forms: [5, 6, 7, 8, 9] },
+  { specialty: "Ob/Gyn",             tag: "OBG",  forms: [5, 6, 7, 8, 9, 10, 11, 12] },
+  { specialty: "Neurology",          tag: "NEU",  forms: [5, 6, 7, 8, 9, 10, 11] },
   { specialty: "Psychiatry",         tag: "PSY",  forms: [5, 6, 7, 8] },
-  { specialty: "Family Medicine",    tag: "FM",   forms: [2, 3, 5] },
-  { specialty: "Emergency Medicine", tag: "EM",   forms: [1, 2, 3] },
+  { specialty: "Family Medicine",    tag: "FM",   forms: [2, 3, 4, 5, 6, 7] },
+  { specialty: "Emergency Medicine", tag: "EM",   forms: [1, 2, 3, 4] },
 ];
 const CMS_COUNTS: Record<string, number> = { CMS_IM6: 49 };
 
@@ -81,10 +81,10 @@ const QBANK_GROUP_META: Array<{ id: QbankGroup; label: string; icon: React.Compo
 const QBANK_OPTIONS: QbankOption[] = ALL_QBANKS.flatMap((q) => {
   if (q.slug === "step1") {
     return [
-      { id: "step1:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 3659, group: "uworld" as const },
+      { id: "step1:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 3654, group: "uworld" as const },
       { id: "step1:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
-      { id: "step1:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 159, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
-      { id: "step1:SA3", qbankId: q.id, name: "UWorld Self Assessment 3", source: "SA3", count: 158, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
+      { id: "step1:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
+      { id: "step1:SA3", qbankId: q.id, name: "UWorld Self Assessment 3", source: "SA3", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
       ...STEP1_NBMES.map((n) => ({
         id: `step1:NBME${n}`, qbankId: q.id, name: `NBME ${n}`,
         source: `NBME${n}`, count: NBME_COUNTS[`NBME${n}`] ?? 200,
@@ -94,13 +94,13 @@ const QBANK_OPTIONS: QbankOption[] = ALL_QBANKS.flatMap((q) => {
   }
   if (q.slug === "step2") {
     return [
-      { id: "step2:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 4089, group: "uworld" as const },
+      { id: "step2:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 4098, group: "uworld" as const },
       ...STEP2_AMBOSS.map((a) => ({
         id: `step2:${a.source}`, qbankId: q.id, name: a.name,
         source: a.source, count: a.count, group: "amboss" as const, subgroup: a.subgroup,
       })),
-      { id: "step2:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 157, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
-      { id: "step2:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 159, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
+      { id: "step2:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
+      { id: "step2:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
       { id: "step2:SA3", qbankId: q.id, name: "UWorld Self Assessment 3", source: "SA3", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
       ...STEP2_NBMES.map((n) => ({
         id: `step2:NBME${n}`, qbankId: q.id, name: `NBME ${n}`,
@@ -128,7 +128,7 @@ const QBANK_OPTIONS: QbankOption[] = ALL_QBANKS.flatMap((q) => {
   }
   if (q.slug === "step3") {
     return [
-      { id: "step3:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 2136, group: "uworld" as const },
+      { id: "step3:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 2142, group: "uworld" as const },
       { id: "step3:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
       { id: "step3:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
     ];
