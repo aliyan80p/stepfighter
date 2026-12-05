@@ -1037,37 +1037,43 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
     }[] = [];
 
     if (totalTarget > 0) {
-      // Fetch lightweight Postgres-computed MD5 fingerprints (stem_hash, exp_hash, stem_preview)
-      // so full-text Stem & Explanation diff works accurately even on 4,000+ question banks with tiny RAM!
+      // Fetch lightweight Postgres-computed MD5 fingerprints paginated INSIDE Postgres
+      // (p_offset/p_limit sliced before regex hashing) in pairs so each RPC finishes in ~1.5s.
       const offsets: number[] = [];
       for (let from = 0; from < totalTarget; from += 1000) offsets.push(from);
-      const pages = await Promise.all(
-        offsets.map(async (from) => {
-          const { data: rows, error } = await (supabaseAdmin as any)
-            .rpc("get_source_content_fingerprints", {
-              p_qbank_id: data.qbank_id,
-              p_source: targetSource,
-            })
-            .range(from, from + 999);
-          if (error) throw internalError(error);
-          return (rows ?? []) as any[];
-        }),
-      );
-      for (const page of pages) {
-        for (const r of page) {
-          existingInTargetSource.push({
-            id: r.id as number,
-            source: r.source as string,
-            question: (r.stem_preview as string) ?? "",
-            explanation: null,
-            correct_answer: (r.correct_answer as number | null) ?? null,
-            media_name: null,
-            other_medias: null,
-            ppl_taken: null,
-            corr_taken: null,
-            stem_hash: (r.stem_hash as string) ?? "",
-            exp_hash: (r.exp_hash as string) ?? "",
-          });
+      for (let i = 0; i < offsets.length; i += 2) {
+        const batch = offsets.slice(i, i + 2);
+        const pages = await Promise.all(
+          batch.map(async (from) => {
+            const { data: rows, error } = await (supabaseAdmin as any).rpc(
+              "get_source_content_fingerprints_page",
+              {
+                p_qbank_id: data.qbank_id,
+                p_source: targetSource,
+                p_offset: from,
+                p_limit: 1000,
+              },
+            );
+            if (error) throw internalError(error);
+            return (rows ?? []) as any[];
+          }),
+        );
+        for (const page of pages) {
+          for (const r of page) {
+            existingInTargetSource.push({
+              id: r.id as number,
+              source: r.source as string,
+              question: (r.stem_preview as string) ?? "",
+              explanation: null,
+              correct_answer: (r.correct_answer as number | null) ?? null,
+              media_name: null,
+              other_medias: null,
+              ppl_taken: null,
+              corr_taken: null,
+              stem_hash: (r.stem_hash as string) ?? "",
+              exp_hash: (r.exp_hash as string) ?? "",
+            });
+          }
         }
       }
     }
