@@ -162,35 +162,23 @@ type BatchEntry = {
 };
 
 /** Heuristic filename -> target source mapper (always editable in the batch table). */
-function guessSourceFromFilename(filename: string, qbankId: number): string {
-  const n = filename.toLowerCase();
+function guessSourceFromFilename(rawPath: string, qbankId: number): string {
+  // Strip top-level root folder (e.g. "NBME-Decrypted-Exports/") so root folder name doesn't fool CMS matching
+  const rel = rawPath.includes("/") ? rawPath.split("/").slice(1).join("/") : rawPath;
+  const n = rel.toLowerCase();
   const validValues = new Set(getSourceGroups(qbankId).flatMap((g) => g.options.map((o) => o.value)));
   const pick = (v: string) => (validValues.has(v) ? v : null);
 
-  // NBME forms (e.g. nbme-2-9.db, nbme_14.db, nbme-1-28.db)
-  const nbme = n.match(/nbme[\s_-]*(?:step[\s_-]*[123][\s_-]*|[123][\s_-]+)?(\d{1,2})\b/);
-  if (nbme) {
-    const hit = pick(`NBME${Number(nbme[1])}`);
-    if (hit) return hit;
-  }
-
-  // UWSA Self-Assessments
-  const sa = n.match(/(?:uwsa|self[\s_-]*assess\w*|(?<![a-z])sa)[\s_-]*(?:step[\s_-]*[123][\s_-]*)?([123])\b/);
-  if (sa) {
-    const hit = pick(`SA${sa[1]}`);
-    if (hit) return hit;
-  }
-
-  // CMS per-subject forms
+  // 1. Check CMS subjects FIRST (Emergency & Family Medicine BEFORE generic Medicine!)
   const cmsPatterns: [RegExp, string][] = [
-    [/(?:cms[\s_-]*)?(?:im|med|medicine|internal[\s_-]*med)[^\d]*(\d{1,2})\b/, "CMS_IM"],
-    [/(?:cms[\s_-]*)?(?:sur|surg|surgery)[^\d]*(\d{1,2})\b/, "CMS_SUR"],
-    [/(?:cms[\s_-]*)?(?:peds?|pediatric\w*)[^\d]*(\d{1,2})\b/, "CMS_PEDS"],
-    [/(?:cms[\s_-]*)?(?:obgyn|obg|ob[\s_-]*gyn)[^\d]*(\d{1,2})\b/, "CMS_OBG"],
-    [/(?:cms[\s_-]*)?(?:psy|psych\w*)[^\d]*(\d{1,2})\b/, "CMS_PSY"],
-    [/(?:cms[\s_-]*)?(?:neu|neuro\w*)[^\d]*(\d{1,2})\b/, "CMS_NEU"],
-    [/(?:cms[\s_-]*)?(?:fm|family[\s_-]*med\w*)[^\d]*(\d{1,2})\b/, "CMS_FM"],
-    [/(?:cms[\s_-]*)?(?:em|emerg\w*)[^\d]*(\d{1,2})\b/, "CMS_EM"],
+    [/(?:emergency[\s_-]*med\w*|emerg\w*|(?<![a-z])em(?![a-z]))[^\d]*(\d{1,2})\b/, "CMS_EM"],
+    [/(?:family[\s_-]*med\w*|family|(?<![a-z])fm(?![a-z]))[^\d]*(\d{1,2})\b/, "CMS_FM"],
+    [/(?:internal[\s_-]*med\w*|medicine|(?<![a-z])med(?![a-z])|(?<![a-z])im(?![a-z]))[^\d]*(\d{1,2})\b/, "CMS_IM"],
+    [/(?:surgery|surg\w*|(?<![a-z])sur(?![a-z]))[^\d]*(\d{1,2})\b/, "CMS_SUR"],
+    [/(?:pediatric\w*|peds?|(?<![a-z])ped(?![a-z]))[^\d]*(\d{1,2})\b/, "CMS_PEDS"],
+    [/(?:ob[\s_-]*gyn|obgyn|obstetric\w*|gynecolog\w*|(?<![a-z])obg(?![a-z]))[^\d]*(\d{1,2})\b/, "CMS_OBG"],
+    [/(?:psychiatr\w*|psych\w*|(?<![a-z])psy(?![a-z]))[^\d]*(\d{1,2})\b/, "CMS_PSY"],
+    [/(?:neurolog\w*|neuro\w*|(?<![a-z])neu(?![a-z]))[^\d]*(\d{1,2})\b/, "CMS_NEU"],
   ];
   for (const [re, prefix] of cmsPatterns) {
     const m = n.match(re);
@@ -200,7 +188,14 @@ function guessSourceFromFilename(filename: string, qbankId: number): string {
     }
   }
 
-  // AMBOSS High-Yield & Main
+  // 2. UWSA Self-Assessments
+  const sa = n.match(/(?:uwsa|self[\s_-]*assess\w*|(?<![a-z])sa)[\s_-]*(?:step[\s_-]*[123][\s_-]*)?([123])\b/);
+  if (sa) {
+    const hit = pick(`SA${sa[1]}`);
+    if (hit) return hit;
+  }
+
+  // 3. AMBOSS High-Yield & Main
   if (/amboss|amb[\s_-]/.test(n)) {
     if (/200/.test(n) && pick("AMB_HY_200")) return "AMB_HY_200";
     if (/ethic/.test(n) && pick("AMB_HY_ETHICS")) return "AMB_HY_ETHICS";
@@ -210,6 +205,13 @@ function guessSourceFromFilename(filename: string, qbankId: number): string {
     if (/nutrit/.test(n) && pick("AMB_HY_NUTRITION")) return "AMB_HY_NUTRITION";
     if (/safety/.test(n) && pick("AMB_HY_SAFETY")) return "AMB_HY_SAFETY";
     if (pick("AMB_main")) return "AMB_main";
+  }
+
+  // 4. NBME forms (e.g. nbme-2-9.db, nbme_14.db, nbme-1-28.db)
+  const nbme = n.match(/nbme[\s_-]*(?:step[\s_-]*[123][\s_-]*|[123][\s_-]+)?(\d{1,2})\b/);
+  if (nbme) {
+    const hit = pick(`NBME${Number(nbme[1])}`);
+    if (hit) return hit;
   }
 
   return "main";
