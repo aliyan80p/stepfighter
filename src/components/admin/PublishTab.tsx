@@ -19,6 +19,8 @@ import {
 const ENTITY_LABELS: Record<string, string> = {
   question: "Question",
   question_import: "Imported questions",
+  question_delete: "Removed questions",
+  media_upsert: "Package image",
   library: "Library article",
   library_upsert: "Library article",
   library_delete: "Library article",

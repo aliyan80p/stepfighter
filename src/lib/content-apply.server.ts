@@ -23,6 +23,8 @@ export function htmlToPlain(html: string): string {
 export type DraftEntity =
   | "question"
   | "question_import"
+  | "question_delete"
+  | "media_upsert"
   | "library_upsert"
   | "library_delete"
   | "taxonomy_save"
@@ -99,6 +101,58 @@ async function applyQuestion(admin: any, p: any) {
   }
 }
 
+async function resolveTaxonomy(
+  admin: any,
+  table: "subjects" | "systems",
+  qbankId: number,
+  names: string[],
+): Promise<Map<string, number>> {
+  const { data: rows, error } = await admin
+    .from(table)
+    .select("id, name")
+    .eq("qbank_id", qbankId);
+  if (error) throw internalError(error);
+  const byName = new Map<string, number>();
+  let nextId = 0;
+  for (const row of rows ?? []) {
+    byName.set(String(row.name).trim().toLowerCase(), Number(row.id));
+    nextId = Math.max(nextId, Number(row.id));
+  }
+  for (const rawName of [...new Set(names.map((name) => name.trim()).filter(Boolean))]) {
+    const key = rawName.toLowerCase();
+    if (key === "all subjects" || key === "all systems" || byName.has(key)) continue;
+    nextId++;
+    const { error: insertError } = await admin
+      .from(table)
+      .insert({ id: nextId, qbank_id: qbankId, name: rawName, count: 0 });
+    if (insertError) throw internalError(insertError);
+    byName.set(key, nextId);
+  }
+  return byName;
+}
+
+async function refreshTaxonomyCounts(
+  admin: any,
+  qbankId: number,
+  rows: { subject_id: number | null; system_id: number | null }[],
+) {
+  for (const [table, column, ids] of [
+    ["subjects", "subject_id", new Set(rows.map((row) => row.subject_id).filter(Boolean))],
+    ["systems", "system_id", new Set(rows.map((row) => row.system_id).filter(Boolean))],
+  ] as const) {
+    for (const id of ids) {
+      const { count, error: countError } = await admin
+        .from("questions")
+        .select("id", { count: "exact", head: true })
+        .eq("qbank_id", qbankId)
+        .eq(column, id);
+      if (countError) throw internalError(countError);
+      const { error } = await admin.from(table).update({ count: count ?? 0 }).eq("qbank_id", qbankId).eq("id", id);
+      if (error) throw internalError(error);
+    }
+  }
+}
+
 async function applyImport(admin: any, p: any): Promise<{ added: number; updated: number; skipped: number }> {
   const items: any[] = p.items ?? [];
   if (!items.length) return { added: 0, updated: 0, skipped: 0 };
@@ -114,27 +168,28 @@ async function applyImport(admin: any, p: any): Promise<{ added: number; updated
     .in("id", ids);
   if (exErr) throw internalError(exErr);
   const existingSourceById = new Map<number, string>(
-    (existingRows ?? []).map((r: any) => [r.id as number, (r.source as string) ?? "main"]),
+    (existingRows ?? []).map((r: any) => [Number(r.id), String(r.source ?? "main")]),
   );
   const existing = new Set<number>(existingSourceById.keys());
-
-  // Safety guard: when target_source is specified (e.g. SA1), NEVER overwrite a question belonging to another source
-  if (targetSource) {
-    const conflicts = ids.filter((id) => {
-      const s = existingSourceById.get(id);
-      return s !== undefined && s !== targetSource;
-    });
-    if (conflicts.length) {
-      throw new Error(
-        `Blocked cross-source overwrite: IDs ${conflicts.slice(0, 5).join(", ")} already belong to another source (not ${targetSource}).`,
-      );
-    }
+  const collision = items.find((item) => {
+    const existingSource = existingSourceById.get(Number(item.id));
+    const expectedSource = targetSource ?? String(item.source ?? "main");
+    return existingSource != null && existingSource !== expectedSource;
+  });
+  if (collision) {
+    throw new Error(
+      `Question #${collision.id} already belongs to ${existingSourceById.get(Number(collision.id))}; choose a different source or number offset`,
+    );
   }
 
   const toWrite = items.filter((i) => p.mode === "all" || !existing.has(Number(i.id)));
   const skipped = items.length - toWrite.length;
   if (!toWrite.length) return { added: 0, updated: 0, skipped };
 
+  const [subjects, systems] = await Promise.all([
+    resolveTaxonomy(admin, "subjects", p.qbank_id, toWrite.map((i) => String(i.subject_name ?? ""))),
+    resolveTaxonomy(admin, "systems", p.qbank_id, toWrite.map((i) => String(i.system_name ?? ""))),
+  ]);
   const rows = toWrite.map((i) => ({
     id: Number(i.id),
     qbank_id: p.qbank_id,
@@ -145,8 +200,12 @@ async function applyImport(admin: any, p: any): Promise<{ added: number; updated
     media_name: i.media_name ?? null,
     other_medias: i.other_medias ?? null,
     source: targetSource ?? i.source ?? "main",
-    subject_id: i.subject_id ?? null,
-    system_id: i.system_id ?? null,
+    subject_id: i.subject_id ?? subjects.get(String(i.subject_name ?? "").trim().toLowerCase()) ?? null,
+    system_id: i.system_id ?? systems.get(String(i.system_name ?? "").trim().toLowerCase()) ?? null,
+    ppl_taken: i.ppl_taken ?? null,
+    corr_taken: i.corr_taken ?? null,
+    question_type: i.question_type ?? 0,
+    question_format_type: i.question_format_type ?? 0,
   }));
   const { error: upErr } = await admin.from("questions").upsert(rows, { onConflict: "qbank_id,id" });
   if (upErr) throw internalError(upErr);
@@ -177,14 +236,52 @@ async function applyImport(admin: any, p: any): Promise<{ added: number; updated
         question_id: Number(i.id),
         answer_index: typeof a.answer_index === "number" ? a.answer_index : idx,
         answer_text: String(a.answer_text ?? ""),
+        correct_percentage: a.correct_percentage ?? null,
       })),
     );
     const { error: aErr } = await admin.from("answers").upsert(answerRows, { onConflict: "qbank_id,id" });
     if (aErr) throw internalError(aErr);
   }
 
+  if (writeReferencesSupported(toWrite)) {
+    const writeIds = toWrite.map((i) => Number(i.id));
+    const { error: deleteRefsError } = await admin
+      .from("refs")
+      .delete()
+      .eq("qbank_id", p.qbank_id)
+      .in("question_id", writeIds);
+    if (deleteRefsError) throw internalError(deleteRefsError);
+    const { data: maxRef } = await admin
+      .from("refs")
+      .select("id")
+      .eq("qbank_id", p.qbank_id)
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    let nextRefId = ((maxRef?.id as number) ?? 0) + 1;
+    const refRows = toWrite.flatMap((i) =>
+      (i.refs ?? []).map((r: any) => ({
+        id: nextRefId++,
+        qbank_id: p.qbank_id,
+        question_id: Number(i.id),
+        ref_title: r.ref_title ?? null,
+        ref_link: r.ref_link ?? null,
+        ref_type: r.ref_type ?? null,
+      })),
+    );
+    if (refRows.length) {
+      const { error: refsError } = await admin.from("refs").insert(refRows);
+      if (refsError) throw internalError(refsError);
+    }
+  }
+
+  await refreshTaxonomyCounts(admin, p.qbank_id, rows);
   const added = toWrite.filter((i) => !existing.has(Number(i.id))).length;
   return { added, updated: toWrite.length - added, skipped };
+}
+
+function writeReferencesSupported(items: any[]): boolean {
+  return items.some((item) => Array.isArray(item.refs));
 }
 
 async function applyLibraryUpsert(admin: any, p: any): Promise<number> {
@@ -269,6 +366,59 @@ export async function applyChange(admin: any, entity: DraftEntity, payload: any)
       return { ok: true };
     case "question_import":
       return applyImport(admin, payload);
+    case "question_delete": {
+      const requested = (payload.ids ?? []).map(Number);
+      const { data: matching, error: findError } = await admin
+        .from("questions")
+        .select("id")
+        .eq("qbank_id", payload.qbank_id)
+        .eq("source", payload.source)
+        .in("id", requested);
+      if (findError) throw internalError(findError);
+      const ids = (matching ?? []).map((row: any) => Number(row.id));
+      if (ids.length) {
+        const { error: answersError } = await admin
+          .from("answers")
+          .delete()
+          .eq("qbank_id", payload.qbank_id)
+          .in("question_id", ids);
+        if (answersError) throw internalError(answersError);
+        const { error } = await admin
+          .from("questions")
+          .delete()
+          .eq("qbank_id", payload.qbank_id)
+          .eq("source", payload.source)
+          .in("id", ids);
+        if (error) throw internalError(error);
+      }
+      return { ok: true, deleted: ids.length, deletedIds: ids };
+    }
+    case "media_upsert": {
+      const { data: blob, error: downloadError } = await admin.storage
+        .from(MEDIA_BUCKET)
+        .download(payload.stagingPath);
+      if (downloadError) throw internalError(downloadError);
+      const bytes = Buffer.from(await blob.arrayBuffer());
+      const { error: uploadError } = await admin.storage
+        .from(MEDIA_BUCKET)
+        .upload(payload.name, bytes, {
+          contentType: payload.contentType || blob.type || "application/octet-stream",
+          upsert: true,
+        });
+      if (uploadError) throw internalError(uploadError);
+      const { error: metaError } = await admin.from("qbank_media").upsert(
+        {
+          qbank_id: payload.qbank_id,
+          name: payload.name,
+          drive_file_id: "",
+          size_bytes: bytes.length,
+        },
+        { onConflict: "qbank_id,name" },
+      );
+      if (metaError) throw internalError(metaError);
+      await admin.storage.from(MEDIA_BUCKET).remove([payload.stagingPath]);
+      return { ok: true, name: payload.name };
+    }
     case "library_upsert":
       return { ok: true, id: await applyLibraryUpsert(admin, payload) };
     case "library_delete": {

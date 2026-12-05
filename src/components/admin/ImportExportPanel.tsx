@@ -148,6 +148,14 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
           ? r.answers.map((a: any, i: number) => ({
               answer_index: typeof a.answer_index === "number" ? a.answer_index : i + 1,
               answer_text: String(a.answer_text ?? a.text ?? ""),
+              correct_percentage: a.correct_percentage ?? null,
+            }))
+          : [],
+        refs: Array.isArray(r.refs)
+          ? r.refs.map((ref: any) => ({
+              ref_title: ref.ref_title ?? null,
+              ref_link: ref.ref_link ?? null,
+              ref_type: ref.ref_type ?? null,
             }))
           : [],
       }));

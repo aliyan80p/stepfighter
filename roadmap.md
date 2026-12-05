@@ -11,3 +11,7 @@
 - [ ] Phase 3 — move stepfighter.com DNS out of Lovable into your Cloudflare, then attach to the Worker
 - [x] Phase 4 — nightly bucket backups via pg_cron on your Supabase (deploy Worker + off-site copy pending)
 - [ ] Phase 5 — decommission Lovable, rotate secrets, drop @lovable.dev deps
+
+## QBank maintenance
+
+- [x] Whole-QBank package updater with supported SQLite auto-detection, Amboss v2 text decryption, media decryption, matching, preview, protected removals, and test-site draft publishing

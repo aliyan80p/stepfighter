@@ -313,11 +313,23 @@ export const discardDrafts = createServerFn({ method: "POST" })
     await assertPublisher(context.supabase, context.userId);
     if (!data.ids.length) return { ok: true };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: drafts, error: readError } = await supabaseAdmin
+      .from("content_drafts")
+      .select("id, entity, payload")
+      .in("id", data.ids)
+      .is("applied_at", null)
+      .is("discarded_at", null);
+    if (readError) throw internalError(readError);
+    const stagingPaths = (drafts ?? [])
+      .filter((row) => row.entity === "media_upsert")
+      .map((row) => (row.payload as any)?.stagingPath)
+      .filter((path): path is string => typeof path === "string" && path.startsWith("package-drafts/"));
     const { error } = await supabaseAdmin
       .from("content_drafts")
       .update({ discarded_at: new Date().toISOString() })
       .in("id", data.ids);
     if (error) throw internalError(error);
+    if (stagingPaths.length) await supabaseAdmin.storage.from(MEDIA_BUCKET).remove(stagingPaths);
     return { ok: true };
   });
 
