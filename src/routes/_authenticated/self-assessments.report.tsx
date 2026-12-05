@@ -18,7 +18,7 @@ export const Route = createFileRoute("/_authenticated/self-assessments/report")(
 
 type Opt = { key: string; label: string; qbankId: number; sources: string[]; group: string };
 const STEP1_NBMES = [25, 26, 27, 28, 29, 30, 31, 32, 33];
-const STEP2_NBMES = [8, 9, 10, 11, 12, 13, 14, 15, 16];
+const STEP2_NBMES = [9, 10, 11, 12, 13, 14, 15, 16, 17];
 const qbId = (slug: string) => QBANKS.find((q) => q.slug === slug)?.id ?? 1;
 
 function buildOptions(): Opt[] {

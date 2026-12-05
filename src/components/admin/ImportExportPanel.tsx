@@ -121,7 +121,7 @@ function getSourceGroups(qbankId: number): SourceGroup[] {
     },
     {
       label: "NBME Forms",
-      options: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map((n) => ({
+      options: [9, 10, 11, 12, 13, 14, 15, 16, 17].map((n) => ({
         value: `NBME${n}`,
         label: `NBME ${n}`,
       })),

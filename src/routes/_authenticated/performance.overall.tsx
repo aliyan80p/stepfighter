@@ -21,7 +21,7 @@ export const Route = createFileRoute("/_authenticated/performance/overall")({
 type Opt = { key: string; label: string; qbankId: number; sources?: string[] };
 
 const STEP1_NBMES = [25, 26, 27, 28, 29, 30, 31, 32, 33, 34];
-const STEP2_NBMES = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+const STEP2_NBMES = [9, 10, 11, 12, 13, 14, 15, 16, 17];
 const AMB_HY_SOURCES = ["AMB_HY_200", "AMB_HY_ETHICS", "AMB_HY_RISK", "AMB_HY_TABLES", "AMB_HY_SCREEN", "AMB_HY_NUTRITION", "AMB_HY_SAFETY"];
 const STEP2_CMS: Array<{ specialty: string; tag: string; forms: number[] }> = [
   { specialty: "Emergency Medicine", tag: "EM",   forms: [1, 2, 3, 4] },

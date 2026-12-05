@@ -41,12 +41,12 @@ type QbankOption = {
   cmsForms?: CmsForm[];
 };
 const STEP1_NBMES = [25, 26, 27, 28, 29, 30, 31, 32, 33];
-const STEP2_NBMES = [8, 9, 10, 11, 12, 13, 14, 15, 16];
+const STEP2_NBMES = [9, 10, 11, 12, 13, 14, 15, 16, 17];
 const NBME_COUNTS: Record<string, number> = {
   NBME25: 200, NBME26: 200, NBME27: 198, NBME28: 200, NBME29: 199,
   NBME30: 200, NBME31: 200, NBME32: 200, NBME33: 199,
-  NBME8: 200, NBME9: 200, NBME10: 200, NBME11: 200, NBME12: 200,
-  NBME13: 200, NBME14: 200, NBME15: 200, NBME16: 200,
+  NBME9: 200, NBME10: 200, NBME11: 200, NBME12: 200,
+  NBME13: 200, NBME14: 200, NBME15: 200, NBME16: 200, NBME17: 200,
 };
 // Amboss Step 2 CK: main bank plus its High Yield study-plan sets (question source tags in the database).
 const STEP2_AMBOSS: Array<{ source: string; name: string; count: number; subgroup: string }> = [
