@@ -327,15 +327,25 @@ export async function parseFlashcardFile(file: File): Promise<ParsedFlashcardDec
       const backImg = pickStr(r, ["backimage", "back_image", "othermedias", "other_medias", "backmedia"]);
       const media_names = extractMediaFromHtmlAndFields([front, back, frontImg, backImg]);
 
-      // If frontImage / backImage are stored as separate columns and not already in HTML, append <img> tags
+      // If frontImage / backImage are stored as separate columns and not already in HTML, append individual <img> tags
       let frontHtml = front;
       let backHtml = back;
-      if (frontImg && !frontHtml.includes(frontImg) && /\.(png|jpe?g|gif|webp|svg)$/i.test(frontImg)) {
-        frontHtml += `<div class="mt-2"><img src="${frontImg}" /></div>`;
-      }
-      if (backImg && !backHtml.includes(backImg) && /\.(png|jpe?g|gif|webp|svg)$/i.test(backImg)) {
-        backHtml += `<div class="mt-2"><img src="${backImg}" /></div>`;
-      }
+      const appendMissingImgs = (html: string, rawField: string | null): string => {
+        if (!rawField) return html;
+        let out = html;
+        const lowerOut = out.toLowerCase();
+        const parts = rawField.split(/[;,|\n\r\t]+/).map((s) => s.trim()).filter(Boolean);
+        for (const img of parts) {
+          if (!/\.(png|jpe?g|gif|webp|svg)$/i.test(img)) continue;
+          const base = img.split("/").pop()?.trim() ?? img;
+          const stripped = base.replace(/^highresdefault_/i, "");
+          if (lowerOut.includes(base.toLowerCase()) || lowerOut.includes(`highresdefault_${stripped.toLowerCase()}`)) continue;
+          out += `<div class="mt-2"><img src="${base}" /></div>`;
+        }
+        return out;
+      };
+      frontHtml = appendMissingImgs(frontHtml, frontImg);
+      backHtml = appendMissingImgs(backHtml, backImg);
 
       const extId = pickStr(r, ["id", "uid", "cardid", "card_id", "qid", "nid", "guid"]) ?? `row-${idx + 1}`;
       cards.push({
