@@ -560,8 +560,14 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                   Content &amp; Metadata Check (Stem, Explanation, Correct Option, Peer %)
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                  <StatBox label="Stem Changed" value={staged.analysis.diffSummary.stemChanged} />
-                  <StatBox label="Explanation Changed" value={staged.analysis.diffSummary.explanationChanged} />
+                  <StatBox
+                    label="Stem Changed"
+                    value={staged.analysis.diffSummary.textDiffSkipped ? "Fast mode" : staged.analysis.diffSummary.stemChanged}
+                  />
+                  <StatBox
+                    label="Explanation Changed"
+                    value={staged.analysis.diffSummary.textDiffSkipped ? "Fast mode" : staged.analysis.diffSummary.explanationChanged}
+                  />
                   <StatBox
                     label="Correct Option Changed"
                     value={staged.analysis.diffSummary.correctAnswerChanged}
@@ -581,6 +587,25 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                     warn={staged.analysis.diffSummary.missingExplanation > 0}
                   />
                 </div>
+                {staged.analysis.diffSummary.textDiffSkipped && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Large bank (&gt;600 Qs) fast mode: full HTML stem/explanation diff is skipped during dry-run to stay within server memory limits. Correct option, answer choices, peer %, IDs, and media are still checked 100%, and clicking Update will write all latest stems &amp; explanations.
+                  </p>
+                )}
+                {(staged.analysis.diffSummary.correctAnswerChanges?.length ?? 0) > 0 && (
+                  <div className="text-xs space-y-1 pt-1">
+                    <div className="font-medium text-amber-600 dark:text-amber-400">
+                      Correct option changes ({staged.analysis.diffSummary.correctAnswerChanged}):
+                    </div>
+                    <div className="font-mono max-h-28 overflow-auto bg-muted/40 border rounded p-2 space-y-0.5">
+                      {staged.analysis.diffSummary.correctAnswerChanges.map((c) => (
+                        <div key={c.questionId}>
+                          Q#{c.questionId}: DB #{c.existingAnswer} → File #{c.incomingAnswer}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -738,12 +763,12 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   );
 }
 
-function StatBox({ label, value, warn }: { label: string; value: number; warn?: boolean }) {
+function StatBox({ label, value, warn }: { label: string; value: number | string; warn?: boolean }) {
   return (
     <div className={`rounded border px-2.5 py-1.5 bg-background ${warn ? "border-amber-500/50" : ""}`}>
       <div className="text-[11px] text-muted-foreground">{label}</div>
       <div className={`text-base font-bold ${warn ? "text-amber-600 dark:text-amber-400" : ""}`}>
-        {value.toLocaleString()}
+        {typeof value === "number" ? value.toLocaleString() : value}
       </div>
     </div>
   );

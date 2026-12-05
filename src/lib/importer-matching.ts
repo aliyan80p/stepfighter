@@ -51,10 +51,12 @@ export type MatchedImportRow = {
 };
 
 export type ImportDiffSummary = {
+  textDiffSkipped?: boolean;
   unchangedMatched: number;
   stemChanged: number;
   explanationChanged: number;
   correctAnswerChanged: number;
+  correctAnswerChanges: { questionId: number; existingAnswer: number; incomingAnswer: number }[];
   withPeerStats: number;
   withChoices: number;
   missingCorrectAnswer: number;
@@ -170,6 +172,7 @@ export function analyzeImportItems(params: {
   storedMediaNames: Set<string>;
   uploadedMediaNames?: Set<string>;
   explicitOffset?: number | null;
+  compareFullText?: boolean;
 }): ImportAnalysisReport {
   const {
     targetSource,
@@ -179,6 +182,7 @@ export function analyzeImportItems(params: {
     storedMediaNames,
     uploadedMediaNames,
     explicitOffset,
+    compareFullText = true,
   } = params;
 
   // 1. Detect duplicate incoming IDs (keep last occurrence for resolution, report all duplicates)
@@ -230,10 +234,12 @@ export function analyzeImportItems(params: {
   let totalMediaRefs = 0;
   let presentMediaRefs = 0;
   const diffSummary: ImportDiffSummary = {
+    textDiffSkipped: !compareFullText,
     unchangedMatched: 0,
     stemChanged: 0,
     explanationChanged: 0,
     correctAnswerChanged: 0,
+    correctAnswerChanges: [],
     withPeerStats: 0,
     withChoices: 0,
     missingCorrectAnswer: 0,
@@ -277,8 +283,9 @@ export function analyzeImportItems(params: {
     if (matchKind !== "new") {
       const ex = existingById.get(resolvedId);
       if (ex) {
-        const stemDiff = normalizeStem(item.question) !== normalizeStem(ex.question);
+        const stemDiff = compareFullText && normalizeStem(item.question) !== normalizeStem(ex.question);
         const expDiff =
+          compareFullText &&
           Boolean(item.explanation) &&
           normalizeStem(item.explanation) !== normalizeStem(ex.explanation);
         const ansDiff =
@@ -287,7 +294,16 @@ export function analyzeImportItems(params: {
           item.correct_answer !== ex.correct_answer;
         if (stemDiff) diffSummary.stemChanged++;
         if (expDiff) diffSummary.explanationChanged++;
-        if (ansDiff) diffSummary.correctAnswerChanged++;
+        if (ansDiff) {
+          diffSummary.correctAnswerChanged++;
+          if (diffSummary.correctAnswerChanges.length < 100) {
+            diffSummary.correctAnswerChanges.push({
+              questionId: resolvedId,
+              existingAnswer: ex.correct_answer!,
+              incomingAnswer: item.correct_answer!,
+            });
+          }
+        }
         if (!stemDiff && !expDiff && !ansDiff) diffSummary.unchangedMatched++;
       }
     }

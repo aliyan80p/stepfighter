@@ -1165,6 +1165,7 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
       storedMediaNames,
       uploadedMediaNames: new Set(data.uploaded_media_names ?? []),
       explicitOffset: data.explicit_offset,
+      compareFullText: includeFullText,
     });
   });
 
