@@ -39,24 +39,70 @@ function NotFoundComponent() {
   );
 }
 
+const CHUNK_RELOAD_KEY = "sf:chunk-reload-ts";
+
+function isStaleChunkError(err: unknown): boolean {
+  const msg = String((err as any)?.message ?? err ?? "");
+  return /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk|Unable to preload CSS|error loading dynamically imported module/i.test(msg);
+}
+
+function tryAutoReloadOnce(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const last = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? "0");
+    if (Date.now() - last < 15_000) return false;
+    window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(redactPII(error));
   const router = useRouter();
+  const staleChunk = isStaleChunkError(error);
+
   useEffect(() => {
+    if (staleChunk && tryAutoReloadOnce()) return;
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
+  }, [error, staleChunk]);
+
+  if (staleChunk) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background px-4">
+        <div className="max-w-md text-center space-y-3">
+          <h1 className="text-lg font-semibold tracking-tight text-foreground">
+            Updating to the latest version…
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            A new update was just deployed. Reloading cleanly now.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Reload now
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
           This page didn't load
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
+          Something went wrong loading this view. Try again or reload the page.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
+            type="button"
             onClick={() => {
               router.invalidate();
               reset();
@@ -64,6 +110,13 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             Try again
+          </button>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+          >
+            Reload page
           </button>
           <a
             href="/"
@@ -142,12 +195,20 @@ function RootComponent() {
       router.invalidate();
       if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
     });
+    const onPreloadError = (e: Event) => {
+      e.preventDefault();
+      tryAutoReloadOnce();
+    };
+    window.addEventListener("vite:preloadError", onPreloadError);
     // Register the media cache SW so refreshing a question doesn't refetch
     // images/videos/audio that were already downloaded on a prior view.
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/media-sw.js", { scope: "/" }).catch(() => {});
     }
-    return () => sub.subscription.unsubscribe();
+    return () => {
+      window.removeEventListener("vite:preloadError", onPreloadError);
+      sub.subscription.unsubscribe();
+    };
   }, [router, queryClient]);
 
   return (
