@@ -40,11 +40,11 @@ type QbankOption = {
   cmsSpecialty?: string;
   cmsForms?: CmsForm[];
 };
-const STEP1_NBMES = [25, 26, 27, 28, 29, 30, 31, 32, 33];
+const STEP1_NBMES = [25, 26, 27, 28, 29, 30, 31, 32, 33, 34];
 const STEP2_NBMES = [9, 10, 11, 12, 13, 14, 15, 16, 17];
 const NBME_COUNTS: Record<string, number> = {
   NBME25: 200, NBME26: 200, NBME27: 198, NBME28: 200, NBME29: 199,
-  NBME30: 200, NBME31: 200, NBME32: 200, NBME33: 199,
+  NBME30: 200, NBME31: 200, NBME32: 200, NBME33: 199, NBME34: 200,
   NBME9: 200, NBME10: 200, NBME11: 200, NBME12: 200,
   NBME13: 200, NBME14: 200, NBME15: 200, NBME16: 200, NBME17: 200,
 };
@@ -234,11 +234,14 @@ function NewTest() {
         const slug = qbId === 1 ? "step2" : "step1";
         const stepLabel = qbId === 2 ? "Step 1" : "Step 2 CK";
         const isMain = src === "AMB_main";
-        const hyName = src.replace(/^AMB_HY_/, "").replace(/_/g, " ");
+        const hyName =
+          src === "AMB_HY_200"
+            ? `200 Concepts in Every ${stepLabel} Exam`
+            : `AMBOSS HY — ${src.replace(/^AMB_HY_/, "").replace(/_/g, " ")}`;
         updated.push({
           id: `${slug}:${src}`,
           qbankId: qbId,
-          name: isMain ? `AMBOSS ${stepLabel} — Main QBank` : `AMBOSS HY — ${hyName}`,
+          name: isMain ? `AMBOSS ${stepLabel} — Main QBank` : hyName,
           source: src,
           count: cnt,
           group: "amboss",

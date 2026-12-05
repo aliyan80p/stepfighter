@@ -49,7 +49,7 @@ function getSourceGroups(qbankId: number): SourceGroup[] {
   const ambHyGroup: SourceGroup = {
     label: "AMBOSS High-Yield",
     options: [
-      { value: "AMB_HY_200", label: "AMBOSS HY 200" },
+      { value: "AMB_HY_200", label: "AMBOSS 200 Concepts (AMB_HY_200)" },
       { value: "AMB_HY_ETHICS", label: "AMBOSS HY Ethics" },
       { value: "AMB_HY_RISK", label: "AMBOSS HY Risk Factors" },
       { value: "AMB_HY_TABLES", label: "AMBOSS HY Tables" },
@@ -78,7 +78,7 @@ function getSourceGroups(qbankId: number): SourceGroup[] {
       },
       {
         label: "NBME Forms",
-        options: [25, 26, 27, 28, 29, 30, 31, 32, 33].map((n) => ({
+        options: [25, 26, 27, 28, 29, 30, 31, 32, 33, 34].map((n) => ({
           value: `NBME${n}`,
           label: `NBME ${n}`,
         })),
@@ -161,7 +161,7 @@ function getSourceGroups(qbankId: number): SourceGroup[] {
     {
       label: "AMBOSS High-Yield",
       options: [
-        { value: "AMB_HY_200", label: "AMBOSS HY 200" },
+        { value: "AMB_HY_200", label: "AMBOSS 200 Concepts (AMB_HY_200)" },
         { value: "AMB_HY_ETHICS", label: "AMBOSS HY Ethics" },
         { value: "AMB_HY_RISK", label: "AMBOSS HY Risk Factors" },
         { value: "AMB_HY_TABLES", label: "AMBOSS HY Tables" },
