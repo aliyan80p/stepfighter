@@ -300,6 +300,112 @@ async function filterIdsByCriteria(
   return matched;
 }
 
+const FIXED_ORDER_SOURCE_RE = /^(CMS_|NBME\d|SA[123]$)/i;
+
+/**
+ * Keep sequential 2-item / 3-item vignette sets together in exact order (Item 1 → Item 2 [→ Item 3]),
+ * and preserve ascending official exam order for fixed-order exams (CMS, NBME, UWSA).
+ */
+async function orderAndGroupLinkedItems(
+  supabase: any,
+  qbankId: number,
+  rawIds: number[],
+  sources: string[],
+): Promise<number[]> {
+  if (!rawIds.length) return rawIds;
+
+  // 1. Official fixed-order exams (CMS, NBME, UWSA) should stay in ascending question ID order
+  const isFixedExam = sources.length > 0 && sources.every((s) => FIXED_ORDER_SOURCE_RE.test(s));
+  const ids = isFixedExam ? [...rawIds].sort((a, b) => a - b) : [...rawIds];
+
+  // 2. Inspect picked questions for linked multi-item vignette markers (Item X of Y / "applies to the next 2/3")
+  const { data: qRows } = await supabase
+    .from("questions")
+    .select("id, source, question")
+    .eq("qbank_id", qbankId)
+    .in("id", ids);
+  if (!qRows?.length) return ids;
+
+  const metaById = new Map<number, { source: string; question: string }>();
+  for (const r of qRows as any[]) {
+    metaById.set(r.id as number, { source: String(r.source ?? "main"), question: String(r.question ?? "") });
+  }
+
+  // Detect linked group [startId .. startId + len - 1] for any picked question that belongs to a set
+  const groupForId = new Map<number, number[]>();
+  const neededCompanions = new Set<number>();
+
+  for (const id of ids) {
+    const m = metaById.get(id);
+    if (!m) continue;
+    const plain = m.question.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    let group: number[] | null = null;
+
+    const itemOf = plain.match(/\bItem\s+(\d)\s+of\s+(\d)\b/i);
+    if (itemOf) {
+      const idx = Number(itemOf[1]);
+      const total = Number(itemOf[2]);
+      if (idx >= 1 && total >= 2 && total <= 4 && idx <= total) {
+        const start = id - (idx - 1);
+        group = Array.from({ length: total }, (_, k) => start + k);
+      }
+    } else {
+      const nextN = plain.match(/applies\s+to\s+the\s+next\s+(2|3|two|three)\s+items?/i);
+      if (nextN) {
+        const word = nextN[1].toLowerCase();
+        const total = word === "3" || word === "three" ? 3 : 2;
+        group = Array.from({ length: total }, (_, k) => id + k);
+      }
+    }
+
+    if (group) {
+      groupForId.set(id, group);
+      for (const cid of group) {
+        if (!metaById.has(cid)) neededCompanions.add(cid);
+      }
+    }
+  }
+
+  if (!groupForId.size) return ids;
+
+  // Verify any missing companion IDs exist in the same qbank & source
+  const validCompanionSource = new Map<number, string>();
+  if (neededCompanions.size > 0) {
+    const { data: compRows } = await supabase
+      .from("questions")
+      .select("id, source")
+      .eq("qbank_id", qbankId)
+      .in("id", Array.from(neededCompanions));
+    for (const r of (compRows ?? []) as any[]) {
+      validCompanionSource.set(r.id as number, String(r.source ?? "main"));
+    }
+  }
+
+  // Emit questions in order, placing each linked set adjacent and in ascending order
+  const emitted = new Set<number>();
+  const out: number[] = [];
+  for (const id of ids) {
+    if (emitted.has(id)) continue;
+    const grp = groupForId.get(id);
+    if (!grp) {
+      emitted.add(id);
+      out.push(id);
+      continue;
+    }
+    const baseSource = metaById.get(id)?.source ?? "main";
+    for (const cid of grp) {
+      if (emitted.has(cid)) continue;
+      const cidSource = metaById.get(cid)?.source ?? validCompanionSource.get(cid);
+      if (cidSource && cidSource === baseSource) {
+        emitted.add(cid);
+        out.push(cid);
+      }
+    }
+  }
+
+  return out;
+}
+
 export const createTest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => CreateTestInput.parse(d))
@@ -322,6 +428,7 @@ export const createTest = createServerFn({ method: "POST" })
       ids = shuffle(await filterIdsByCriteria(supabase, data.qbankId, ids, data.difficulty, data.mediaOnly)).slice(0, data.count);
     }
     if (!ids.length) throw new Error("No questions match those filters.");
+    ids = await orderAndGroupLinkedItems(supabase, data.qbankId, ids, data.sources);
     return await insertTest(supabase, userId, ids, data);
   });
 
