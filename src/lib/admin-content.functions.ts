@@ -1001,6 +1001,8 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
         has_choices?: boolean;
         has_peer_stats?: boolean;
         pre_extracted_media?: string[];
+        stem_hash?: string | null;
+        exp_hash?: string | null;
       }[];
     }) => d,
   )
@@ -1020,13 +1022,6 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
       .eq("source", targetSource);
     if (cntErr) throw internalError(cntErr);
     const totalTarget = targetCount ?? 0;
-    // Only pull full question/explanation HTML for small sources (<= 600 rows, e.g. SA1/SA2/SA3/NBME/CMS).
-    // For huge banks (main / AMB_main = 3,500-4,100 rows), pull lightweight metadata only so Worker RAM stays tiny!
-    const includeFullText = totalTarget <= 600;
-    const selectCols = includeFullText
-      ? "id, source, question, explanation, correct_answer, media_name, other_medias, ppl_taken, corr_taken"
-      : "id, source, correct_answer, media_name, other_medias, ppl_taken, corr_taken";
-
     const existingInTargetSource: {
       id: number;
       source: string;
@@ -1037,19 +1032,22 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
       other_medias: string | null;
       ppl_taken: number | null;
       corr_taken: number | null;
+      stem_hash: string;
+      exp_hash: string;
     }[] = [];
 
     if (totalTarget > 0) {
+      // Fetch lightweight Postgres-computed MD5 fingerprints (stem_hash, exp_hash, stem_preview)
+      // so full-text Stem & Explanation diff works accurately even on 4,000+ question banks with tiny RAM!
       const offsets: number[] = [];
       for (let from = 0; from < totalTarget; from += 1000) offsets.push(from);
       const pages = await Promise.all(
         offsets.map(async (from) => {
-          const { data: rows, error } = await supabaseAdmin
-            .from("questions")
-            .select(selectCols)
-            .eq("qbank_id", data.qbank_id)
-            .eq("source", targetSource)
-            .order("id")
+          const { data: rows, error } = await (supabaseAdmin as any)
+            .rpc("get_source_content_fingerprints", {
+              p_qbank_id: data.qbank_id,
+              p_source: targetSource,
+            })
             .range(from, from + 999);
           if (error) throw internalError(error);
           return (rows ?? []) as any[];
@@ -1060,13 +1058,15 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
           existingInTargetSource.push({
             id: r.id as number,
             source: r.source as string,
-            question: (r.question as string) ?? "",
-            explanation: (r.explanation as string | null) ?? null,
+            question: (r.stem_preview as string) ?? "",
+            explanation: null,
             correct_answer: (r.correct_answer as number | null) ?? null,
-            media_name: (r.media_name as string | null) ?? null,
-            other_medias: (r.other_medias as string | null) ?? null,
-            ppl_taken: (r.ppl_taken as number | null) ?? null,
-            corr_taken: (r.corr_taken as number | null) ?? null,
+            media_name: null,
+            other_medias: null,
+            ppl_taken: null,
+            corr_taken: null,
+            stem_hash: (r.stem_hash as string) ?? "",
+            exp_hash: (r.exp_hash as string) ?? "",
           });
         }
       }
@@ -1165,7 +1165,7 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
       storedMediaNames,
       uploadedMediaNames: new Set(data.uploaded_media_names ?? []),
       explicitOffset: data.explicit_offset,
-      compareFullText: includeFullText,
+      compareFullText: true,
     });
   });
 

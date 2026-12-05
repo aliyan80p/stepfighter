@@ -19,7 +19,7 @@ import {
   type ImportItem,
   type MediaCompareRow,
 } from "@/lib/admin-content.functions";
-import { extractMediaRefs, normalizeStem, type ImportAnalysisReport } from "@/lib/importer-matching";
+import { extractMediaRefs, hashHtml, normalizeForHash, type ImportAnalysisReport } from "@/lib/importer-matching";
 import { parsePlainSqliteQuestions } from "@/lib/sqlite-plain-reader";
 import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
@@ -187,9 +187,11 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
           uploaded_media_names: stagedMedia ? stagedMedia.rows.map((r) => r.name) : [],
           items: items.map((i) => ({
             id: i.id,
-            // Send compact normalized previews (~260 chars) + pre-extracted media refs so payload stays tiny
-            question: normalizeStem(i.question),
-            explanation: i.explanation ? normalizeStem(i.explanation) : null,
+            // Send compact normalized preview (260 chars) + full-text MD5 hashes + pre-extracted media refs
+            question: normalizeForHash(i.question).slice(0, 260),
+            explanation: i.explanation && i.explanation.trim() ? "1" : null,
+            stem_hash: hashHtml(i.question),
+            exp_hash: hashHtml(i.explanation),
             correct_answer: i.correct_answer,
             ppl_taken: i.ppl_taken,
             corr_taken: i.corr_taken,

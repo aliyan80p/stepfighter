@@ -24,6 +24,8 @@ export type IncomingQuestion = {
   has_choices?: boolean;
   has_peer_stats?: boolean;
   pre_extracted_media?: string[];
+  stem_hash?: string | null;
+  exp_hash?: string | null;
   answers?: { answer_index: number; answer_text: string; correct_percentage?: number | null }[];
 };
 
@@ -37,6 +39,8 @@ export type ExistingSourceQuestion = {
   other_medias: string | null;
   ppl_taken?: number | null;
   corr_taken?: number | null;
+  stem_hash?: string | null;
+  exp_hash?: string | null;
 };
 
 export type MatchKind = "exact_id" | "offset_id" | "stem_text" | "new";
@@ -80,6 +84,97 @@ export type ImportAnalysisReport = {
   diffSummary: ImportDiffSummary;
   rows: MatchedImportRow[];
 };
+
+/** Normalize HTML into lowercase alphanumeric-only text matching Postgres get_source_content_fingerprints. */
+export function normalizeForHash(html: string | null | undefined): string {
+  if (!html) return "";
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&(nbsp|amp|quot|#39|apos);/gi, " ")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+/** Pure-JS RFC 1321 MD5 (matches Postgres md5(text) on ASCII/UTF-8 strings). */
+export function md5Hex(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  const len = bytes.length;
+  const wordCount = (((len + 8) >>> 6) + 1) << 4;
+  const words = new Uint32Array(wordCount);
+  for (let i = 0; i < len; i++) {
+    words[i >>> 2] |= bytes[i] << ((i & 3) << 3);
+  }
+  words[len >>> 2] |= 0x80 << ((len & 3) << 3);
+  const bitLen = len * 8;
+  words[wordCount - 2] = bitLen >>> 0;
+  words[wordCount - 1] = Math.floor(bitLen / 0x100000000) >>> 0;
+
+  let a0 = 0x67452301;
+  let b0 = 0xefcdab89;
+  let c0 = 0x98badcfe;
+  let d0 = 0x10325476;
+
+  const s = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+  ];
+  const K = new Uint32Array(64);
+  for (let i = 0; i < 64; i++) {
+    K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0;
+  }
+
+  for (let i = 0; i < wordCount; i += 16) {
+    let A = a0;
+    let B = b0;
+    let C = c0;
+    let D = d0;
+    for (let j = 0; j < 64; j++) {
+      let F: number;
+      let g: number;
+      if (j < 16) {
+        F = (B & C) | (~B & D);
+        g = j;
+      } else if (j < 32) {
+        F = (D & B) | (~D & C);
+        g = (5 * j + 1) & 15;
+      } else if (j < 48) {
+        F = B ^ C ^ D;
+        g = (3 * j + 5) & 15;
+      } else {
+        F = C ^ (B | ~D);
+        g = (7 * j) & 15;
+      }
+      const sum = (A + F + K[j] + words[i + g]) >>> 0;
+      const shift = s[j];
+      const rot = ((sum << shift) | (sum >>> (32 - shift))) >>> 0;
+      A = D;
+      D = C;
+      C = B;
+      B = (B + rot) >>> 0;
+    }
+    a0 = (a0 + A) >>> 0;
+    b0 = (b0 + B) >>> 0;
+    c0 = (c0 + C) >>> 0;
+    d0 = (d0 + D) >>> 0;
+  }
+
+  const toHex = (n: number) => {
+    let out = "";
+    for (let b = 0; b < 4; b++) {
+      out += ((n >>> (b * 8)) & 0xff).toString(16).padStart(2, "0");
+    }
+    return out;
+  };
+  return toHex(a0) + toHex(b0) + toHex(c0) + toHex(d0);
+}
+
+/** Hash normalized HTML content (empty string if blank) — matches Postgres get_source_content_fingerprints. */
+export function hashHtml(html: string | null | undefined): string {
+  const norm = normalizeForHash(html);
+  return norm ? md5Hex(norm) : "";
+}
 
 /** Normalize HTML question stem into a stable plain-text fingerprint for text matching. */
 export function normalizeStem(html: string | null | undefined): string {
@@ -283,11 +378,18 @@ export function analyzeImportItems(params: {
     if (matchKind !== "new") {
       const ex = existingById.get(resolvedId);
       if (ex) {
-        const stemDiff = compareFullText && normalizeStem(item.question) !== normalizeStem(ex.question);
-        const expDiff =
-          compareFullText &&
-          Boolean(item.explanation) &&
-          normalizeStem(item.explanation) !== normalizeStem(ex.explanation);
+        const useStemHash = typeof ex.stem_hash === "string" && typeof item.stem_hash === "string";
+        const useExpHash = typeof ex.exp_hash === "string" && typeof item.exp_hash === "string";
+        const stemDiff = compareFullText
+          ? useStemHash
+            ? item.stem_hash !== ex.stem_hash
+            : normalizeStem(item.question) !== normalizeStem(ex.question)
+          : false;
+        const expDiff = compareFullText
+          ? useExpHash
+            ? Boolean(item.exp_hash) && item.exp_hash !== ex.exp_hash
+            : Boolean(item.explanation) && normalizeStem(item.explanation) !== normalizeStem(ex.explanation)
+          : false;
         const ansDiff =
           item.correct_answer != null &&
           ex.correct_answer != null &&
