@@ -402,9 +402,26 @@ export function analyzeImportItems(params: {
       matchKind = "exact_id";
       matchedById++;
     } else if (appliedOffset !== 0 && targetIdSet.has(item.id + appliedOffset)) {
-      resolvedId = item.id + appliedOffset;
-      matchKind = "offset_id";
-      matchedByOffset++;
+      const candidateEx = existingById.get(item.id + appliedOffset);
+      const norm = normalizeStem(item.question);
+      const offsetStemOk =
+        !candidateEx ||
+        !isSevereStemMismatch(normalizeStemPreview(candidateEx.question), normalizeStemPreview(item.question));
+      if (offsetStemOk) {
+        resolvedId = item.id + appliedOffset;
+        matchKind = "offset_id";
+        matchedByOffset++;
+      } else {
+        // Offset ID landed on a different question (e.g. dense sequential CMS IDs with an ID gap) — match by stem text!
+        const textHit = norm.length >= 25 ? stemToTargetId.get(norm) : undefined;
+        if (textHit !== undefined) {
+          resolvedId = textHit;
+          matchKind = "stem_text";
+          matchedByText++;
+        } else {
+          newQuestions++;
+        }
+      }
     } else {
       const norm = normalizeStem(item.question);
       const textHit = norm.length >= 25 ? stemToTargetId.get(norm) : undefined;
