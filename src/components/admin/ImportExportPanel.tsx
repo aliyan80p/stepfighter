@@ -213,9 +213,11 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
       return;
     }
 
-    // Automatic pre-import backup of targetSource before writing
-    const backedUp = await doSourceBackup(staged.analysis.targetSource);
-    if (!backedUp) return;
+    // Automatic pre-import backup only when overwriting existing questions (mode === "all")
+    if (mode === "all") {
+      const backedUp = await doSourceBackup(staged.analysis.targetSource);
+      if (!backedUp) return;
+    }
 
     const resolvedByIncoming = new Map<number, { resolvedId: number; matchKind: string }>();
     for (const r of staged.analysis.rows) {
@@ -538,7 +540,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                 onClick={() => runImport("missing")}
                 disabled={busy !== null || staged.analysis.newQuestions === 0 || staged.analysis.crossSourceConflicts.length > 0}
               >
-                Backup &amp; Add {staged.analysis.newQuestions} New Only
+                Add {staged.analysis.newQuestions} New Only
               </Button>
               <Button
                 size="sm"
@@ -633,26 +635,10 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
-                onClick={() => uploadMediaFiltered("better")}
-                disabled={busy !== null || (mediaCounts.new + mediaCounts.larger) === 0}
-              >
-                Upload New &amp; Larger Only ({mediaCounts.new + mediaCounts.larger})
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
                 onClick={() => uploadMediaFiltered("changed")}
                 disabled={busy !== null || (stagedMedia.rows.length - mediaCounts.same) === 0}
               >
-                Upload Changed Only ({stagedMedia.rows.length - mediaCounts.same})
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => uploadMediaFiltered("new")}
-                disabled={busy !== null || mediaCounts.new === 0}
-              >
-                Upload New Only ({mediaCounts.new})
+                Upload New &amp; Changed Only ({stagedMedia.rows.length - mediaCounts.same})
               </Button>
               <Button
                 size="sm"

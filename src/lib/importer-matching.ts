@@ -243,7 +243,8 @@ export function analyzeImportItems(params: {
     const missingMedia: string[] = [];
     for (const ref of mediaRefs) {
       totalMediaRefs++;
-      if (availableMedia.has(ref.toLowerCase())) {
+      const lowerRef = ref.toLowerCase();
+      if (availableMedia.has(lowerRef) || availableMedia.has(`highresdefault_${lowerRef}`)) {
         presentMediaRefs++;
       } else {
         missingMedia.push(ref);
