@@ -256,6 +256,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   const batchFolderRef = useRef<HTMLInputElement>(null);
   const rollbackRef = useRef<HTMLInputElement>(null);
   const mediaRef = useRef<HTMLInputElement>(null);
+  const mediaFolderRef = useRef<HTMLInputElement>(null);
 
   const [targetSource, setTargetSource] = useState<string>("SA1");
   const [offsetInput, setOffsetInput] = useState<string>("");
@@ -525,9 +526,16 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   };
 
   const stageMediaFiles = async (fileList: FileList) => {
-    const files = Array.from(fileList).filter((f) => /\.(png|jpe?g|gif|webp|svg|mp4)$/i.test(f.name));
+    const rawFiles = Array.from(fileList).filter((f) => /\.(png|jpe?g|gif|webp|svg|mp4)$/i.test(f.name));
+    // Deduplicate by filename (if the same image exists in multiple subfolders, keep the largest / highest-res copy)
+    const bestByName = new Map<string, File>();
+    for (const f of rawFiles) {
+      const prev = bestByName.get(f.name);
+      if (!prev || f.size > prev.size) bestByName.set(f.name, f);
+    }
+    const files = Array.from(bestByName.values());
     if (!files.length) {
-      setStatus({ kind: "err", text: "No supported media files (.png, .jpg, .gif, .webp, .svg, .mp4) selected." });
+      setStatus({ kind: "err", text: "No supported media files (.png, .jpg, .gif, .webp, .svg, .mp4) found." });
       return;
     }
     setMediaBusy(`Comparing ${files.length} media files against existing storage…`);
@@ -1111,6 +1119,18 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
           />
           <Button variant="secondary" size="sm" onClick={() => mediaRef.current?.click()} disabled={mediaBusy !== null}>
             <ImageIcon className="h-4 w-4 mr-1.5" /> Compare &amp; Upload Media
+          </Button>
+
+          <input
+            ref={mediaFolderRef}
+            type="file"
+            multiple
+            {...({ webkitdirectory: "", directory: "" } as any)}
+            className="hidden"
+            onChange={(e) => { if (e.target.files?.length) stageMediaFiles(e.target.files); e.target.value = ""; }}
+          />
+          <Button variant="secondary" size="sm" onClick={() => mediaFolderRef.current?.click()} disabled={mediaBusy !== null}>
+            <ImageIcon className="h-4 w-4 mr-1.5" /> Scan Media Folder (All Subfolders)
           </Button>
 
           <Button variant="outline" size="sm" onClick={() => doSourceBackup(targetSource)} disabled={questionBusy !== null}>
