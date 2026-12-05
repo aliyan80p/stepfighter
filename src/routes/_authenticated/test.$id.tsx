@@ -432,6 +432,7 @@ function TestRunner() {
   });
   const isAdminUser = Boolean(adminCheckQ.data?.admin);
   const [showNotes, setShowNotes] = useState(false);
+  const swipeStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     if (typeof window === "undefined") return true;
     return window.matchMedia("(min-width: 768px)").matches;
@@ -1354,7 +1355,7 @@ function TestRunner() {
   return (
     <div
       ref={rootRef}
-      className={isWebFred ? "flex flex-row h-screen overflow-hidden" : "flex flex-col h-screen"}
+      className={isWebFred ? "flex flex-row h-dvh overflow-hidden relative" : "flex flex-col h-dvh overflow-hidden"}
       style={{ background: themeStyles.pageBg, color: themeStyles.text }}
     >
       {hlBar && userSettings.smartContextMenu !== false && (
@@ -1445,17 +1446,29 @@ function TestRunner() {
           )}
         </div>
       )}
-      {/* Full-height NBME Self-Assessment left sidebar with Question Status header */}
+      {/* Full-height NBME Self-Assessment left sidebar (collapsible drawer on iPhone, docked on iPad/Desktop) */}
       {isWebFred && (
-        <aside
-          aria-label="Question Status"
-          className="w-[88px] shrink-0 h-screen overflow-y-auto border-r select-none flex flex-col"
-          style={{
-            background: themeStyles.sideBg,
-            borderColor: themeStyles.isDark ? themeStyles.border : theme === "light" ? "#808080" : themeStyles.border,
-            fontFamily: 'Arial, Helvetica, sans-serif',
-          }}
-        >
+        <>
+          {sidebarOpen && (
+            <div
+              className="md:hidden fixed inset-0 z-30 bg-black/40"
+              onClick={() => setSidebarOpen(false)}
+              aria-hidden="true"
+            />
+          )}
+          <aside
+            aria-label="Question Status"
+            className={`w-[88px] shrink-0 h-dvh overflow-y-auto border-r select-none flex flex-col transition-transform duration-200 md:relative md:translate-x-0 ${
+              sidebarOpen
+                ? "fixed inset-y-0 left-0 z-40 translate-x-0 shadow-2xl"
+                : "fixed inset-y-0 left-0 z-40 -translate-x-full pointer-events-none md:pointer-events-auto"
+            }`}
+            style={{
+              background: themeStyles.sideBg,
+              borderColor: themeStyles.isDark ? themeStyles.border : theme === "light" ? "#808080" : themeStyles.border,
+              fontFamily: 'Arial, Helvetica, sans-serif',
+            }}
+          >
           <div
             className="px-1.5 py-2 text-[11px] font-bold text-center leading-tight border-b sticky top-0 z-20 shrink-0"
             style={{
@@ -1487,13 +1500,16 @@ function TestRunner() {
                   e.preventDefault();
                   e.stopPropagation();
                   goToQuestion(i);
+                  if (typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches) {
+                    setSidebarOpen(false);
+                  }
                 }}
                 onClick={(e) => {
                   e.stopPropagation();
                   goToQuestion(i);
                 }}
                 aria-label={`Go to item ${i + 1}`}
-                className="w-full h-[20px] flex items-center gap-1 px-2 text-[11.5px] leading-none cursor-pointer text-left shrink-0"
+                className="w-full min-h-[28px] md:min-h-[20px] flex items-center gap-1 px-2 text-[12px] md:text-[11.5px] leading-none cursor-pointer text-left shrink-0"
                 style={{
                   background: active ? navBg : zebraBg,
                   color: active ? "#ffffff" : themeStyles.text,
@@ -1518,25 +1534,37 @@ function TestRunner() {
               </button>
             );
           })}
-        </aside>
+          </aside>
+        </>
       )}
 
-      <div className={isWebFred ? "flex-1 flex flex-col min-w-0 h-screen overflow-hidden" : "contents"}>
+      <div className={isWebFred ? "flex-1 flex flex-col min-w-0 h-dvh overflow-hidden" : "contents"}>
       {/* Top nav — NBME Self-Assessment / Official UWorld */}
       {isWebFred ? (
         <div
-          className="qbank-nav-scroll flex items-center justify-between gap-2 px-2.5 py-1.5 min-h-[54px] text-[#fcfcfc]"
+          className="qbank-nav-scroll qbank-safe-top flex items-center justify-between gap-2 px-2 sm:px-2.5 py-1.5 min-h-[54px] text-[#fcfcfc]"
           style={{ background: navBg }}
         >
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              className="md:hidden flex flex-col items-center justify-center h-8 w-8 rounded-[4px] bg-white text-[#004673] hover:bg-white/90 shadow-xs shrink-0"
+              onClick={() => setSidebarOpen(v => !v)}
+              title={sidebarOpen ? "Hide question list" : "Show question list"}
+              aria-label="Toggle question list"
+            >
+              <span className="block w-4 h-0.5 bg-[#004673] mb-1" />
+              <span className="block w-4 h-0.5 bg-[#004673] mb-1" />
+              <span className="block w-4 h-0.5 bg-[#004673]" />
+            </button>
             <div
-              className="px-3 py-0.5 text-center leading-tight shrink-0"
+              className="px-2 sm:px-3 py-0.5 text-center leading-tight shrink-0"
               style={{ border: "1px solid #6b93b8" }}
             >
-              <div className="text-[12.5px] font-medium">Item: {idx + 1} of {total}</div>
+              <div className="text-[11.5px] sm:text-[12.5px] font-medium">Item: {idx + 1} of {total}</div>
               {isExamUI
-                ? <div className="text-[11.5px] text-white/90">Block: 1 of 1</div>
-                : <div className="text-[11px] text-white/85">Question Id: {question.id}</div>}
+                ? <div className="hidden sm:block text-[11.5px] text-white/90">Block: 1 of 1</div>
+                : <div className="hidden sm:block text-[11px] text-white/85">Question Id: {question.id}</div>}
             </div>
             {(data?.test as { name?: string | null } | undefined)?.name && (
               <span className="hidden md:inline text-[12px] text-white/90 font-normal truncate max-w-[180px]">
@@ -1545,7 +1573,7 @@ function TestRunner() {
             )}
           </div>
 
-          <div className="flex items-center gap-6 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-6 shrink-0">
             <button
               type="button"
               onClick={() => goToQuestion(idx - 1)}
@@ -1580,7 +1608,7 @@ function TestRunner() {
           </div>
         </div>
       ) : (
-        <div className="qbank-nav-scroll flex items-center justify-between gap-2 px-2 sm:px-3 py-1.5 text-white" style={{ background: navBg }}>
+        <div className="qbank-nav-scroll qbank-safe-top flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 text-white" style={{ background: navBg }}>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -1627,7 +1655,7 @@ function TestRunner() {
               </span>
               <span className="block text-[10px] font-medium mt-0.5">Previous</span>
             </button>
-            <span className="text-[12px] font-medium tabular-nums text-white/95 px-1">
+            <span className="hidden sm:inline text-[12px] font-medium tabular-nums text-white/95 px-1">
               {idx + 1} / {total}
             </span>
             <button
@@ -1645,7 +1673,9 @@ function TestRunner() {
           </div>
 
           <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-            <TopBtn icon={Maximize2} label="Full Screen" onClick={goFullscreen} />
+            <span className="hidden sm:inline-flex">
+              <TopBtn icon={Maximize2} label="Full Screen" onClick={goFullscreen} />
+            </span>
             {mediaItems.length > 0 && <TopBtn icon={ImageIcon} label="Media" onClick={() => setMediaModalIndex(0)} />}
             <TopBtn icon={FlaskConical} label="Lab Values" onClick={() => setShowLabValues(true)} />
             <TopBtn icon={StickyNote} label="Notes" onClick={() => setShowNotes(true)} />
@@ -1665,7 +1695,14 @@ function TestRunner() {
             title="Hover to show question list"
           />
         )}
-        {/* Left navigator — smoothly glides open/closed with GPU transitions (hidden in WebFRED which uses full-height 80px sidebar) */}
+        {/* Left navigator — smoothly glides open/closed with GPU transitions (overlay drawer on iPhone) */}
+        {!isWebFred && sidebarOpen && (
+          <div
+            className="md:hidden absolute inset-0 z-20 bg-black/35"
+            onClick={() => setSidebarOpen(false)}
+            aria-hidden="true"
+          />
+        )}
         {!isWebFred && (
         <aside
           aria-hidden={!sidebarOpen}
@@ -1677,13 +1714,13 @@ function TestRunner() {
           className={`shrink-0 overflow-auto border-r transition-[width,transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
             userSettings.saveSpaceForSidebar === false
               ? "absolute inset-y-0 left-0 z-30 shadow-2xl"
-              : "relative"
+              : "absolute md:relative inset-y-0 left-0 z-30 md:z-auto shadow-2xl md:shadow-none"
           } ${
             sidebarOpen
-              ? "w-14 md:w-24 translate-x-0 opacity-100"
+              ? "w-20 md:w-24 translate-x-0 opacity-100"
               : userSettings.saveSpaceForSidebar === false
-                ? "w-14 md:w-24 -translate-x-full opacity-0 pointer-events-none"
-                : "w-0 -translate-x-full opacity-0 border-r-0 overflow-hidden pointer-events-none"
+                ? "w-20 md:w-24 -translate-x-full opacity-0 pointer-events-none"
+                : "w-20 md:w-0 -translate-x-full opacity-0 border-r-0 overflow-hidden pointer-events-none"
           }`}
           style={{ background: themeStyles.sideBg, borderColor: themeStyles.border }}
         >
@@ -1770,6 +1807,26 @@ function TestRunner() {
         <div
           className="sf-main-canvas flex-1 overflow-auto"
           ref={contentRef}
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) { swipeStartRef.current = null; return; }
+            const t = e.touches[0];
+            swipeStartRef.current = { x: t.clientX, y: t.clientY, t: Date.now() };
+          }}
+          onTouchEnd={(e) => {
+            const start = swipeStartRef.current;
+            swipeStartRef.current = null;
+            if (!start || e.changedTouches.length !== 1) return;
+            if (Date.now() - start.t > 650) return;
+            const sel = window.getSelection()?.toString().trim();
+            if (sel) return;
+            const t = e.changedTouches[0];
+            const dx = t.clientX - start.x;
+            const dy = Math.abs(t.clientY - start.y);
+            if (Math.abs(dx) >= 85 && dy < 50) {
+              if (dx < 0 && idx < total - 1) goToQuestion(idx + 1);
+              else if (dx > 0 && idx > 0) goToQuestion(idx - 1);
+            }
+          }}
           style={
             isWebFred && !themeStyles.isDark && effectiveTheme === "light"
               ? { backgroundImage: "linear-gradient(#fcfcfc 30%, #d7dced 100%)" }
@@ -1785,7 +1842,7 @@ function TestRunner() {
               fontFamily: effectiveReadingFont,
               lineHeight: isWebFred ? 1.4 : userSettings.lineHeight,
               color: themeStyles.text,
-              paddingInline: isWebFred ? "30px" : "clamp(0.75rem, calc(1rem + var(--sf-content-padding, 0px)), 4rem)",
+              paddingInline: isWebFred ? "clamp(0.75rem, 3vw, 30px)" : "clamp(0.75rem, calc(1rem + var(--sf-content-padding, 0px)), 4rem)",
               paddingTop: isWebFred ? "22px" : undefined,
               ["--sf-split-left" as string]: `${liveSplitRatio ?? userSettings.splitRatio ?? 50}%`,
               maxWidth: !isExamUI && !(userSettings.splitExplanations && showAnswers && !!question.explanation)
@@ -1990,8 +2047,8 @@ function TestRunner() {
                             toggleStruck();
                           }}
                           title={isStruck ? "Remove strikethrough" : "Cross out choice"}
-                          className={`shrink-0 text-[11px] px-1 rounded hover:bg-black/5 transition-opacity ${
-                            isStruck ? "opacity-90 font-semibold text-red-600" : "opacity-45 hover:opacity-80"
+                          className={`shrink-0 inline-flex items-center justify-center min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 text-xs sm:text-[11px] px-1.5 sm:px-1 rounded hover:bg-black/5 transition-opacity ${
+                            isStruck ? "opacity-90 font-semibold text-red-600" : "opacity-55 sm:opacity-45 hover:opacity-80"
                           }`}
                           style={{ textDecoration: "line-through" }}
                         >
@@ -2322,15 +2379,16 @@ function TestRunner() {
           const mmss = bh !== "00" ? `${bh}:${bm}:${bs}` : `${bm}:${bs}`;
           return (
             <div
-              className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 min-h-[50px] text-[#fcfcfc] text-xs"
+              className="qbank-nav-scroll qbank-safe-bottom flex items-center justify-between gap-2 px-2.5 py-1.5 min-h-[50px] text-[#fcfcfc] text-xs"
               style={{ background: navBg }}
             >
               <div
-                className="px-2.5 py-1.5 leading-tight tabular-nums shrink-0"
+                className="px-2 sm:px-2.5 py-1.5 leading-tight tabular-nums shrink-0"
                 style={{ border: "1px solid #6b93b8" }}
               >
-                <div className="text-[12.5px] font-medium">
-                  Block Time Remaining: <span className="ml-1">{mmss}</span>
+                <div className="text-[11.5px] sm:text-[12.5px] font-medium">
+                  <span className="hidden sm:inline">Block Time Remaining:</span>
+                  <span className="sm:hidden">Time:</span> <span className="ml-1">{mmss}</span>
                 </div>
               </div>
               <button
@@ -2366,18 +2424,23 @@ function TestRunner() {
           );
         }
         return (
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 sm:px-3 py-1.5 text-white text-xs leading-tight" style={{ background: navBg }}>
+          <div className="qbank-nav-scroll qbank-safe-bottom flex flex-nowrap sm:flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 sm:px-3 py-1.5 text-white text-xs leading-tight" style={{ background: navBg }}>
             <div className="shrink-0">
               {!isReview && userSettings.showTimer && (
                 <div
-                  className="rounded-[2px] px-2.5 py-1 text-[11px] font-semibold tracking-wide tabular-nums"
+                  className="rounded-[2px] px-2 sm:px-2.5 py-1 text-[11px] font-semibold tracking-wide tabular-nums whitespace-nowrap"
                   style={{ border: isWebFred ? "1px outset #5872c4" : "1px solid rgba(255,255,255,0.55)" }}
                 >
-                  {timedMode ? `Block Time Remaining: ${bh}:${bm}:${bs}` : `Block Time Elapsed: ${bh}:${bm}:${bs}`}
+                  <span className="hidden sm:inline">
+                    {timedMode ? `Block Time Remaining: ${bh}:${bm}:${bs}` : `Block Time Elapsed: ${bh}:${bm}:${bs}`}
+                  </span>
+                  <span className="sm:hidden">
+                    {timedMode ? `${bh}:${bm}:${bs}` : `${bh}:${bm}:${bs}`}
+                  </span>
                 </div>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-x-1 sm:gap-x-1.5 gap-y-1">
+            <div className="flex flex-nowrap sm:flex-wrap items-center gap-x-1 sm:gap-x-1.5 gap-y-1 shrink-0">
               {!isReview && (
                 <>
                   <ToggleSwitch label="Timed" checked={timedMode} onChange={handleToggleTimed} />
