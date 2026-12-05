@@ -23,6 +23,8 @@ import {
 import { extractMediaRefs, hashHtml, normalizeStemPreview, type ImportAnalysisReport } from "@/lib/importer-matching";
 import { parsePlainSqliteQuestions } from "@/lib/sqlite-plain-reader";
 import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
+import { useMediaToken } from "@/lib/use-media-token";
+import { withMediaToken } from "@/lib/media";
 
 type StagedImport = {
   fileName: string;
@@ -273,6 +275,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   const importFn = useServerFn(importQuestions);
   const pruneFn = useServerFn(pruneSourceQuestions);
   const compareMediaFn = useServerFn(compareMediaBatch);
+  const mediaToken = useMediaToken(qbankId);
   const signedBatchFn = useServerFn(createMediaSignedUploadBatch);
   const registerBatchFn = useServerFn(registerUploadedMediaBatch);
 
@@ -1560,7 +1563,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                     Existing on Website ({previewFile.row.existing_size ? `${Math.round(previewFile.row.existing_size / 1024)} KB` : "None"})
                   </div>
                   {previewFile.row.existing_url ? (
-                    <img src={previewFile.row.existing_url} alt="Existing" className="max-h-56 rounded border object-contain mx-auto" />
+                    <img src={withMediaToken(previewFile.row.existing_url, mediaToken)} alt="Existing" className="max-h-56 rounded border object-contain mx-auto" />
                   ) : (
                     <div className="h-32 flex items-center justify-center text-xs text-muted-foreground border rounded">Not stored yet</div>
                   )}

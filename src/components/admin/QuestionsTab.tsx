@@ -14,6 +14,8 @@ import {
 import { ImportExportPanel } from "./ImportExportPanel";
 import { AdminStatusBanner, getAdminSourceFilters, type AdminStatus } from "./AdminStatusBanner";
 import { useActiveQbankId } from "@/lib/active-qbank";
+import { useMediaToken } from "@/lib/use-media-token";
+import { withMediaToken } from "@/lib/media";
 
 type Choice = { id?: number; answer_index: number; answer_text: string };
 
@@ -289,7 +291,10 @@ function QuestionEditor({
     }
   };
 
-  const mediaSrc = (name: string) => (name.startsWith("http") ? name : `/api/media/${encodeURIComponent(name)}`);
+  const mediaToken = useMediaToken(question.qbank_id);
+  const mediaPrefix = question.qbank_id === 2 ? "step1/" : question.qbank_id === 3 ? "step3/" : "";
+  const mediaSrc = (name: string) =>
+    name.startsWith("http") ? name : withMediaToken(`/api/media/${mediaPrefix}${encodeURIComponent(name)}`, mediaToken);
 
   return (
     <Card>

@@ -11,6 +11,8 @@ import {
 } from "@/lib/admin-content.functions";
 import { AdminStatusBanner, getAdminSourceFilters, type AdminStatus } from "./AdminStatusBanner";
 import { useActiveQbankId } from "@/lib/active-qbank";
+import { useMediaToken } from "@/lib/use-media-token";
+import { withMediaToken } from "@/lib/media";
 
 export function MediaTab() {
   const qbanksFn = useServerFn(listQbanks);
@@ -22,6 +24,7 @@ export function MediaTab() {
   const activeAppQbankId = useActiveQbankId();
   const qbanksQ = useQuery({ queryKey: ["admin-qbanks"], queryFn: () => qbanksFn() });
   const [qbankId, setQbankId] = useState<number | null>(activeAppQbankId ?? null);
+  const mediaToken = useMediaToken(qbankId);
   const [source, setSource] = useState<string>("");
   const [term, setTerm] = useState("");
   const [submitted, setSubmitted] = useState("");
@@ -202,7 +205,7 @@ export function MediaTab() {
                   <div className="h-28 bg-muted/40 flex items-center justify-center overflow-hidden p-1">
                     {isImage(m.name) ? (
                       <img
-                        src={`/api/media/${qbankId === 2 ? "step1/" : qbankId === 3 ? "step3/" : ""}${encodeURIComponent(m.name)}`}
+                        src={withMediaToken(`/api/media/${qbankId === 2 ? "step1/" : qbankId === 3 ? "step3/" : ""}${encodeURIComponent(m.name)}`, mediaToken)}
                         alt={m.name}
                         loading="lazy"
                         className="max-h-full max-w-full object-contain"
@@ -236,7 +239,7 @@ export function MediaTab() {
                 <div key={m.name} className="flex items-center gap-2 p-2">
                   {isImage(m.name) && (
                     <img
-                      src={`/api/media/${qbankId === 2 ? "step1/" : qbankId === 3 ? "step3/" : ""}${encodeURIComponent(m.name)}`}
+                      src={withMediaToken(`/api/media/${qbankId === 2 ? "step1/" : qbankId === 3 ? "step3/" : ""}${encodeURIComponent(m.name)}`, mediaToken)}
                       alt={m.name}
                       loading="lazy"
                       className="h-9 w-9 rounded object-cover border shrink-0 bg-muted/30"

@@ -25,12 +25,12 @@ const STEP2_NBMES = [9, 10, 11, 12, 13, 14, 15, 16, 17];
 const AMB_HY_SOURCES = ["AMB_HY_200", "AMB_HY_ETHICS", "AMB_HY_RISK", "AMB_HY_TABLES", "AMB_HY_SCREEN", "AMB_HY_NUTRITION", "AMB_HY_SAFETY"];
 const STEP2_CMS: Array<{ specialty: string; tag: string; forms: number[] }> = [
   { specialty: "Emergency Medicine", tag: "EM",   forms: [1, 2, 3, 4] },
-  { specialty: "Family Medicine",    tag: "FM",   forms: [2, 3, 4, 5, 6] },
+  { specialty: "Family Medicine",    tag: "FM",   forms: [2, 3, 4, 5, 6, 7] },
   { specialty: "Internal Medicine",  tag: "IM",   forms: [5, 6, 7, 8, 9, 10] },
-  { specialty: "Neurology",          tag: "NEU",  forms: [5, 6, 7, 8, 9] },
-  { specialty: "Ob/Gyn",             tag: "OBG",  forms: [5, 6, 7, 8, 9, 10] },
+  { specialty: "Neurology",          tag: "NEU",  forms: [5, 6, 7, 8, 9, 10, 11] },
+  { specialty: "Ob/Gyn",             tag: "OBG",  forms: [5, 6, 7, 8, 9, 10, 11, 12] },
   { specialty: "Pediatrics",         tag: "PEDS", forms: [5, 6, 7, 8, 9] },
-  { specialty: "Psychiatry",         tag: "PSY",  forms: [5, 6, 7, 8, 9] },
+  { specialty: "Psychiatry",         tag: "PSY",  forms: [5, 6, 7, 8] },
   { specialty: "Surgery",            tag: "SUR",  forms: [5, 6, 7, 8, 9] },
 ];
 

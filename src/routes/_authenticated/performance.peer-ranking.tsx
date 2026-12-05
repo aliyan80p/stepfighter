@@ -20,12 +20,12 @@ const STEP2_NBMES = [9, 10, 11, 12, 13, 14, 15, 16, 17];
 const AMB_HY_SOURCES = ["AMB_HY_200", "AMB_HY_ETHICS", "AMB_HY_RISK", "AMB_HY_TABLES", "AMB_HY_SCREEN", "AMB_HY_NUTRITION", "AMB_HY_SAFETY"];
 const STEP2_CMS = [
   { tag: "EM", specialty: "Emergency Medicine", forms: [1, 2, 3, 4] },
-  { tag: "FM", specialty: "Family Medicine", forms: [2, 3, 4, 5, 6] },
+  { tag: "FM", specialty: "Family Medicine", forms: [2, 3, 4, 5, 6, 7] },
   { tag: "IM", specialty: "Internal Medicine", forms: [5, 6, 7, 8, 9, 10] },
-  { tag: "NEU", specialty: "Neurology", forms: [5, 6, 7, 8, 9] },
-  { tag: "OBG", specialty: "Ob/Gyn", forms: [5, 6, 7, 8, 9, 10] },
+  { tag: "NEU", specialty: "Neurology", forms: [5, 6, 7, 8, 9, 10, 11] },
+  { tag: "OBG", specialty: "Ob/Gyn", forms: [5, 6, 7, 8, 9, 10, 11, 12] },
   { tag: "PEDS", specialty: "Pediatrics", forms: [5, 6, 7, 8, 9] },
-  { tag: "PSY", specialty: "Psychiatry", forms: [5, 6, 7, 8, 9] },
+  { tag: "PSY", specialty: "Psychiatry", forms: [5, 6, 7, 8] },
   { tag: "SUR", specialty: "Surgery", forms: [5, 6, 7, 8, 9] },
 ];
 const qbId = (slug: string) => QBANKS.find((q) => q.slug === slug)?.id ?? 1;
