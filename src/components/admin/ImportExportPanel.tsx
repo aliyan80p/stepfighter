@@ -324,11 +324,12 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     }
   };
 
-  const uploadMediaFiltered = async (filter: "new" | "better" | "all") => {
+  const uploadMediaFiltered = async (filter: "new" | "better" | "changed" | "all") => {
     if (!stagedMedia) return;
     const targets = stagedMedia.rows.filter((r) => {
       if (filter === "new") return r.status === "new";
       if (filter === "better") return r.status === "new" || r.status === "larger";
+      if (filter === "changed") return r.status !== "same";
       return true;
     });
     if (!targets.length) {
@@ -640,6 +641,14 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
               <Button
                 size="sm"
                 variant="secondary"
+                onClick={() => uploadMediaFiltered("changed")}
+                disabled={busy !== null || (stagedMedia.rows.length - mediaCounts.same) === 0}
+              >
+                Upload Changed Only ({stagedMedia.rows.length - mediaCounts.same})
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
                 onClick={() => uploadMediaFiltered("new")}
                 disabled={busy !== null || mediaCounts.new === 0}
               >
