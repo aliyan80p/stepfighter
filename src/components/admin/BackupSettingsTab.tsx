@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Download, Upload, Sparkles, Lock, Settings2 } from "lucide-react";
-import { exportMyStudyBackup, importSolvedHistoryBatch, listUsers } from "@/lib/admin.functions";
+import { exportMyStudyBackup, importSolvedHistoryBatch, importHighlightsBatch, listUsers } from "@/lib/admin.functions";
 import { getClaudeProjectUrl, setClaudeProjectUrl } from "@/lib/ai-study-export";
 import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
@@ -40,6 +40,12 @@ type FighterImportJson = {
       result?: string | null;
       time_seconds?: number | null;
     }[];
+    highlights?: {
+      location: string;
+      start: number;
+      end: number;
+      color: string;
+    }[];
   }[];
 };
 
@@ -61,6 +67,7 @@ export function BackupSettingsTab() {
   const qc = useQueryClient();
   const backupFn = useServerFn(exportMyStudyBackup);
   const importFn = useServerFn(importSolvedHistoryBatch);
+  const importHlFn = useServerFn(importHighlightsBatch);
   const listUsersFn = useServerFn(listUsers);
 
   const usersQ = useQuery({
@@ -81,6 +88,47 @@ export function BackupSettingsTab() {
   const [bookmarksNotesOnly, setBookmarksNotesOnly] = useState<boolean>(false);
   const [importing, setImporting] = useState<boolean>(false);
   const [importProgress, setImportProgress] = useState<string>("");
+
+  const runHighlightsImport = async () => {
+    if (!parsedImport || !targetUserId) return;
+    setImporting(true);
+    setStatus(null);
+    try {
+      const items = (parsedImport.questions ?? [])
+        .filter((q) => (q.highlights?.length ?? 0) > 0)
+        .map((q) => ({
+          question_id: q.question_id,
+          stem: (q.highlights ?? [])
+            .filter((h) => h.location === "stem")
+            .map((h) => ({ start: h.start, end: h.end, color: String(h.color ?? "2") })),
+          explanation: (q.highlights ?? [])
+            .filter((h) => h.location === "explanation")
+            .map((h) => ({ start: h.start, end: h.end, color: String(h.color ?? "2") })),
+        }));
+
+      const batchSize = 50;
+      const totalBatches = Math.ceil(items.length / batchSize);
+      let totalSaved = 0;
+      for (let i = 0; i < totalBatches; i++) {
+        setImportProgress(`Importing highlights (${i + 1}/${totalBatches})…`);
+        const slice = items.slice(i * batchSize, (i + 1) * batchSize);
+        const res = await importHlFn({
+          data: { targetUserId, qbankId: 1, items: slice },
+        });
+        totalSaved += res.saved;
+      }
+      setImportProgress("");
+      setStatus({
+        kind: "ok",
+        text: `Imported highlights for ${totalSaved.toLocaleString()} questions!`,
+      });
+    } catch (e) {
+      setImportProgress("");
+      setStatus({ kind: "err", text: `Highlight import failed: ${(e as Error).message}` });
+    } finally {
+      setImporting(false);
+    }
+  };
 
   useEffect(() => {
     if (!targetUserId && usersQ.data?.rows.length) {
@@ -284,6 +332,7 @@ export function BackupSettingsTab() {
           (s, q) => s + (q.notes ?? []).filter((n) => n.note?.trim()).length,
           0,
         ),
+        highlights: (parsedImport.questions ?? []).reduce((s, q) => s + (q.highlights?.length ?? 0), 0),
       }
     : null;
 
@@ -373,10 +422,21 @@ export function BackupSettingsTab() {
                 />
                 Import Bookmarks &amp; Notes only (skip tests &amp; attempts)
               </label>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button onClick={runImport} disabled={importing || !targetUserId}>
                   {importing ? importProgress || "Importing…" : "Start Import"}
                 </Button>
+                {previewCounts.highlights > 0 && (
+                  <Button
+                    variant="secondary"
+                    onClick={runHighlightsImport}
+                    disabled={importing || !targetUserId}
+                  >
+                    {importing
+                      ? importProgress || "Importing…"
+                      : `Import Highlights Only (${previewCounts.highlights.toLocaleString()})`}
+                  </Button>
+                )}
                 {!importing && (
                   <Button variant="ghost" size="sm" onClick={() => { setParsedImport(null); setImportFilename(""); }}>
                     Cancel

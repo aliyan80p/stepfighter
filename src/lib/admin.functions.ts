@@ -1005,3 +1005,202 @@ export const importSolvedHistoryBatch = createServerFn({ method: "POST" })
       insertedNotes,
     };
   });
+
+const FIGHTER_HL_COLORS: Record<string, string> = {
+  "1": "#fda4af",
+  "2": "#fde047",
+  "3": "#86efac",
+  "4": "#93c5fd",
+  "5": "#c084fc",
+  "6": "#fdba74",
+  custom_1: "#f9a8d4",
+  custom_2: "#67e8f9",
+  custom_3: "#bef264",
+};
+
+type OffsetHighlight = { start: number; end: number; color: string };
+
+function decodeHtmlEntityLength(entity: string): string {
+  if (entity === "&nbsp;") return "\u00a0";
+  if (entity === "&amp;") return "&";
+  if (entity === "&lt;") return "<";
+  if (entity === "&gt;") return ">";
+  if (entity === "&quot;") return '"';
+  if (entity === "&#39;" || entity === "&apos;") return "'";
+  const dec = /^&#(\d+);$/.exec(entity);
+  if (dec) return String.fromCodePoint(Number(dec[1]));
+  const hex = /^&#x([0-9a-f]+);$/i.exec(entity);
+  if (hex) return String.fromCodePoint(parseInt(hex[1], 16));
+  return " ";
+}
+
+function applyOffsetHighlightsToHtml(rawHtml: string, rawSpans: OffsetHighlight[]): string | null {
+  if (!rawHtml || !rawSpans.length) return null;
+
+  // Tokenize HTML into tags and decoded-char-aligned text chunks (skipping <style>/<script> contents)
+  type Token = { isTag: true; raw: string } | { isTag: false; chars: { raw: string; ch: string }[] };
+  const tokens: Token[] = [];
+  const tagRe = /(<[^>]+>)/g;
+  const parts = rawHtml.split(tagRe);
+  let skipDepth = 0;
+  let plain = "";
+
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.startsWith("<") && part.endsWith(">")) {
+      const lower = part.toLowerCase();
+      if (/^<(style|script)\b/.test(lower) && !lower.endsWith("/>")) skipDepth++;
+      else if (/^<\/(style|script)\b/.test(lower) && skipDepth > 0) skipDepth--;
+      tokens.push({ isTag: true, raw: part });
+    } else if (skipDepth > 0) {
+      tokens.push({ isTag: true, raw: part });
+    } else {
+      const chars: { raw: string; ch: string }[] = [];
+      const entityRe = /&(?:#\d+|#x[0-9a-f]+|[a-z]+);/gi;
+      let idx = 0;
+      let m: RegExpExecArray | null;
+      while ((m = entityRe.exec(part)) !== null) {
+        for (let i = idx; i < m.index; i++) {
+          chars.push({ raw: part[i], ch: part[i] });
+          plain += part[i];
+        }
+        const decoded = decodeHtmlEntityLength(m[0]);
+        chars.push({ raw: m[0], ch: decoded[0] ?? " " });
+        plain += decoded[0] ?? " ";
+        idx = m.index + m[0].length;
+      }
+      for (let i = idx; i < part.length; i++) {
+        chars.push({ raw: part[i], ch: part[i] });
+        plain += part[i];
+      }
+      tokens.push({ isTag: false, chars });
+    }
+  }
+
+  const plainLen = plain.length;
+  if (plainLen === 0) return null;
+
+  // Auto-detect small shift (-1 vs 0) by word-boundary alignment score
+  const isWordChar = (c: string | undefined) => !!c && /[A-Za-z0-9]/.test(c);
+  const scoreShift = (shift: number) => {
+    let score = 0;
+    for (const sp of rawSpans.slice(0, 12)) {
+      const s = sp.start + shift;
+      const e = sp.end + shift;
+      if (s < 0 || e > plainLen || s >= e) continue;
+      if (s === 0 || !isWordChar(plain[s - 1]) || !isWordChar(plain[s])) score++;
+      if (e === plainLen || !isWordChar(plain[e - 1]) || !isWordChar(plain[e])) score++;
+    }
+    return score;
+  };
+  const shift = scoreShift(-1) > scoreShift(0) ? -1 : 0;
+
+  // Paint character-level color array (later spans override earlier ones on overlap)
+  const colorAt: (string | null)[] = new Array(plainLen).fill(null);
+  let anyPainted = false;
+  for (const sp of rawSpans) {
+    const s = Math.max(0, Math.min(plainLen, sp.start + shift));
+    const e = Math.max(s, Math.min(plainLen, sp.end + shift));
+    if (e <= s) continue;
+    const hex = FIGHTER_HL_COLORS[sp.color] ?? "#fde047";
+    for (let i = s; i < e; i++) colorAt[i] = hex;
+    anyPainted = true;
+  }
+  if (!anyPainted) return null;
+
+  // Reconstruct HTML, wrapping contiguous same-color runs inside each text node
+  let pos = 0;
+  let out = "";
+  for (const tok of tokens) {
+    if (tok.isTag) {
+      out += tok.raw;
+      continue;
+    }
+    let openColor: string | null = null;
+    for (const c of tok.chars) {
+      const col = colorAt[pos++] ?? null;
+      if (col !== openColor) {
+        if (openColor) out += "</mark>";
+        if (col) out += `<mark class="qbank-hl" data-color="${col}" style="--hl-color: ${col};">`;
+        openColor = col;
+      }
+      out += c.raw;
+    }
+    if (openColor) out += "</mark>";
+  }
+  return out;
+}
+
+export const importHighlightsBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (d: {
+      targetUserId: string;
+      qbankId: number;
+      items: {
+        question_id: number;
+        stem?: OffsetHighlight[];
+        explanation?: OffsetHighlight[];
+      }[];
+    }) => d,
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const uid = data.targetUserId;
+    const qbid = data.qbankId;
+    const qids = data.items.map((x) => x.question_id);
+    if (!qids.length) return { ok: true, saved: 0 };
+
+    const { data: qRows, error } = await supabaseAdmin
+      .from("questions")
+      .select("id, question, explanation")
+      .eq("qbank_id", qbid)
+      .in("id", qids);
+    if (error) throw internalError(error);
+
+    const qMap = new Map<number, { question: string; explanation: string | null }>(
+      (qRows ?? []).map((r) => [r.id as number, { question: r.question as string, explanation: r.explanation as string | null }]),
+    );
+
+    const upserts: {
+      user_id: string;
+      qbank_id: number;
+      question_id: number;
+      highlights: { q?: string; e?: string };
+      updated_at: string;
+    }[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const item of data.items) {
+      const q = qMap.get(item.question_id);
+      if (!q) continue;
+      const hlObj: { q?: string; e?: string } = {};
+      if (item.stem?.length) {
+        const resQ = applyOffsetHighlightsToHtml(q.question, item.stem);
+        if (resQ) hlObj.q = resQ;
+      }
+      if (item.explanation?.length && q.explanation) {
+        const resE = applyOffsetHighlightsToHtml(q.explanation, item.explanation);
+        if (resE) hlObj.e = resE;
+      }
+      if (hlObj.q || hlObj.e) {
+        upserts.push({
+          user_id: uid,
+          qbank_id: qbid,
+          question_id: item.question_id,
+          highlights: hlObj,
+          updated_at: nowIso,
+        });
+      }
+    }
+
+    if (upserts.length > 0) {
+      const { error: upErr } = await (supabaseAdmin as any)
+        .from("question_highlights")
+        .upsert(upserts, { onConflict: "user_id,qbank_id,question_id" });
+      if (upErr) throw internalError(upErr);
+    }
+
+    return { ok: true, saved: upserts.length };
+  });
