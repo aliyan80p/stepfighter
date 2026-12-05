@@ -985,18 +985,19 @@ export const pruneSourceQuestions = createServerFn({ method: "POST" })
     const src = data.target_source.trim();
     const ids = (data.ids ?? []).map(Number).filter((n) => Number.isFinite(n));
     if (!src || !ids.length) return { removed: 0, queued: 0 };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { isDraftSite, saveDraft } = await import("./content-drafts.server");
     const payload = { qbank_id: data.qbank_id, target_source: src, ids };
     if (isDraftSite()) {
-      await saveDraft(context.userId, {
+      await saveDraft(supabaseAdmin, {
         entity: "source_prune",
         qbank_id: data.qbank_id,
         label: `Remove ${ids.length} old questions (${src})`,
         payload,
+        created_by: context.userId,
       });
       return { removed: 0, queued: ids.length };
     }
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { applyChange } = await import("./content-apply.server");
     const res = await applyChange(supabaseAdmin, "source_prune", payload);
     return { removed: res.removed ?? ids.length, queued: 0 };
