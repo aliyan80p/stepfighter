@@ -310,18 +310,18 @@ function TopBtn({
         onClick={onClick}
         title={label}
         aria-label={label}
-        className={`shrink-0 flex flex-col items-center justify-center rounded-[2px] text-[#fcfcfc] hover:bg-[#407699] transition-colors leading-tight ${
+        className={`shrink-0 flex flex-col items-center justify-center rounded-[2px] text-[#fcfcfc] hover:bg-[#407699] transition-colors leading-none ${
           compact
-            ? "px-1.5 sm:px-2 py-0 min-w-[40px] sm:min-w-[54px]"
+            ? "px-1.5 sm:px-2 py-0.5 min-w-[40px] sm:min-w-[52px]"
             : "px-1.5 sm:px-2.5 py-0.5 min-w-[44px] sm:min-w-[62px]"
         }`}
       >
         {imgSrc ? (
-          <img src={imgSrc} alt="" className={imgClass ?? (compact ? "h-5 w-5 object-contain" : "h-6 w-6 object-contain")} style={imgFlip ? { transform: "scaleX(-1)" } : undefined} />
+          <img src={imgSrc} alt="" className={imgClass ?? (compact ? "h-[18px] w-[18px] object-contain" : "h-6 w-6 object-contain")} style={imgFlip ? { transform: "scaleX(-1)" } : undefined} />
         ) : Icon ? (
           <Icon className={compact ? "h-4 w-4" : "h-5 w-5"} />
         ) : null}
-        <span className={`block whitespace-nowrap ${compact ? "text-[9.5px] mt-0.5" : "text-[10.5px] mt-0.5"}`}>{label}</span>
+        <span className={`block whitespace-nowrap ${compact ? "text-[9px] mt-1" : "text-[10.5px] mt-0.5"}`}>{label}</span>
       </button>
     );
   }
@@ -331,20 +331,20 @@ function TopBtn({
       onClick={onClick}
       title={label}
       aria-label={label}
-      className={`shrink-0 flex flex-col items-center justify-center text-white/95 hover:text-white hover:bg-white/10 rounded transition-colors leading-tight ${
+      className={`shrink-0 flex flex-col items-center justify-center text-white/95 hover:text-white hover:bg-white/10 rounded transition-colors leading-none ${
         compact
-          ? "px-1.5 sm:px-2 py-0 min-w-[40px] sm:min-w-[54px]"
+          ? "px-1.5 sm:px-2 py-0.5 min-w-[40px] sm:min-w-[52px]"
           : "px-1.5 sm:px-2 py-0.5 min-w-[46px] sm:min-w-[60px]"
       }`}
     >
-      <span className={`flex items-center justify-center rounded-[4px] bg-white text-[#004a77] shadow-xs ${compact ? "h-5 w-5" : "h-6 w-6"} ${tileClass ?? ""}`}>
+      <span className={`flex items-center justify-center rounded-[4px] bg-white text-[#004a77] shadow-xs ${compact ? "h-[18px] w-[18px]" : "h-6 w-6"} ${tileClass ?? ""}`}>
         {Icon ? (
-          <Icon className={compact ? "h-3.5 w-3.5 stroke-[2.15]" : "h-4 w-4 stroke-[2.15]"} />
+          <Icon className={compact ? "h-3 w-3 stroke-[2.2]" : "h-4 w-4 stroke-[2.15]"} />
         ) : imgSrc ? (
-          <img src={imgSrc} alt="" className={imgClass ?? (compact ? "h-3.5 w-3.5 object-contain" : "h-4 w-4 object-contain")} style={imgFlip ? { transform: "scaleX(-1)" } : undefined} />
+          <img src={imgSrc} alt="" className={imgClass ?? (compact ? "h-3 w-3 object-contain" : "h-4 w-4 object-contain")} style={imgFlip ? { transform: "scaleX(-1)" } : undefined} />
         ) : null}
       </span>
-      <span className={`block font-medium whitespace-nowrap ${compact ? "text-[9.5px] mt-0.5" : "text-[10.5px] mt-0.5"}`}>{label}</span>
+      <span className={`block font-medium whitespace-nowrap ${compact ? "text-[9px] mt-1" : "text-[10.5px] mt-0.5"}`}>{label}</span>
     </button>
   );
 }
@@ -353,19 +353,19 @@ function ToggleSwitch({
   label, rightLabel, checked, onChange,
 }: { label: string; rightLabel?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <div className="flex items-center gap-2 text-white/90">
-      <span className="text-[11px] font-medium">{label}</span>
+    <div className="flex items-center gap-1.5 text-white/90">
+      <span className="text-[10.5px] font-medium leading-none">{label}</span>
       <button
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${checked ? "bg-sky-400" : "bg-white/30"}`}
+        className={`relative inline-flex h-[18px] w-8 items-center rounded-full transition-colors ${checked ? "bg-sky-400" : "bg-white/30"}`}
       >
         <span
-          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${checked ? "translate-x-4" : "translate-x-1"}`}
+          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${checked ? "translate-x-4" : "translate-x-0.5"}`}
         />
       </button>
-      {rightLabel && <span className="text-[11px] font-medium">{rightLabel}</span>}
+      {rightLabel && <span className="text-[10.5px] font-medium leading-none">{rightLabel}</span>}
     </div>
   );
 }
@@ -2460,15 +2460,6 @@ function TestRunner() {
               <TopBtn compact plain={isWebFred} icon={BookOpen} label="Medical Library" onClick={() => setShowLibrary(true)} />
               <TopBtn compact plain={isWebFred} icon={Zap} label="Flashcards" onClick={() => setShowFlashcards(true)} />
               <TopBtn compact plain={isWebFred} icon={MessageSquare} label="Feedback" onClick={() => setShowFeedback(true)} />
-              {isAdminUser && question && (
-                <TopBtn
-                  compact
-                  plain={isWebFred}
-                  icon={Pencil}
-                  label="Edit Q"
-                  onClick={() => window.open(`/admin?tab=questions&qbank=${data.test.qbank_id}&qid=${question.id}`, "_blank")}
-                />
-              )}
               {isReview ? (
                 <TopBtn compact plain={isWebFred} icon={ArrowLeft} label="Go Back" onClick={() => nav({ to: "/test-results/$id", params: { id } })} />
               ) : (
