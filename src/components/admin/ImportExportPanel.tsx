@@ -641,8 +641,8 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         setMediaBusy(`Uploading ${doneCount.toLocaleString()} / ${targets.length.toLocaleString()} (${rate} files/s)…`);
       };
 
-      const SIGN_BATCH = 40;
-      const UPLOAD_CONCURRENCY = 24;
+      const SIGN_BATCH = 20;
+      const UPLOAD_CONCURRENCY = 20;
       const signBatches: MediaCompareRow[][] = [];
       for (let i = 0; i < targets.length; i += SIGN_BATCH) {
         signBatches.push(targets.slice(i, i + SIGN_BATCH));
@@ -657,22 +657,36 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         for (const fn of list) fn();
       };
 
-      // Producer: 4 parallel URL signers
+      // Producer: 4 parallel URL signers (20 URLs/call stays safely under Cloudflare's 50-subrequest cap)
       let signCursor = 0;
       const signPromise = Promise.all(
         Array.from({ length: Math.min(4, signBatches.length) }, async () => {
           while (signCursor < signBatches.length) {
             const batch = signBatches[signCursor++];
-            const res = await signedBatchFn({
-              data: { qbank_id: qbankId, filenames: batch.map((r) => r.name) },
-            });
-            const urlMap = new Map(res.items.map((x) => [x.name, x.signedUrl]));
+            let items: { name: string; signedUrl: string }[] | null = null;
+            let lastErr = "";
+            for (let attempt = 0; attempt < 3; attempt++) {
+              try {
+                const res = await signedBatchFn({
+                  data: { qbank_id: qbankId, filenames: batch.map((r) => r.name) },
+                });
+                if (res && Array.isArray(res.items)) {
+                  items = res.items;
+                  break;
+                }
+                lastErr = "Empty response from signer";
+              } catch (err) {
+                lastErr = (err as Error).message || "Sign error";
+              }
+              await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+            }
+            const urlMap = new Map((items ?? []).map((x) => [x.name, x.signedUrl]));
             for (const row of batch) {
               const signedUrl = urlMap.get(row.name);
               if (signedUrl) {
                 readyQueue.push({ row, signedUrl });
               } else {
-                failed.push(`${row.name}: Could not get upload URL`);
+                failed.push(`${row.name}: ${lastErr || "Could not get upload URL"}`);
                 doneCount++;
               }
             }
@@ -702,18 +716,26 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
             continue;
           }
           try {
-            const putResp = await fetch(signedUrl, {
-              method: "PUT",
-              headers: {
-                "content-type": file.type || "application/octet-stream",
-                "x-upsert": "true",
-              },
-              body: file,
-            });
-            if (!putResp.ok) {
+            let ok = false;
+            let lastPutErr = "";
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const putResp = await fetch(signedUrl, {
+                method: "PUT",
+                headers: {
+                  "content-type": file.type || "application/octet-stream",
+                  "x-upsert": "true",
+                },
+                body: file,
+              });
+              if (putResp.ok) {
+                ok = true;
+                break;
+              }
               const errText = await putResp.text().catch(() => "");
-              throw new Error(`HTTP ${putResp.status}: ${errText.slice(0, 100)}`);
+              lastPutErr = `HTTP ${putResp.status}: ${errText.slice(0, 100)}`;
+              await new Promise((r) => setTimeout(r, 300));
             }
+            if (!ok) throw new Error(lastPutErr);
             succeeded.push({ name: row.name, size_bytes: file.size });
           } catch (err) {
             failed.push(`${row.name}: ${(err as Error).message}`);
@@ -727,10 +749,12 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
       await Promise.all([signPromise, ...uploadWorkers]);
       updateProgress(true);
 
-      // 3. Register all uploaded files in qbank_media in ONE batch DB call
+      // 3. Register all uploaded files in qbank_media in safe 400-file chunks
       if (succeeded.length > 0) {
         setMediaBusy(`Registering ${succeeded.length} uploaded files…`);
-        await registerBatchFn({ data: { qbank_id: qbankId, files: succeeded } });
+        for (let i = 0; i < succeeded.length; i += 400) {
+          await registerBatchFn({ data: { qbank_id: qbankId, files: succeeded.slice(i, i + 400) } });
+        }
       }
 
       setStatus({
