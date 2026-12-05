@@ -589,6 +589,56 @@ export const registerUploadedMedia = createServerFn({ method: "POST" })
     return { ok: true, name: data.name };
   });
 
+/** Issue signed Supabase Storage upload URLs in parallel for up to 50 files at once. */
+export const createMediaSignedUploadBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number; filenames: string[] }) => d)
+  .handler(
+    async ({
+      context,
+      data,
+    }): Promise<{ items: { name: string; signedUrl: string }[] }> => {
+      await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const batch = data.filenames.slice(0, 50);
+      const results = await Promise.all(
+        batch.map(async (raw) => {
+          const safeName = raw.replace(/[^\w.\-]/g, "_");
+          if (!/\.[a-z0-9]{2,5}$/i.test(safeName)) return null;
+          const { data: signed, error } = await supabaseAdmin.storage
+            .from(MEDIA_BUCKET)
+            .createSignedUploadUrl(safeName, { upsert: true });
+          if (error || !signed) return null;
+          return { name: safeName, signedUrl: signed.signedUrl };
+        }),
+      );
+      return { items: results.filter((x): x is { name: string; signedUrl: string } => x !== null) };
+    },
+  );
+
+/** Register a batch of directly-uploaded media files in qbank_media in one DB query. */
+export const registerUploadedMediaBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number; files: { name: string; size_bytes: number }[] }) => d)
+  .handler(async ({ context, data }): Promise<{ ok: true; count: number }> => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    if (!data.files.length) return { ok: true, count: 0 };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const rows = data.files.map((f) => ({
+      qbank_id: data.qbank_id,
+      name: f.name,
+      drive_file_id: "",
+      size_bytes: f.size_bytes,
+    }));
+    for (let i = 0; i < rows.length; i += 200) {
+      const { error } = await supabaseAdmin
+        .from("qbank_media")
+        .upsert(rows.slice(i, i + 200), { onConflict: "qbank_id,name" });
+      if (error) throw internalError(error);
+    }
+    return { ok: true, count: rows.length };
+  });
+
 // ============================================================================
 // Medical library editing
 // ============================================================================

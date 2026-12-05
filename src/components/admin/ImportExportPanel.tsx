@@ -13,9 +13,8 @@ import {
   analyzeQuestionImport,
   importQuestions,
   compareMediaBatch,
-  uploadQuestionMedia,
-  createMediaSignedUploadUrl,
-  registerUploadedMedia,
+  createMediaSignedUploadBatch,
+  registerUploadedMediaBatch,
   type ExportedQuestion,
   type ImportItem,
   type MediaCompareRow,
@@ -68,9 +67,8 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   const analyzeFn = useServerFn(analyzeQuestionImport);
   const importFn = useServerFn(importQuestions);
   const compareMediaFn = useServerFn(compareMediaBatch);
-  const uploadMediaFn = useServerFn(uploadQuestionMedia);
-  const signedUploadFn = useServerFn(createMediaSignedUploadUrl);
-  const registerMediaFn = useServerFn(registerUploadedMedia);
+  const signedBatchFn = useServerFn(createMediaSignedUploadBatch);
+  const registerBatchFn = useServerFn(registerUploadedMediaBatch);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const rollbackRef = useRef<HTMLInputElement>(null);
@@ -78,14 +76,15 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
 
   const [targetSource, setTargetSource] = useState<string>("SA1");
   const [offsetInput, setOffsetInput] = useState<string>("");
-  const [busy, setBusy] = useState<string | null>(null);
+  const [questionBusy, setQuestionBusy] = useState<string | null>(null);
+  const [mediaBusy, setMediaBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<AdminStatus>(null);
   const [staged, setStaged] = useState<StagedImport | null>(null);
   const [stagedMedia, setStagedMedia] = useState<StagedMedia | null>(null);
   const [previewFile, setPreviewFile] = useState<{ row: MediaCompareRow; localUrl: string } | null>(null);
 
   const doExportAll = async () => {
-    setBusy("Preparing full course export…");
+    setQuestionBusy("Preparing full course export…");
     setStatus(null);
     try {
       const all: ExportedQuestion[] = [];
@@ -93,7 +92,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
       for (;;) {
         const page = await exportFn({ data: { qbank_id: qbankId, offset } });
         all.push(...page.rows);
-        setBusy(`Collected ${all.length} questions…`);
+        setQuestionBusy(`Collected ${all.length} questions…`);
         if (page.done) break;
         offset = page.nextOffset;
       }
@@ -102,12 +101,12 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     } catch (e) {
       setStatus({ kind: "err", text: (e as Error).message });
     } finally {
-      setBusy(null);
+      setQuestionBusy(null);
     }
   };
 
   const doSourceBackup = async (sourceName = targetSource) => {
-    setBusy(`Creating ${sourceName} backup snapshot…`);
+    setQuestionBusy(`Creating ${sourceName} backup snapshot…`);
     setStatus(null);
     try {
       const snap = await snapshotFn({ data: { qbank_id: qbankId, source: sourceName } });
@@ -124,12 +123,12 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
       setStatus({ kind: "err", text: `Backup failed: ${(e as Error).message}` });
       return false;
     } finally {
-      setBusy(null);
+      setQuestionBusy(null);
     }
   };
 
   const readQuestionFile = async (file: File) => {
-    setBusy("Parsing and running dry-run analysis…");
+    setQuestionBusy("Parsing and running dry-run analysis…");
     setStatus(null);
     setStaged(null);
     try {
@@ -199,7 +198,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     } catch (e) {
       setStatus({ kind: "err", text: (e as Error).message });
     } finally {
-      setBusy(null);
+      setQuestionBusy(null);
     }
   };
 
@@ -238,7 +237,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
       return;
     }
 
-    setBusy(`Importing ${toSend.length} questions into ${staged.analysis.targetSource}…`);
+    setQuestionBusy(`Importing ${toSend.length} questions into ${staged.analysis.targetSource}…`);
     let added = 0, updated = 0, queued = 0;
     try {
       for (let i = 0; i < toSend.length; i += CHUNK) {
@@ -253,7 +252,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         added += res.added;
         updated += res.updated;
         queued += res.queued;
-        setBusy(`Saved ${Math.min(i + CHUNK, toSend.length)} of ${toSend.length}…`);
+        setQuestionBusy(`Saved ${Math.min(i + CHUNK, toSend.length)} of ${toSend.length}…`);
       }
       setStatus({
         kind: "ok",
@@ -266,12 +265,12 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     } catch (e) {
       setStatus({ kind: "err", text: (e as Error).message });
     } finally {
-      setBusy(null);
+      setQuestionBusy(null);
     }
   };
 
   const runRollback = async (file: File) => {
-    setBusy("Restoring backup snapshot…");
+    setQuestionBusy("Restoring backup snapshot…");
     setStatus(null);
     try {
       const snap = JSON.parse(await file.text());
@@ -286,14 +285,14 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
           data: { qbank_id: qbankId, target_source: src, mode: "all", items: items.slice(i, i + CHUNK) },
         });
         restored += res.added + res.updated + res.queued;
-        setBusy(`Restored ${Math.min(i + CHUNK, items.length)} of ${items.length}…`);
+        setQuestionBusy(`Restored ${Math.min(i + CHUNK, items.length)} of ${items.length}…`);
       }
       setStatus({ kind: "ok", text: `Rollback complete: restored ${restored} questions into ${src}.` });
       onChanged();
     } catch (e) {
       setStatus({ kind: "err", text: `Rollback failed: ${(e as Error).message}` });
     } finally {
-      setBusy(null);
+      setQuestionBusy(null);
     }
   };
 
@@ -303,7 +302,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
       setStatus({ kind: "err", text: "No supported media files (.png, .jpg, .gif, .webp, .svg, .mp4) selected." });
       return;
     }
-    setBusy(`Comparing ${files.length} media files against existing storage…`);
+    setMediaBusy(`Comparing ${files.length} media files against existing storage…`);
     setStatus(null);
     setPreviewFile(null);
     try {
@@ -322,7 +321,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     } catch (e) {
       setStatus({ kind: "err", text: (e as Error).message });
     } finally {
-      setBusy(null);
+      setMediaBusy(null);
     }
   };
 
@@ -338,21 +337,35 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
       setStatus({ kind: "ok", text: "No files match the selected upload filter." });
       return;
     }
-    setBusy(`Uploading 0 / ${targets.length} media files…`);
+    setMediaBusy(`Preparing fast direct upload for ${targets.length} media files…`);
     setStatus(null);
-    let okCount = 0;
     let doneCount = 0;
+    const succeeded: { name: string; size_bytes: number }[] = [];
     const failed: string[] = [];
-    const CONCURRENCY = 6;
-    let cursor = 0;
 
-    const uploadOne = async (row: MediaCompareRow) => {
-      const file = stagedMedia.fileMap.get(row.name);
-      if (!file) return;
-      try {
-        if (file.size > 10 * 1024 * 1024) {
-          const signed = await signedUploadFn({ data: { qbank_id: qbankId, filename: row.name } });
-          const putResp = await fetch(signed.signedUrl, {
+    try {
+      // 1. Fetch signed URLs in batches of 40 (reduces Worker calls from N to N/40)
+      const signedMap = new Map<string, string>();
+      const SIGN_BATCH = 40;
+      for (let i = 0; i < targets.length; i += SIGN_BATCH) {
+        const chunkNames = targets.slice(i, i + SIGN_BATCH).map((r) => r.name);
+        const res = await signedBatchFn({ data: { qbank_id: qbankId, filenames: chunkNames } });
+        for (const item of res.items) signedMap.set(item.name, item.signedUrl);
+      }
+
+      // 2. Direct binary PUT to Supabase Storage with 12-way concurrency (no base64, no Worker relay)
+      const CONCURRENCY = 12;
+      let cursor = 0;
+      const uploadOne = async (row: MediaCompareRow) => {
+        const file = stagedMedia.fileMap.get(row.name);
+        const signedUrl = signedMap.get(row.name);
+        if (!file || !signedUrl) {
+          failed.push(`${row.name}: Could not get upload URL`);
+          doneCount++;
+          return;
+        }
+        try {
+          const putResp = await fetch(signedUrl, {
             method: "PUT",
             headers: {
               "content-type": file.type || "application/octet-stream",
@@ -362,29 +375,17 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
           });
           if (!putResp.ok) {
             const errText = await putResp.text().catch(() => "");
-            throw new Error(`Direct upload failed (${putResp.status}): ${errText.slice(0, 120)}`);
+            throw new Error(`HTTP ${putResp.status}: ${errText.slice(0, 100)}`);
           }
-          await registerMediaFn({ data: { qbank_id: qbankId, name: signed.name, size_bytes: file.size } });
-        } else {
-          const buf = new Uint8Array(await file.arrayBuffer());
-          let bin = "";
-          for (let j = 0; j < buf.length; j += 8192) {
-            bin += String.fromCharCode(...buf.subarray(j, j + 8192));
-          }
-          await uploadMediaFn({
-            data: { qbank_id: qbankId, filename: row.name, contentBase64: btoa(bin) },
-          });
+          succeeded.push({ name: row.name, size_bytes: file.size });
+        } catch (err) {
+          failed.push(`${row.name}: ${(err as Error).message}`);
+        } finally {
+          doneCount++;
+          setMediaBusy(`Uploading ${doneCount} / ${targets.length} media files…`);
         }
-        okCount++;
-      } catch (err) {
-        failed.push(`${row.name}: ${(err as Error).message}`);
-      } finally {
-        doneCount++;
-        setBusy(`Uploading ${doneCount} / ${targets.length} media files…`);
-      }
-    };
+      };
 
-    try {
       const workers = Array.from({ length: Math.min(CONCURRENCY, targets.length) }, async () => {
         while (cursor < targets.length) {
           const idx = cursor++;
@@ -392,16 +393,25 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         }
       });
       await Promise.all(workers);
+
+      // 3. Register all uploaded files in qbank_media in ONE batch DB call
+      if (succeeded.length > 0) {
+        setMediaBusy(`Registering ${succeeded.length} uploaded files…`);
+        await registerBatchFn({ data: { qbank_id: qbankId, files: succeeded } });
+      }
+
       setStatus({
         kind: failed.length ? "err" : "ok",
         text: failed.length
-          ? `Uploaded ${okCount}/${targets.length} media files. ${failed.length} failed (${failed[0]}).`
-          : `Uploaded ${okCount} media file${okCount === 1 ? "" : "s"} to Supabase Storage.`,
+          ? `Uploaded ${succeeded.length}/${targets.length} media files. ${failed.length} failed (${failed[0]}).`
+          : `Uploaded ${succeeded.length} media file${succeeded.length === 1 ? "" : "s"} directly to Supabase Storage.`,
       });
       setStagedMedia(null);
       setPreviewFile(null);
+    } catch (e) {
+      setStatus({ kind: "err", text: `Media upload error: ${(e as Error).message}` });
     } finally {
-      setBusy(null);
+      setMediaBusy(null);
     }
   };
 
@@ -455,7 +465,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
             className="hidden"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) readQuestionFile(f); e.target.value = ""; }}
           />
-          <Button variant="default" size="sm" onClick={() => fileRef.current?.click()} disabled={busy !== null}>
+          <Button variant="default" size="sm" onClick={() => fileRef.current?.click()} disabled={questionBusy !== null}>
             <Upload className="h-4 w-4 mr-1.5" /> Analyze Questions (.db / .json)
           </Button>
 
@@ -467,11 +477,11 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
             className="hidden"
             onChange={(e) => { if (e.target.files?.length) stageMediaFiles(e.target.files); e.target.value = ""; }}
           />
-          <Button variant="secondary" size="sm" onClick={() => mediaRef.current?.click()} disabled={busy !== null}>
+          <Button variant="secondary" size="sm" onClick={() => mediaRef.current?.click()} disabled={mediaBusy !== null}>
             <ImageIcon className="h-4 w-4 mr-1.5" /> Compare &amp; Upload Media
           </Button>
 
-          <Button variant="outline" size="sm" onClick={() => doSourceBackup(targetSource)} disabled={busy !== null}>
+          <Button variant="outline" size="sm" onClick={() => doSourceBackup(targetSource)} disabled={questionBusy !== null}>
             <ShieldCheck className="h-4 w-4 mr-1.5" /> Backup {targetSource}
           </Button>
 
@@ -482,21 +492,22 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
             className="hidden"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) runRollback(f); e.target.value = ""; }}
           />
-          <Button variant="outline" size="sm" onClick={() => rollbackRef.current?.click()} disabled={busy !== null}>
+          <Button variant="outline" size="sm" onClick={() => rollbackRef.current?.click()} disabled={questionBusy !== null}>
             <RotateCcw className="h-4 w-4 mr-1.5" /> Rollback Snapshot
           </Button>
 
-          <Button variant="ghost" size="sm" onClick={doExportAll} disabled={busy !== null}>
+          <Button variant="ghost" size="sm" onClick={doExportAll} disabled={questionBusy !== null}>
             <Download className="h-4 w-4 mr-1.5" /> Export All
           </Button>
         </div>
 
         <p className="text-xs text-muted-foreground">
           All analysis &amp; updates are locked strictly to <strong>{targetSource}</strong> (never modifies <code>main</code> or other sources).
-          A backup snapshot of <strong>{targetSource}</strong> is downloaded automatically before any import writes.
+          Questions and media uploads run independently — you can run both at the same time.
         </p>
 
-        {busy && <div className="text-xs font-medium text-primary">{busy}</div>}
+        {questionBusy && <div className="text-xs font-medium text-primary">Questions: {questionBusy}</div>}
+        {mediaBusy && <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Media: {mediaBusy}</div>}
 
         {/* Dry-Run Question Analysis Report */}
         {staged && (
@@ -550,7 +561,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
               <Button
                 size="sm"
                 onClick={() => runImport("missing")}
-                disabled={busy !== null || staged.analysis.newQuestions === 0 || staged.analysis.crossSourceConflicts.length > 0}
+                disabled={questionBusy !== null || staged.analysis.newQuestions === 0 || staged.analysis.crossSourceConflicts.length > 0}
               >
                 Add {staged.analysis.newQuestions} New Only
               </Button>
@@ -558,11 +569,11 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                 size="sm"
                 variant="secondary"
                 onClick={() => runImport("all")}
-                disabled={busy !== null || staged.analysis.crossSourceConflicts.length > 0}
+                disabled={questionBusy !== null || staged.analysis.crossSourceConflicts.length > 0}
               >
                 Backup &amp; Update Matched + Add New ({staged.analysis.uniqueIncoming})
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setStaged(null)} disabled={busy !== null}>
+              <Button size="sm" variant="ghost" onClick={() => setStaged(null)} disabled={questionBusy !== null}>
                 Cancel
               </Button>
             </div>
@@ -648,7 +659,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
               <Button
                 size="sm"
                 onClick={() => uploadMediaFiltered("changed")}
-                disabled={busy !== null || (stagedMedia.rows.length - mediaCounts.same) === 0}
+                disabled={mediaBusy !== null || (stagedMedia.rows.length - mediaCounts.same) === 0}
               >
                 Upload New &amp; Changed Only ({stagedMedia.rows.length - mediaCounts.same})
               </Button>
@@ -656,7 +667,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                 size="sm"
                 variant="outline"
                 onClick={() => uploadMediaFiltered("all")}
-                disabled={busy !== null}
+                disabled={mediaBusy !== null}
               >
                 Overwrite All ({stagedMedia.rows.length})
               </Button>
@@ -664,7 +675,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                 size="sm"
                 variant="ghost"
                 onClick={() => { setStagedMedia(null); setPreviewFile(null); }}
-                disabled={busy !== null}
+                disabled={mediaBusy !== null}
               >
                 Cancel
               </Button>
