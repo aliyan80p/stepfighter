@@ -75,7 +75,7 @@ export function PublishTab() {
   });
 
   const [selected, setSelected] = useState<number[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<AdminStatus>(null);
 
   const rows = listQ.data ?? [];
@@ -89,27 +89,46 @@ export function PublishTab() {
 
   const run = async (kind: "publish" | "discard") => {
     if (!selected.length) return;
-    setBusy(true);
+    setBusy(kind === "publish" ? `Publishing 0 / ${selected.length}…` : `Removing ${selected.length}…`);
     setStatus(null);
     try {
       if (kind === "publish") {
-        const res = draftMode
-          ? await publishDraftsFn({ data: { ids: selected } })
-          : await publishChangesFn({ data: { ids: selected } });
-        if (res.failed.length) {
+        // Publish 1 draft per server call sequentially so large question_import drafts
+        // never hit Cloudflare Workers' 50-subrequest/128 MB RAM limits or answers.id races.
+        let totalPublished = 0;
+        const allFailed: { id: number; message: string }[] = [];
+        for (let i = 0; i < selected.length; i++) {
+          const id = selected[i];
+          setBusy(`Publishing ${i + 1} / ${selected.length}…`);
+          try {
+            const res = draftMode
+              ? await publishDraftsFn({ data: { ids: [id] } })
+              : await publishChangesFn({ data: { ids: [id] } });
+            totalPublished += res.published;
+            allFailed.push(...res.failed);
+          } catch (err: any) {
+            allFailed.push({ id, message: String(err?.message ?? err) });
+          }
+        }
+
+        if (allFailed.length) {
           setStatus({
             kind: "err",
-            text: `${res.published} published, ${res.failed.length} failed: ${res.failed[0].message}`,
+            text: `${totalPublished} published, ${allFailed.length} failed (e.g. #${allFailed[0].id}: ${allFailed[0].message})`,
           });
         } else {
           setStatus({
             kind: "ok",
-            text: `${res.published} change${res.published === 1 ? "" : "s"} are now live.`,
+            text: `${totalPublished} change${totalPublished === 1 ? "" : "s"} are now live.`,
           });
         }
       } else {
-        if (draftMode) await discardDraftsFn({ data: { ids: selected } });
-        else await discardChangesFn({ data: { ids: selected } });
+        for (let i = 0; i < selected.length; i += 20) {
+          const chunk = selected.slice(i, i + 20);
+          if (draftMode) await discardDraftsFn({ data: { ids: chunk } });
+          else await discardChangesFn({ data: { ids: chunk } });
+          setBusy(`Removing ${Math.min(i + chunk.length, selected.length)} / ${selected.length}…`);
+        }
         setStatus({ kind: "ok", text: "Removed from the list." });
       }
       setSelected([]);
@@ -117,7 +136,7 @@ export function PublishTab() {
     } catch (e) {
       setStatus({ kind: "err", text: (e as Error).message });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -161,17 +180,17 @@ export function PublishTab() {
           <Button
             size="sm"
             onClick={() => run("publish")}
-            disabled={busy || !selected.length || !canPublish}
+            disabled={Boolean(busy) || !selected.length || !canPublish}
           >
-            Publish {selected.length || ""} to live
+            {busy && busy.startsWith("Publishing") ? busy : `Publish ${selected.length || ""} to live`}
           </Button>
           <Button
             size="sm"
             variant="ghost"
             onClick={() => run("discard")}
-            disabled={busy || !selected.length}
+            disabled={Boolean(busy) || !selected.length}
           >
-            Remove from list
+            {busy && busy.startsWith("Removing") ? busy : "Remove from list"}
           </Button>
           <span className="text-xs text-muted-foreground ml-auto">{rows.length} waiting</span>
         </div>
