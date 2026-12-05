@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Search, FolderPlus, Plus, MoreVertical, LayoutGrid, GraduationCap,
-  Settings as SettingsIcon, BarChart3, Pencil, Trash2, X,
+  Settings as SettingsIcon, BarChart3, Pencil, Trash2, X, Layers,
 } from "lucide-react";
 import { toast } from "sonner";
 import { listDecks, createDeck, updateDeck, deleteDeck, touchDeck } from "@/lib/decks.functions";
@@ -14,6 +14,7 @@ import { CardEditorModal, type CardValue } from "@/components/flashcards/card-ed
 import { DeckSettingsModal } from "@/components/flashcards/deck-settings-modal";
 import { StatsPanel } from "@/components/flashcards/stats-panel";
 import { StudySession } from "@/components/flashcards/study-session";
+import { PrebuiltDecksPanel } from "@/components/flashcards/prebuilt-decks-panel";
 import { useConfirm } from "@/components/confirm-dialog";
 import { cn } from "@/lib/utils";
 
@@ -40,7 +41,7 @@ function FlashcardsPage() {
   const updateCardFn = useServerFn(updateFlashcard);
   const deleteCardFn = useServerFn(deleteFlashcard);
 
-  const [tab, setTab] = useState<"browse" | "study">("browse");
+  const [tab, setTab] = useState<"browse" | "study" | "prebuilt">("browse");
   const [q, setQ] = useState("");
   const [showCreateDeck, setShowCreateDeck] = useState(false);
   const [editDeck, setEditDeck] = useState<Deck | null>(null);
@@ -181,6 +182,7 @@ function FlashcardsPage() {
           <div className="inline-flex rounded-lg bg-muted/60 p-1">
             <TabBtn active={tab === "browse"} onClick={() => setTab("browse")} icon={<LayoutGrid className="h-3.5 w-3.5" />}>Browse Decks</TabBtn>
             <TabBtn active={tab === "study"} onClick={() => setTab("study")} icon={<GraduationCap className="h-3.5 w-3.5" />}>Study Mode</TabBtn>
+            <TabBtn active={tab === "prebuilt"} onClick={() => setTab("prebuilt")} icon={<Layers className="h-3.5 w-3.5" />}>Prebuilt Decks</TabBtn>
           </div>
 
           <div className="relative w-full sm:w-72">
@@ -193,6 +195,8 @@ function FlashcardsPage() {
             />
           </div>
         </div>
+
+        {tab === "prebuilt" && <PrebuiltDecksPanel searchQuery={q} />}
 
         {tab === "browse" && (
           <div className="space-y-4">

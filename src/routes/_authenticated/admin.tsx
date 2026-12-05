@@ -25,6 +25,7 @@ import {
 } from "@/lib/admin.functions";
 import { getMyAdminAccess, type AdminPermission } from "@/lib/admin-content.functions";
 import { QuestionsTab } from "@/components/admin/QuestionsTab";
+import { FlashcardsTab } from "@/components/admin/FlashcardsTab";
 import { LibraryTab } from "@/components/admin/LibraryTab";
 import { AdminsTab } from "@/components/admin/AdminsTab";
 import { TaxonomyTab } from "@/components/admin/TaxonomyTab";
@@ -114,6 +115,7 @@ function AdminDashboard() {
       ),
     },
     { value: "library", label: "Library", icon: BookOpen, show: can("library"), el: <LibraryTab /> },
+    { value: "flashcards", label: "Flashcards", icon: Zap, show: can("questions"), el: <FlashcardsTab /> },
     { value: "media", label: "Media", icon: ImageIcon, show: can("media"), el: <MediaTab /> },
     { value: "subjects", label: "Subjects", icon: Layers, show: can("subjects"), el: <TaxonomyTab /> },
     { value: "topics", label: "Topics", icon: Tags, show: can("topics"), el: <TopicsTab /> },
