@@ -14,6 +14,8 @@ import {
   importQuestions,
   compareMediaBatch,
   uploadQuestionMedia,
+  createMediaSignedUploadUrl,
+  registerUploadedMedia,
   type ExportedQuestion,
   type ImportItem,
   type MediaCompareRow,
@@ -67,6 +69,8 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   const importFn = useServerFn(importQuestions);
   const compareMediaFn = useServerFn(compareMediaBatch);
   const uploadMediaFn = useServerFn(uploadQuestionMedia);
+  const signedUploadFn = useServerFn(createMediaSignedUploadUrl);
+  const registerMediaFn = useServerFn(registerUploadedMedia);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const rollbackRef = useRef<HTMLInputElement>(null);
@@ -342,14 +346,32 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         if (!file) continue;
         setBusy(`Uploading ${i + 1} / ${targets.length}: ${row.name}…`);
         try {
-          const buf = new Uint8Array(await file.arrayBuffer());
-          let bin = "";
-          for (let j = 0; j < buf.length; j += 8192) {
-            bin += String.fromCharCode(...buf.subarray(j, j + 8192));
+          if (file.size > 10 * 1024 * 1024) {
+            // Large files (>10 MB, e.g. MP4 videos) upload directly to Supabase Storage via signed URL
+            const signed = await signedUploadFn({ data: { qbank_id: qbankId, filename: row.name } });
+            const putResp = await fetch(signed.signedUrl, {
+              method: "PUT",
+              headers: {
+                "content-type": file.type || "application/octet-stream",
+                "x-upsert": "true",
+              },
+              body: file,
+            });
+            if (!putResp.ok) {
+              const errText = await putResp.text().catch(() => "");
+              throw new Error(`Direct upload failed (${putResp.status}): ${errText.slice(0, 120)}`);
+            }
+            await registerMediaFn({ data: { qbank_id: qbankId, name: signed.name, size_bytes: file.size } });
+          } else {
+            const buf = new Uint8Array(await file.arrayBuffer());
+            let bin = "";
+            for (let j = 0; j < buf.length; j += 8192) {
+              bin += String.fromCharCode(...buf.subarray(j, j + 8192));
+            }
+            await uploadMediaFn({
+              data: { qbank_id: qbankId, filename: row.name, contentBase64: btoa(bin) },
+            });
           }
-          await uploadMediaFn({
-            data: { qbank_id: qbankId, filename: row.name, contentBase64: btoa(bin) },
-          });
           okCount++;
         } catch (err) {
           failed.push(`${row.name}: ${(err as Error).message}`);

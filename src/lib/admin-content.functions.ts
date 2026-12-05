@@ -539,6 +539,56 @@ export const uploadQuestionMedia = createServerFn({ method: "POST" })
     return { ok: true, name: safeName };
   });
 
+/**
+ * Issue a short-lived signed upload URL directly to Supabase Storage (`qbank-media-plain`)
+ * so large videos (>10 MB) bypass Cloudflare Worker body/base64 limits.
+ */
+export const createMediaSignedUploadUrl = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number; filename: string }) => d)
+  .handler(async ({ context, data }): Promise<{ name: string; signedUrl: string; token: string; path: string }> => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    const safeName = data.filename.replace(/[^\w.\-]/g, "_");
+    if (!/\.[a-z0-9]{2,5}$/i.test(safeName)) throw new Error("File needs a normal media extension");
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: signed, error } = await supabaseAdmin.storage
+      .from(MEDIA_BUCKET)
+      .createSignedUploadUrl(safeName, { upsert: true });
+    if (error || !signed) throw internalError(error ?? new Error("Could not create upload URL"));
+    return {
+      name: safeName,
+      signedUrl: signed.signedUrl,
+      token: signed.token,
+      path: signed.path,
+    };
+  });
+
+export const registerUploadedMedia = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number; name: string; size_bytes: number }) => d)
+  .handler(async ({ context, data }): Promise<{ ok: true; name: string }> => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.from("qbank_media").upsert(
+      {
+        qbank_id: data.qbank_id,
+        name: data.name,
+        drive_file_id: "",
+        size_bytes: data.size_bytes,
+      },
+      { onConflict: "qbank_id,name" },
+    );
+    await recordChange(supabaseAdmin, {
+      entity: "media",
+      qbank_id: data.qbank_id,
+      ref_key: data.name,
+      label: data.name,
+      changed_by: context.userId,
+    });
+    return { ok: true, name: data.name };
+  });
+
 // ============================================================================
 // Medical library editing
 // ============================================================================
