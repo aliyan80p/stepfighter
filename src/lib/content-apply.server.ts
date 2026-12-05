@@ -134,23 +134,10 @@ async function resolveTaxonomy(
 async function refreshTaxonomyCounts(
   admin: any,
   qbankId: number,
-  rows: { subject_id: number | null; system_id: number | null }[],
+  _rows: { subject_id: number | null; system_id: number | null }[],
 ) {
-  for (const [table, column, ids] of [
-    ["subjects", "subject_id", new Set(rows.map((row) => row.subject_id).filter(Boolean))],
-    ["systems", "system_id", new Set(rows.map((row) => row.system_id).filter(Boolean))],
-  ] as const) {
-    for (const id of ids) {
-      const { count, error: countError } = await admin
-        .from("questions")
-        .select("id", { count: "exact", head: true })
-        .eq("qbank_id", qbankId)
-        .eq(column, id);
-      if (countError) throw internalError(countError);
-      const { error } = await admin.from(table).update({ count: count ?? 0 }).eq("qbank_id", qbankId).eq("id", id);
-      if (error) throw internalError(error);
-    }
-  }
+  const { error } = await admin.rpc("refresh_qbank_taxonomy_counts", { p_qbank_id: qbankId });
+  if (error) throw internalError(error);
 }
 
 async function applyImport(admin: any, p: any): Promise<{ added: number; updated: number; skipped: number }> {
