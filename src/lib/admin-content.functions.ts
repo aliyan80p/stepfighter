@@ -793,7 +793,7 @@ const MAX_IMPORT_CHUNK = 200;
  */
 export const importQuestions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { qbank_id: number; mode: "missing" | "all"; items: ImportItem[] }) => d)
+  .inputValidator((d: { qbank_id: number; target_source?: string; mode: "missing" | "all"; items: ImportItem[] }) => d)
   .handler(
     async ({
       context,
@@ -813,7 +813,7 @@ export const importQuestions = createServerFn({ method: "POST" })
       const { draft, result } = await draftOrApply(supabaseAdmin, context.userId, {
         entity: "question_import",
         qbank_id: data.qbank_id,
-        label: `${data.items.length} imported questions`,
+        label: `${data.items.length} imported questions${data.target_source ? ` (${data.target_source})` : ""}`,
         payload: data,
       });
 
@@ -836,6 +836,206 @@ export const importQuestions = createServerFn({ method: "POST" })
       return { ...result, draft: false, queued: 0 };
     },
   );
+
+/**
+ * Read-only dry-run import analyzer scoped strictly to `target_source` (e.g. "SA1").
+ * Checks exact ID, offset ID, normalized stem text, duplicates, cross-source conflicts,
+ * and missing vs present media references.
+ */
+export const analyzeQuestionImport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (d: {
+      qbank_id: number;
+      target_source: string;
+      explicit_offset?: number | null;
+      uploaded_media_names?: string[];
+      items: {
+        id: number;
+        question: string;
+        explanation?: string | null;
+        media_name?: string | null;
+        other_medias?: string | null;
+      }[];
+    }) => d,
+  )
+  .handler(async ({ context, data }) => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { analyzeImportItems } = await import("./importer-matching");
+
+    const targetSource = data.target_source.trim();
+    if (!targetSource) throw new Error("Target source is required (e.g. SA1)");
+
+    // 1. Load existing questions in target_source (paginated)
+    const existingInTargetSource: {
+      id: number;
+      source: string;
+      question: string;
+      media_name: string | null;
+      other_medias: string | null;
+    }[] = [];
+    for (let from = 0; from < 25000; from += 1000) {
+      const { data: rows, error } = await supabaseAdmin
+        .from("questions")
+        .select("id, source, question, media_name, other_medias")
+        .eq("qbank_id", data.qbank_id)
+        .eq("source", targetSource)
+        .order("id")
+        .range(from, from + 999);
+      if (error) throw internalError(error);
+      if (!rows?.length) break;
+      existingInTargetSource.push(...(rows as any));
+      if (rows.length < 1000) break;
+    }
+
+    // 2. Check cross-source conflicts for candidate IDs (raw + common offsets)
+    const candidateIds = new Set<number>();
+    const offsetsToCheck = [0, 800000, ...(typeof data.explicit_offset === "number" ? [data.explicit_offset] : [])];
+    for (const item of data.items) {
+      for (const off of offsetsToCheck) candidateIds.add(item.id + off);
+    }
+    const otherSourceIdMap = new Map<number, string>();
+    const candArr = Array.from(candidateIds);
+    for (let i = 0; i < candArr.length; i += 500) {
+      const { data: rows } = await supabaseAdmin
+        .from("questions")
+        .select("id, source")
+        .eq("qbank_id", data.qbank_id)
+        .in("id", candArr.slice(i, i + 500));
+      for (const r of rows ?? []) {
+        if ((r.source as string) !== targetSource) {
+          otherSourceIdMap.set(r.id as number, (r.source as string) ?? "main");
+        }
+      }
+    }
+
+    // 3. Load stored media filenames for this qbank (paginated)
+    const storedMediaNames = new Set<string>();
+    for (let from = 0; from < 50000; from += 1000) {
+      const { data: mRows } = await supabaseAdmin
+        .from("qbank_media")
+        .select("name")
+        .eq("qbank_id", data.qbank_id)
+        .range(from, from + 999);
+      if (!mRows?.length) break;
+      for (const r of mRows) storedMediaNames.add(r.name as string);
+      if (mRows.length < 1000) break;
+    }
+
+    return analyzeImportItems({
+      targetSource,
+      incoming: data.items,
+      existingInTargetSource,
+      otherSourceIdMap,
+      storedMediaNames,
+      uploadedMediaNames: new Set(data.uploaded_media_names ?? []),
+      explicitOffset: data.explicit_offset,
+    });
+  });
+
+/** Export a complete backup snapshot of a single source (questions + answers) for pre-import backup / rollback. */
+export const exportSourceSnapshot = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number; source: string }) => d)
+  .handler(async ({ context, data }) => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const source = data.source.trim();
+    if (!source) throw new Error("Source is required");
+
+    const questions: any[] = [];
+    for (let from = 0; from < 25000; from += 1000) {
+      const { data: rows, error } = await supabaseAdmin
+        .from("questions")
+        .select("id, qbank_id, title, question, explanation, correct_answer, media_name, other_medias, source, subject_id, system_id")
+        .eq("qbank_id", data.qbank_id)
+        .eq("source", source)
+        .order("id")
+        .range(from, from + 999);
+      if (error) throw internalError(error);
+      if (!rows?.length) break;
+      questions.push(...rows);
+      if (rows.length < 1000) break;
+    }
+
+    const qids = questions.map((q) => q.id as number);
+    const byQ = new Map<number, { answer_index: number; answer_text: string }[]>();
+    for (let i = 0; i < qids.length; i += 300) {
+      const { data: ans, error: aErr } = await supabaseAdmin
+        .from("answers")
+        .select("question_id, answer_index, answer_text")
+        .eq("qbank_id", data.qbank_id)
+        .in("question_id", qids.slice(i, i + 300))
+        .order("answer_index");
+      if (aErr) throw internalError(aErr);
+      for (const a of ans ?? []) {
+        const list = byQ.get(a.question_id as number) ?? [];
+        list.push({ answer_index: a.answer_index as number, answer_text: a.answer_text as string });
+        byQ.set(a.question_id as number, list);
+      }
+    }
+
+    return {
+      snapshotVersion: 1,
+      createdAt: new Date().toISOString(),
+      qbank_id: data.qbank_id,
+      source,
+      count: questions.length,
+      questions: questions.map((q) => ({ ...q, answers: byQ.get(q.id as number) ?? [] })),
+    };
+  });
+
+export type MediaCompareRow = {
+  name: string;
+  incoming_size: number;
+  existing_size: number | null;
+  status: "new" | "larger" | "same" | "smaller";
+  existing_url: string | null;
+};
+
+/** Compare a batch of local media filenames/sizes against existing files in qbank_media. */
+export const compareMediaBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number; files: { name: string; size_bytes: number }[] }) => d)
+  .handler(async ({ context, data }): Promise<{ rows: MediaCompareRow[] }> => {
+    await assertPerm(context.supabase, context.userId, "media", data.qbank_id);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const cleanNames = data.files.map((f) => f.name.replace(/[^\w.\-]/g, "_"));
+    const existingMap = new Map<string, number | null>();
+    for (let i = 0; i < cleanNames.length; i += 400) {
+      const { data: mRows, error } = await supabaseAdmin
+        .from("qbank_media")
+        .select("name, size_bytes")
+        .eq("qbank_id", data.qbank_id)
+        .in("name", cleanNames.slice(i, i + 400));
+      if (error) throw internalError(error);
+      for (const r of mRows ?? []) {
+        existingMap.set((r.name as string).toLowerCase(), (r.size_bytes as number | null) ?? null);
+      }
+    }
+
+    const rows: MediaCompareRow[] = data.files.map((f, idx) => {
+      const safe = cleanNames[idx];
+      const key = safe.toLowerCase();
+      if (!existingMap.has(key)) {
+        return { name: safe, incoming_size: f.size_bytes, existing_size: null, status: "new", existing_url: null };
+      }
+      const exSize = existingMap.get(key) ?? 0;
+      const status: MediaCompareRow["status"] =
+        f.size_bytes > exSize ? "larger" : f.size_bytes < exSize ? "smaller" : "same";
+      return {
+        name: safe,
+        incoming_size: f.size_bytes,
+        existing_size: exSize,
+        status,
+        existing_url: `/api/media/${encodeURIComponent(safe)}`,
+      };
+    });
+
+    return { rows };
+  });
 
 // ============================================================================
 // Subjects & systems

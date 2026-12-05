@@ -2,21 +2,58 @@ import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { toast } from "sonner";
-import { Download, Upload, FileSearch } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
-  exportQuestionsPage, listQuestionIds, importQuestions,
-  type ExportedQuestion, type ImportItem,
+  Download, Upload, FileSearch, ShieldCheck, RotateCcw, Image as ImageIcon, AlertTriangle, Eye,
+} from "lucide-react";
+import {
+  exportQuestionsPage,
+  exportSourceSnapshot,
+  analyzeQuestionImport,
+  importQuestions,
+  compareMediaBatch,
+  uploadQuestionMedia,
+  type ExportedQuestion,
+  type ImportItem,
+  type MediaCompareRow,
 } from "@/lib/admin-content.functions";
+import type { ImportAnalysisReport } from "@/lib/importer-matching";
+import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
-type FileReport = {
+type StagedImport = {
   fileName: string;
   items: ImportItem[];
-  missing: number[];
-  present: number[];
+  analysis: ImportAnalysisReport;
 };
 
+type StagedMedia = {
+  files: File[];
+  fileMap: Map<string, File>;
+  rows: MediaCompareRow[];
+};
+
+const SOURCE_PRESETS = [
+  { value: "SA1", label: "SA1 (UWSA 1)" },
+  { value: "SA2", label: "SA2 (UWSA 2)" },
+  { value: "SA3", label: "SA3 (UWSA 3)" },
+  { value: "main", label: "main (UWorld Main)" },
+  { value: "AMB_main", label: "AMB_main (AMBOSS Main)" },
+];
+
 const CHUNK = 100;
+
+function downloadJson(filename: string, payload: unknown) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
 
 export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   qbankId: number;
@@ -24,15 +61,27 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   onChanged: () => void;
 }) {
   const exportFn = useServerFn(exportQuestionsPage);
-  const idsFn = useServerFn(listQuestionIds);
+  const snapshotFn = useServerFn(exportSourceSnapshot);
+  const analyzeFn = useServerFn(analyzeQuestionImport);
   const importFn = useServerFn(importQuestions);
+  const compareMediaFn = useServerFn(compareMediaBatch);
+  const uploadMediaFn = useServerFn(uploadQuestionMedia);
 
   const fileRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [report, setReport] = useState<FileReport | null>(null);
+  const rollbackRef = useRef<HTMLInputElement>(null);
+  const mediaRef = useRef<HTMLInputElement>(null);
 
-  const doExport = async () => {
-    setBusy("Preparing download…");
+  const [targetSource, setTargetSource] = useState<string>("SA1");
+  const [offsetInput, setOffsetInput] = useState<string>("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [status, setStatus] = useState<AdminStatus>(null);
+  const [staged, setStaged] = useState<StagedImport | null>(null);
+  const [stagedMedia, setStagedMedia] = useState<StagedMedia | null>(null);
+  const [previewFile, setPreviewFile] = useState<{ row: MediaCompareRow; localUrl: string } | null>(null);
+
+  const doExportAll = async () => {
+    setBusy("Preparing full course export…");
+    setStatus(null);
     try {
       const all: ExportedQuestion[] = [];
       let offset = 0;
@@ -43,29 +92,46 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         if (page.done) break;
         offset = page.nextOffset;
       }
-      const blob = new Blob([JSON.stringify(all, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${qbankName.replace(/\s+/g, "-").toLowerCase()}-questions.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success(`Downloaded ${all.length} questions`);
+      downloadJson(`${qbankName.replace(/\s+/g, "-").toLowerCase()}-questions.json`, all);
+      setStatus({ kind: "ok", text: `Downloaded ${all.length.toLocaleString()} questions.` });
     } catch (e) {
-      toast.error((e as Error).message);
+      setStatus({ kind: "err", text: (e as Error).message });
     } finally {
       setBusy(null);
     }
   };
 
-  const readFile = async (file: File) => {
-    setBusy("Reading file…");
-    setReport(null);
+  const doSourceBackup = async (sourceName = targetSource) => {
+    setBusy(`Creating ${sourceName} backup snapshot…`);
+    setStatus(null);
+    try {
+      const snap = await snapshotFn({ data: { qbank_id: qbankId, source: sourceName } });
+      downloadJson(
+        `backup-${qbankName.replace(/\s+/g, "-").toLowerCase()}-${sourceName}-${new Date().toISOString().slice(0, 10)}.json`,
+        snap,
+      );
+      setStatus({
+        kind: "ok",
+        text: `Saved ${sourceName} backup snapshot (${snap.count} questions + answers).`,
+      });
+      return true;
+    } catch (e) {
+      setStatus({ kind: "err", text: `Backup failed: ${(e as Error).message}` });
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const readQuestionFile = async (file: File) => {
+    setBusy("Parsing and running dry-run analysis…");
+    setStatus(null);
+    setStaged(null);
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
       const raw: any[] = Array.isArray(parsed) ? parsed : (parsed?.questions ?? []);
-      if (!Array.isArray(raw) || !raw.length) throw new Error("That file has no questions in it");
+      if (!Array.isArray(raw) || !raw.length) throw new Error("That file has no questions in it.");
 
       const items: ImportItem[] = raw.map((r) => ({
         id: Number(r.id ?? r.question_id),
@@ -73,120 +139,488 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         question: String(r.question ?? r.stem ?? ""),
         explanation: r.explanation ?? null,
         correct_answer: r.correct_answer ?? null,
-        media_name: r.media_name ?? null,
-        other_medias: r.other_medias ?? null,
-        source: r.source ?? null,
+        media_name: r.media_name ?? r.mediaName ?? null,
+        other_medias: r.other_medias ?? r.otherMedias ?? null,
+        source: targetSource,
         subject_id: r.subject_id ?? null,
         system_id: r.system_id ?? null,
         answers: Array.isArray(r.answers)
           ? r.answers.map((a: any, i: number) => ({
-              answer_index: typeof a.answer_index === "number" ? a.answer_index : i,
+              answer_index: typeof a.answer_index === "number" ? a.answer_index : i + 1,
               answer_text: String(a.answer_text ?? a.text ?? ""),
             }))
           : [],
       }));
       if (items.some((i) => !Number.isFinite(i.id))) {
-        throw new Error("Every question in the file needs a question number");
+        throw new Error("Every question in the file needs a numeric id / question_id.");
       }
 
-      setBusy("Comparing with the question bank…");
-      const { ids } = await idsFn({ data: { qbank_id: qbankId } });
-      const have = new Set(ids);
-      const missing = items.map((i) => i.id).filter((id) => !have.has(id));
-      const present = items.map((i) => i.id).filter((id) => have.has(id));
-      setReport({ fileName: file.name, items, missing, present });
+      const explicitOffset = offsetInput.trim() !== "" && Number.isFinite(Number(offsetInput))
+        ? Number(offsetInput)
+        : null;
+
+      const analysis = await analyzeFn({
+        data: {
+          qbank_id: qbankId,
+          target_source: targetSource,
+          explicit_offset: explicitOffset,
+          uploaded_media_names: stagedMedia ? stagedMedia.rows.map((r) => r.name) : [],
+          items: items.map((i) => ({
+            id: i.id,
+            question: i.question,
+            explanation: i.explanation,
+            media_name: i.media_name,
+            other_medias: i.other_medias,
+          })),
+        },
+      });
+
+      setStaged({ fileName: file.name, items, analysis });
     } catch (e) {
-      toast.error((e as Error).message);
+      setStatus({ kind: "err", text: (e as Error).message });
     } finally {
       setBusy(null);
     }
   };
 
   const runImport = async (mode: "missing" | "all") => {
-    if (!report) return;
-    const items = mode === "missing"
-      ? report.items.filter((i) => report.missing.includes(i.id))
-      : report.items;
-    if (!items.length) return;
+    if (!staged) return;
+    if (staged.analysis.crossSourceConflicts.length > 0) {
+      setStatus({
+        kind: "err",
+        text: `Blocked: ${staged.analysis.crossSourceConflicts.length} question ID(s) conflict with another source. Adjust ID offset first.`,
+      });
+      return;
+    }
 
-    setBusy("Saving…");
-    let added = 0, updated = 0;
+    // Automatic pre-import backup of targetSource before writing
+    const backedUp = await doSourceBackup(staged.analysis.targetSource);
+    if (!backedUp) return;
+
+    const resolvedByIncoming = new Map<number, { resolvedId: number; matchKind: string }>();
+    for (const r of staged.analysis.rows) {
+      resolvedByIncoming.set(r.incomingId, { resolvedId: r.resolvedId, matchKind: r.matchKind });
+    }
+
+    // Deduplicate incoming by resolvedId
+    const dedupMap = new Map<number, ImportItem>();
+    for (const item of staged.items) {
+      const m = resolvedByIncoming.get(item.id);
+      if (!m) continue;
+      if (mode === "missing" && m.matchKind !== "new") continue;
+      dedupMap.set(m.resolvedId, { ...item, id: m.resolvedId, source: staged.analysis.targetSource });
+    }
+    const toSend = Array.from(dedupMap.values());
+    if (!toSend.length) {
+      setStatus({ kind: "ok", text: "Nothing to write for the selected mode." });
+      return;
+    }
+
+    setBusy(`Importing ${toSend.length} questions into ${staged.analysis.targetSource}…`);
+    let added = 0, updated = 0, queued = 0;
     try {
-      for (let i = 0; i < items.length; i += CHUNK) {
-        const res = await importFn({ data: { qbank_id: qbankId, mode, items: items.slice(i, i + CHUNK) } });
+      for (let i = 0; i < toSend.length; i += CHUNK) {
+        const res = await importFn({
+          data: {
+            qbank_id: qbankId,
+            target_source: staged.analysis.targetSource,
+            mode,
+            items: toSend.slice(i, i + CHUNK),
+          },
+        });
         added += res.added;
         updated += res.updated;
-        setBusy(`Saved ${Math.min(i + CHUNK, items.length)} of ${items.length}…`);
+        queued += res.queued;
+        setBusy(`Saved ${Math.min(i + CHUNK, toSend.length)} of ${toSend.length}…`);
       }
-      toast.success(`${added} question${added === 1 ? "" : "s"} added${updated ? `, ${updated} updated` : ""}`);
-      setReport(null);
+      setStatus({
+        kind: "ok",
+        text: queued
+          ? `Queued ${queued} ${staged.analysis.targetSource} questions as drafts (Publish tab to make live).`
+          : `${staged.analysis.targetSource} updated: ${added} added, ${updated} updated.`,
+      });
+      setStaged(null);
       onChanged();
     } catch (e) {
-      toast.error((e as Error).message);
+      setStatus({ kind: "err", text: (e as Error).message });
     } finally {
       setBusy(null);
     }
   };
 
+  const runRollback = async (file: File) => {
+    setBusy("Restoring backup snapshot…");
+    setStatus(null);
+    try {
+      const snap = JSON.parse(await file.text());
+      const src = String(snap?.source ?? targetSource);
+      const items: ImportItem[] = Array.isArray(snap?.questions) ? snap.questions : [];
+      if (!items.length) throw new Error("Snapshot file contains no questions.");
+      if (!window.confirm(`Restore ${items.length} questions into source "${src}" from ${file.name}?`)) return;
+
+      let restored = 0;
+      for (let i = 0; i < items.length; i += CHUNK) {
+        const res = await importFn({
+          data: { qbank_id: qbankId, target_source: src, mode: "all", items: items.slice(i, i + CHUNK) },
+        });
+        restored += res.added + res.updated + res.queued;
+        setBusy(`Restored ${Math.min(i + CHUNK, items.length)} of ${items.length}…`);
+      }
+      setStatus({ kind: "ok", text: `Rollback complete: restored ${restored} questions into ${src}.` });
+      onChanged();
+    } catch (e) {
+      setStatus({ kind: "err", text: `Rollback failed: ${(e as Error).message}` });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const stageMediaFiles = async (fileList: FileList) => {
+    const files = Array.from(fileList).filter((f) => /\.(png|jpe?g|gif|webp|svg|mp4)$/i.test(f.name));
+    if (!files.length) {
+      setStatus({ kind: "err", text: "No supported media files (.png, .jpg, .gif, .webp, .svg, .mp4) selected." });
+      return;
+    }
+    setBusy(`Comparing ${files.length} media files against existing storage…`);
+    setStatus(null);
+    setPreviewFile(null);
+    try {
+      const res = await compareMediaFn({
+        data: {
+          qbank_id: qbankId,
+          files: files.map((f) => ({ name: f.name, size_bytes: f.size })),
+        },
+      });
+      const fileMap = new Map<string, File>();
+      files.forEach((f, idx) => {
+        const safeName = res.rows[idx]?.name ?? f.name;
+        fileMap.set(safeName, f);
+      });
+      setStagedMedia({ files, fileMap, rows: res.rows });
+    } catch (e) {
+      setStatus({ kind: "err", text: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const uploadMediaFiltered = async (filter: "new" | "better" | "all") => {
+    if (!stagedMedia) return;
+    const targets = stagedMedia.rows.filter((r) => {
+      if (filter === "new") return r.status === "new";
+      if (filter === "better") return r.status === "new" || r.status === "larger";
+      return true;
+    });
+    if (!targets.length) {
+      setStatus({ kind: "ok", text: "No files match the selected upload filter." });
+      return;
+    }
+    setBusy(`Uploading 0 / ${targets.length} media files…`);
+    setStatus(null);
+    let okCount = 0;
+    const failed: string[] = [];
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const row = targets[i];
+        const file = stagedMedia.fileMap.get(row.name);
+        if (!file) continue;
+        setBusy(`Uploading ${i + 1} / ${targets.length}: ${row.name}…`);
+        try {
+          const buf = new Uint8Array(await file.arrayBuffer());
+          let bin = "";
+          for (let j = 0; j < buf.length; j += 8192) {
+            bin += String.fromCharCode(...buf.subarray(j, j + 8192));
+          }
+          await uploadMediaFn({
+            data: { qbank_id: qbankId, filename: row.name, contentBase64: btoa(bin) },
+          });
+          okCount++;
+        } catch (err) {
+          failed.push(`${row.name}: ${(err as Error).message}`);
+        }
+      }
+      setStatus({
+        kind: failed.length ? "err" : "ok",
+        text: failed.length
+          ? `Uploaded ${okCount}/${targets.length} media files. ${failed.length} failed (${failed[0]}).`
+          : `Uploaded ${okCount} media file${okCount === 1 ? "" : "s"} to Supabase Storage.`,
+      });
+      setStagedMedia(null);
+      setPreviewFile(null);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const mediaCounts = stagedMedia
+    ? {
+        new: stagedMedia.rows.filter((r) => r.status === "new").length,
+        larger: stagedMedia.rows.filter((r) => r.status === "larger").length,
+        same: stagedMedia.rows.filter((r) => r.status === "same").length,
+        smaller: stagedMedia.rows.filter((r) => r.status === "smaller").length,
+      }
+    : null;
+
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <FileSearch className="h-4 w-4" /> Import, export and check for missing questions
+          <FileSearch className="h-4 w-4" /> Source-Scoped Importer, Backup &amp; Media Quality Comparator
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={doExport} disabled={busy !== null}>
-            <Download className="h-4 w-4 mr-1" /> Download all questions
-          </Button>
+        <AdminStatusBanner status={status} onDismiss={() => setStatus(null)} />
+
+        {/* Target Source + Offset + Actions */}
+        <div className="flex flex-wrap gap-3 items-end">
+          <div>
+            <Label className="text-xs">Target source (isolated)</Label>
+            <select
+              value={targetSource}
+              onChange={(e) => { setTargetSource(e.target.value); setStaged(null); }}
+              className="border rounded h-9 px-2 text-sm block bg-background"
+            >
+              {SOURCE_PRESETS.map((s) => (
+                <option key={s.value} value={s.value}>{s.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="w-32">
+            <Label className="text-xs">ID offset (optional)</Label>
+            <Input
+              value={offsetInput}
+              onChange={(e) => setOffsetInput(e.target.value)}
+              placeholder="Auto (e.g. 800000)"
+              className="h-9 text-xs"
+            />
+          </div>
+
           <input
             ref={fileRef}
             type="file"
             accept="application/json,.json"
             className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ""; }}
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) readQuestionFile(f); e.target.value = ""; }}
           />
-          <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={busy !== null}>
-            <Upload className="h-4 w-4 mr-1" /> Choose an updated file
+          <Button variant="default" size="sm" onClick={() => fileRef.current?.click()} disabled={busy !== null}>
+            <Upload className="h-4 w-4 mr-1.5" /> Analyze Questions JSON
+          </Button>
+
+          <input
+            ref={mediaRef}
+            type="file"
+            multiple
+            accept="image/*,video/mp4"
+            className="hidden"
+            onChange={(e) => { if (e.target.files?.length) stageMediaFiles(e.target.files); e.target.value = ""; }}
+          />
+          <Button variant="secondary" size="sm" onClick={() => mediaRef.current?.click()} disabled={busy !== null}>
+            <ImageIcon className="h-4 w-4 mr-1.5" /> Compare &amp; Upload Media
+          </Button>
+
+          <Button variant="outline" size="sm" onClick={() => doSourceBackup(targetSource)} disabled={busy !== null}>
+            <ShieldCheck className="h-4 w-4 mr-1.5" /> Backup {targetSource}
+          </Button>
+
+          <input
+            ref={rollbackRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) runRollback(f); e.target.value = ""; }}
+          />
+          <Button variant="outline" size="sm" onClick={() => rollbackRef.current?.click()} disabled={busy !== null}>
+            <RotateCcw className="h-4 w-4 mr-1.5" /> Rollback Snapshot
+          </Button>
+
+          <Button variant="ghost" size="sm" onClick={doExportAll} disabled={busy !== null}>
+            <Download className="h-4 w-4 mr-1.5" /> Export All
           </Button>
         </div>
 
         <p className="text-xs text-muted-foreground">
-          Download the current questions as a file, or pick a newer file to see exactly which
-          question numbers are not in this course yet — then add them in one go.
+          All analysis &amp; updates are locked strictly to <strong>{targetSource}</strong> (never modifies <code>main</code> or other sources).
+          A backup snapshot of <strong>{targetSource}</strong> is downloaded automatically before any import writes.
         </p>
 
-        {busy && <div className="text-sm text-muted-foreground">{busy}</div>}
+        {busy && <div className="text-xs font-medium text-primary">{busy}</div>}
 
-        {report && (
-          <div className="border rounded-md p-4 space-y-3">
-            <div className="text-sm">
-              <span className="font-medium">{report.fileName}</span> — {report.items.length} questions in the file,{" "}
-              {report.present.length} already here,{" "}
-              <span className={report.missing.length ? "text-destructive font-medium" : ""}>
-                {report.missing.length} missing
-              </span>
-              .
+        {/* Dry-Run Question Analysis Report */}
+        {staged && (
+          <div className="border rounded-lg p-4 space-y-3 bg-muted/20">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-medium">
+                Dry-Run Report: <span className="font-mono">{staged.fileName}</span> →{" "}
+                <span className="rounded bg-primary/15 px-1.5 py-0.5 text-xs text-primary">{staged.analysis.targetSource}</span>
+              </div>
+              <div className="text-xs text-muted-foreground">
+                Applied ID offset: <span className="font-mono font-semibold">+{staged.analysis.appliedOffset}</span>
+              </div>
             </div>
 
-            {report.missing.length > 0 && (
-              <div className="text-xs font-mono max-h-32 overflow-auto bg-muted/40 rounded p-2">
-                {report.missing.map((id) => `#${id}`).join("  ")}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <StatBox label="Incoming" value={staged.analysis.totalIncoming} />
+              <StatBox label="Matched (ID / Offset)" value={staged.analysis.matchedById + staged.analysis.matchedByOffset} />
+              <StatBox label="Matched (Stem Text)" value={staged.analysis.matchedByText} />
+              <StatBox label="New Questions" value={staged.analysis.newQuestions} />
+              <StatBox label="Duplicate IDs" value={staged.analysis.duplicateIncomingIds.length} warn={staged.analysis.duplicateIncomingIds.length > 0} />
+              <StatBox label="Cross-Source Conflicts" value={staged.analysis.crossSourceConflicts.length} warn={staged.analysis.crossSourceConflicts.length > 0} />
+              <StatBox label="Media Present" value={staged.analysis.presentMediaRefs} />
+              <StatBox label="Media Missing" value={staged.analysis.missingMediaRefs.length} warn={staged.analysis.missingMediaRefs.length > 0} />
+            </div>
+
+            {staged.analysis.crossSourceConflicts.length > 0 && (
+              <div className="rounded border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive space-y-1">
+                <div className="font-semibold flex items-center gap-1">
+                  <AlertTriangle className="h-3.5 w-3.5" /> Cross-source ID conflicts detected (writes blocked for safety):
+                </div>
+                <div className="font-mono">
+                  {staged.analysis.crossSourceConflicts.slice(0, 10).map((c) => `#${c.resolvedId} (${c.existingSource})`).join(", ")}
+                </div>
               </div>
             )}
 
+            {staged.analysis.missingMediaRefs.length > 0 && (
+              <div className="text-xs space-y-1">
+                <div className="font-medium text-amber-600 dark:text-amber-400">
+                  Missing media references ({staged.analysis.missingMediaRefs.length}):
+                </div>
+                <div className="font-mono max-h-24 overflow-auto bg-background border rounded p-2">
+                  {staged.analysis.missingMediaRefs.slice(0, 40).map((m, idx) => (
+                    <div key={`${m.questionId}-${m.filename}-${idx}`}>Q#{m.questionId} → {m.filename}</div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button
+                size="sm"
+                onClick={() => runImport("missing")}
+                disabled={busy !== null || staged.analysis.newQuestions === 0 || staged.analysis.crossSourceConflicts.length > 0}
+              >
+                Backup &amp; Add {staged.analysis.newQuestions} New Only
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => runImport("all")}
+                disabled={busy !== null || staged.analysis.crossSourceConflicts.length > 0}
+              >
+                Backup &amp; Update Matched + Add New ({staged.analysis.uniqueIncoming})
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setStaged(null)} disabled={busy !== null}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Media Quality Comparator & Bulk Uploader */}
+        {stagedMedia && mediaCounts && (
+          <div className="border rounded-lg p-4 space-y-3 bg-muted/20">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-medium flex items-center gap-2">
+                <ImageIcon className="h-4 w-4" /> Media Quality Comparison ({stagedMedia.rows.length} files selected)
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="rounded bg-blue-500/15 px-2 py-0.5 text-blue-700 dark:text-blue-300">{mediaCounts.new} new</span>
+                <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">{mediaCounts.larger} larger / higher quality</span>
+                <span className="rounded bg-muted px-2 py-0.5 text-muted-foreground">{mediaCounts.same} same size</span>
+                <span className="rounded bg-amber-500/15 px-2 py-0.5 text-amber-700 dark:text-amber-300">{mediaCounts.smaller} smaller</span>
+              </div>
+            </div>
+
+            {previewFile && (
+              <div className="grid sm:grid-cols-2 gap-3 border rounded-md p-3 bg-background">
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-muted-foreground">
+                    Existing on Website ({previewFile.row.existing_size ? `${Math.round(previewFile.row.existing_size / 1024)} KB` : "None"})
+                  </div>
+                  {previewFile.row.existing_url ? (
+                    <img src={previewFile.row.existing_url} alt="Existing" className="max-h-56 rounded border object-contain mx-auto" />
+                  ) : (
+                    <div className="h-32 flex items-center justify-center text-xs text-muted-foreground border rounded">Not stored yet</div>
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    New File ({Math.round(previewFile.row.incoming_size / 1024)} KB)
+                  </div>
+                  <img src={previewFile.localUrl} alt="New" className="max-h-56 rounded border object-contain mx-auto" />
+                </div>
+              </div>
+            )}
+
+            <div className="divide-y border rounded-md max-h-52 overflow-y-auto bg-background text-xs">
+              {stagedMedia.rows.slice(0, 120).map((r) => (
+                <div key={r.name} className="flex items-center gap-2 px-2.5 py-1.5">
+                  <span className="font-mono flex-1 truncate">{r.name}</span>
+                  <span className="text-muted-foreground whitespace-nowrap">
+                    {r.existing_size != null ? `${Math.round(r.existing_size / 1024)} KB → ` : ""}
+                    <strong>{Math.round(r.incoming_size / 1024)} KB</strong>
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                      r.status === "new"
+                        ? "bg-blue-500/15 text-blue-700 dark:text-blue-300"
+                        : r.status === "larger"
+                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          : r.status === "smaller"
+                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                            : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {r.status}
+                  </span>
+                  {/\.(png|jpe?g|gif|webp|svg)$/i.test(r.name) && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-1.5"
+                      onClick={() => {
+                        const f = stagedMedia.fileMap.get(r.name);
+                        if (f) setPreviewFile({ row: r, localUrl: URL.createObjectURL(f) });
+                      }}
+                      title="Compare Old vs New"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+
             <div className="flex flex-wrap gap-2">
               <Button
-                onClick={() => runImport("missing")}
-                disabled={busy !== null || !report.missing.length}
+                size="sm"
+                onClick={() => uploadMediaFiltered("better")}
+                disabled={busy !== null || (mediaCounts.new + mediaCounts.larger) === 0}
               >
-                Add the {report.missing.length} missing question{report.missing.length === 1 ? "" : "s"}
+                Upload New &amp; Larger Only ({mediaCounts.new + mediaCounts.larger})
               </Button>
-              <Button variant="secondary" onClick={() => runImport("all")} disabled={busy !== null}>
-                Add missing and overwrite the rest
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => uploadMediaFiltered("new")}
+                disabled={busy !== null || mediaCounts.new === 0}
+              >
+                Upload New Only ({mediaCounts.new})
               </Button>
-              <Button variant="ghost" onClick={() => setReport(null)} disabled={busy !== null}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => uploadMediaFiltered("all")}
+                disabled={busy !== null}
+              >
+                Overwrite All ({stagedMedia.rows.length})
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => { setStagedMedia(null); setPreviewFile(null); }}
+                disabled={busy !== null}
+              >
                 Cancel
               </Button>
             </div>
@@ -194,5 +628,16 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function StatBox({ label, value, warn }: { label: string; value: number; warn?: boolean }) {
+  return (
+    <div className={`rounded border px-2.5 py-1.5 bg-background ${warn ? "border-amber-500/50" : ""}`}>
+      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className={`text-base font-bold ${warn ? "text-amber-600 dark:text-amber-400" : ""}`}>
+        {value.toLocaleString()}
+      </div>
+    </div>
   );
 }

@@ -1,0 +1,280 @@
+/**
+ * Pure matching, duplicate detection, and media-reference extraction helpers
+ * for the StepFighter QBank Importer.
+ *
+ * Supports 3-tier matching scoped strictly to a target source (e.g. "SA1"):
+ *   1. Exact ID match inside targetSource
+ *   2. ID + offset match inside targetSource (e.g. +800000 for SA1/SA2/SA3)
+ *   3. Normalized question stem text match inside targetSource
+ */
+
+export type IncomingQuestion = {
+  id: number;
+  title?: string | null;
+  question: string;
+  explanation?: string | null;
+  correct_answer?: number | null;
+  media_name?: string | null;
+  other_medias?: string | null;
+  source?: string | null;
+  subject_id?: number | null;
+  system_id?: number | null;
+  answers?: { answer_index: number; answer_text: string }[];
+};
+
+export type ExistingSourceQuestion = {
+  id: number;
+  source: string;
+  question: string;
+  media_name: string | null;
+  other_medias: string | null;
+};
+
+export type MatchKind = "exact_id" | "offset_id" | "stem_text" | "new";
+
+export type MatchedImportRow = {
+  incomingId: number;
+  resolvedId: number;
+  matchKind: MatchKind;
+  conflictSource?: string;
+  mediaRefs: string[];
+  missingMedia: string[];
+};
+
+export type ImportAnalysisReport = {
+  targetSource: string;
+  appliedOffset: number;
+  totalIncoming: number;
+  uniqueIncoming: number;
+  duplicateIncomingIds: number[];
+  matchedById: number;
+  matchedByOffset: number;
+  matchedByText: number;
+  newQuestions: number;
+  crossSourceConflicts: { incomingId: number; resolvedId: number; existingSource: string }[];
+  totalMediaRefs: number;
+  presentMediaRefs: number;
+  missingMediaRefs: { questionId: number; filename: string }[];
+  rows: MatchedImportRow[];
+};
+
+/** Normalize HTML question stem into a stable plain-text fingerprint for text matching. */
+export function normalizeStem(html: string | null | undefined): string {
+  if (!html) return "";
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&quot;/gi, '"')
+    .replace(/&amp;/gi, "&")
+    .replace(/[^a-z0-9]+/gi, " ")
+    .trim()
+    .toLowerCase()
+    .slice(0, 260);
+}
+
+/** Extract all referenced media filenames from media_name, other_medias, and inline <img>/<video> tags. */
+export function extractMediaRefs(item: {
+  media_name?: string | null;
+  other_medias?: string | null;
+  question?: string | null;
+  explanation?: string | null;
+}): string[] {
+  const out = new Set<string>();
+  const add = (raw: string | null | undefined) => {
+    const clean = (raw ?? "").trim();
+    if (!clean || /^https?:\/\//i.test(clean) || /^data:/i.test(clean)) return;
+    const base = clean.split("/").pop()?.split("?")[0]?.trim();
+    if (base && /\.[a-z0-9]{2,5}$/i.test(base)) out.add(base);
+  };
+
+  add(item.media_name);
+  if (item.other_medias) {
+    for (const part of item.other_medias.split(",")) add(part);
+  }
+
+  const tagRe = /(?:src|href)=["']([^"']+\.(?:png|jpe?g|gif|webp|svg|mp4|mp3|wav))["']/gi;
+  for (const html of [item.question, item.explanation]) {
+    if (!html) continue;
+    tagRe.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = tagRe.exec(html)) !== null) add(m[1]);
+  }
+  return Array.from(out);
+}
+
+/**
+ * Auto-detect an integer ID offset (e.g. 800000 for SA1) when incoming IDs don't
+ * directly overlap with existing target-source IDs.
+ */
+export function detectIdOffset(
+  incomingIds: number[],
+  existingSourceIds: Set<number>,
+  explicitOffset?: number | null,
+): number {
+  if (typeof explicitOffset === "number" && Number.isFinite(explicitOffset)) {
+    return explicitOffset;
+  }
+  if (!incomingIds.length || !existingSourceIds.size) return 0;
+
+  // Compare direct hits against common StepFighter source offsets (e.g. +800000 for SA1/SA2/SA3)
+  const directHits = incomingIds.filter((id) => existingSourceIds.has(id)).length;
+  if (directHits >= Math.ceil(incomingIds.length * 0.5)) return 0;
+
+  const candidates = [800000, 700000, 900000, 1000000, 500000, 600000, 200000, 100000];
+  let bestOffset = 0;
+  let bestHits = directHits;
+  for (const off of candidates) {
+    const hits = incomingIds.filter((id) => existingSourceIds.has(id + off)).length;
+    if (hits > bestHits) {
+      bestHits = hits;
+      bestOffset = off;
+    }
+  }
+  return bestOffset;
+}
+
+/**
+ * Run a full, deterministic dry-run analysis of incoming questions against a target source.
+ */
+export function analyzeImportItems(params: {
+  targetSource: string;
+  incoming: IncomingQuestion[];
+  existingInTargetSource: ExistingSourceQuestion[];
+  otherSourceIdMap: Map<number, string>;
+  storedMediaNames: Set<string>;
+  uploadedMediaNames?: Set<string>;
+  explicitOffset?: number | null;
+}): ImportAnalysisReport {
+  const {
+    targetSource,
+    incoming,
+    existingInTargetSource,
+    otherSourceIdMap,
+    storedMediaNames,
+    uploadedMediaNames,
+    explicitOffset,
+  } = params;
+
+  // 1. Detect duplicate incoming IDs (keep last occurrence for resolution, report all duplicates)
+  const seenIncoming = new Set<number>();
+  const dupSet = new Set<number>();
+  const deduped: IncomingQuestion[] = [];
+  for (const item of incoming) {
+    if (seenIncoming.has(item.id)) {
+      dupSet.add(item.id);
+    } else {
+      seenIncoming.add(item.id);
+      deduped.push(item);
+    }
+  }
+
+  // 2. Build lookup indexes for targetSource
+  const targetIdSet = new Set<number>();
+  const stemToTargetId = new Map<string, number>();
+  for (const ex of existingInTargetSource) {
+    targetIdSet.add(ex.id);
+    const norm = normalizeStem(ex.question);
+    if (norm.length >= 25 && !stemToTargetId.has(norm)) {
+      stemToTargetId.set(norm, ex.id);
+    }
+  }
+
+  // 3. Determine ID offset
+  const appliedOffset = detectIdOffset(
+    deduped.map((i) => i.id),
+    targetIdSet,
+    explicitOffset,
+  );
+
+  // 4. Lowercased media lookup (existing stored + newly staged upload files)
+  const availableMedia = new Set<string>();
+  for (const m of storedMediaNames) availableMedia.add(m.toLowerCase());
+  if (uploadedMediaNames) {
+    for (const m of uploadedMediaNames) availableMedia.add(m.toLowerCase());
+  }
+
+  let matchedById = 0;
+  let matchedByOffset = 0;
+  let matchedByText = 0;
+  let newQuestions = 0;
+  const crossSourceConflicts: { incomingId: number; resolvedId: number; existingSource: string }[] = [];
+  const missingMediaRefs: { questionId: number; filename: string }[] = [];
+  let totalMediaRefs = 0;
+  let presentMediaRefs = 0;
+  const rows: MatchedImportRow[] = [];
+
+  for (const item of deduped) {
+    let resolvedId = item.id + appliedOffset;
+    let matchKind: MatchKind = "new";
+
+    if (targetIdSet.has(item.id)) {
+      resolvedId = item.id;
+      matchKind = "exact_id";
+      matchedById++;
+    } else if (appliedOffset !== 0 && targetIdSet.has(item.id + appliedOffset)) {
+      resolvedId = item.id + appliedOffset;
+      matchKind = "offset_id";
+      matchedByOffset++;
+    } else {
+      const norm = normalizeStem(item.question);
+      const textHit = norm.length >= 25 ? stemToTargetId.get(norm) : undefined;
+      if (textHit !== undefined) {
+        resolvedId = textHit;
+        matchKind = "stem_text";
+        matchedByText++;
+      } else {
+        newQuestions++;
+      }
+    }
+
+    const conflictSource = otherSourceIdMap.get(resolvedId);
+    if (conflictSource && conflictSource !== targetSource) {
+      crossSourceConflicts.push({
+        incomingId: item.id,
+        resolvedId,
+        existingSource: conflictSource,
+      });
+    }
+
+    const mediaRefs = extractMediaRefs(item);
+    const missingMedia: string[] = [];
+    for (const ref of mediaRefs) {
+      totalMediaRefs++;
+      if (availableMedia.has(ref.toLowerCase())) {
+        presentMediaRefs++;
+      } else {
+        missingMedia.push(ref);
+        missingMediaRefs.push({ questionId: resolvedId, filename: ref });
+      }
+    }
+
+    rows.push({
+      incomingId: item.id,
+      resolvedId,
+      matchKind,
+      conflictSource,
+      mediaRefs,
+      missingMedia,
+    });
+  }
+
+  return {
+    targetSource,
+    appliedOffset,
+    totalIncoming: incoming.length,
+    uniqueIncoming: deduped.length,
+    duplicateIncomingIds: Array.from(dupSet).sort((a, b) => a - b),
+    matchedById,
+    matchedByOffset,
+    matchedByText,
+    newQuestions,
+    crossSourceConflicts,
+    totalMediaRefs,
+    presentMediaRefs,
+    missingMediaRefs,
+    rows,
+  };
+}

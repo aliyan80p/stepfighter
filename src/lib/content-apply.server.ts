@@ -102,15 +102,34 @@ async function applyQuestion(admin: any, p: any) {
 async function applyImport(admin: any, p: any): Promise<{ added: number; updated: number; skipped: number }> {
   const items: any[] = p.items ?? [];
   if (!items.length) return { added: 0, updated: 0, skipped: 0 };
+  const targetSource: string | null = typeof p.target_source === "string" && p.target_source.trim()
+    ? p.target_source.trim()
+    : null;
 
   const ids = items.map((i) => Number(i.id));
   const { data: existingRows, error: exErr } = await admin
     .from("questions")
-    .select("id")
+    .select("id, source")
     .eq("qbank_id", p.qbank_id)
     .in("id", ids);
   if (exErr) throw internalError(exErr);
-  const existing = new Set((existingRows ?? []).map((r: any) => r.id as number));
+  const existingSourceById = new Map<number, string>(
+    (existingRows ?? []).map((r: any) => [r.id as number, (r.source as string) ?? "main"]),
+  );
+  const existing = new Set<number>(existingSourceById.keys());
+
+  // Safety guard: when target_source is specified (e.g. SA1), NEVER overwrite a question belonging to another source
+  if (targetSource) {
+    const conflicts = ids.filter((id) => {
+      const s = existingSourceById.get(id);
+      return s !== undefined && s !== targetSource;
+    });
+    if (conflicts.length) {
+      throw new Error(
+        `Blocked cross-source overwrite: IDs ${conflicts.slice(0, 5).join(", ")} already belong to another source (not ${targetSource}).`,
+      );
+    }
+  }
 
   const toWrite = items.filter((i) => p.mode === "all" || !existing.has(Number(i.id)));
   const skipped = items.length - toWrite.length;
@@ -125,7 +144,7 @@ async function applyImport(admin: any, p: any): Promise<{ added: number; updated
     correct_answer: i.correct_answer ?? null,
     media_name: i.media_name ?? null,
     other_medias: i.other_medias ?? null,
-    source: i.source ?? "main",
+    source: targetSource ?? i.source ?? "main",
     subject_id: i.subject_id ?? null,
     system_id: i.system_id ?? null,
   }));
