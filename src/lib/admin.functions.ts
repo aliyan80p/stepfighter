@@ -1081,11 +1081,11 @@ function applyOffsetHighlightsToHtml(rawHtml: string, rawSpans: OffsetHighlight[
   const plainLen = plain.length;
   if (plainLen === 0) return null;
 
-  // Auto-detect small shift (-1 vs 0) by word-boundary alignment score
+  // Auto-detect small shift (-4..+4) by word-boundary alignment score (tie-break toward smallest |shift|)
   const isWordChar = (c: string | undefined) => !!c && /[A-Za-z0-9]/.test(c);
   const scoreShift = (shift: number) => {
     let score = 0;
-    for (const sp of rawSpans.slice(0, 12)) {
+    for (const sp of rawSpans.slice(0, 20)) {
       const s = sp.start + shift;
       const e = sp.end + shift;
       if (s < 0 || e > plainLen || s >= e) continue;
@@ -1094,14 +1094,47 @@ function applyOffsetHighlightsToHtml(rawHtml: string, rawSpans: OffsetHighlight[
     }
     return score;
   };
-  const shift = scoreShift(-1) > scoreShift(0) ? -1 : 0;
+  let bestShift = 0;
+  let bestScore = scoreShift(0);
+  for (const candidate of [-1, 1, -2, 2, -3, 3, -4, 4]) {
+    const sc = scoreShift(candidate);
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestShift = candidate;
+    }
+  }
+
+  // Snap a mid-word index to the nearest word boundary within +/-6 chars
+  const snapBoundary = (idx: number, preferLeft: boolean): number => {
+    if (idx <= 0 || idx >= plainLen) return idx;
+    if (!isWordChar(plain[idx - 1]) || !isWordChar(plain[idx])) return idx;
+    let left = idx;
+    while (left > 0 && idx - left <= 6 && isWordChar(plain[left - 1])) left--;
+    let right = idx;
+    while (right < plainLen && right - idx <= 6 && isWordChar(plain[right])) right++;
+    const leftOk = left === 0 || !isWordChar(plain[left - 1]);
+    const rightOk = right === plainLen || !isWordChar(plain[right]);
+    if (leftOk && rightOk) {
+      const dl = idx - left;
+      const dr = right - idx;
+      if (dl === dr) return preferLeft ? left : right;
+      return dl < dr ? left : right;
+    }
+    if (leftOk) return left;
+    if (rightOk) return right;
+    return idx;
+  };
 
   // Paint character-level color array (later spans override earlier ones on overlap)
   const colorAt: (string | null)[] = new Array(plainLen).fill(null);
   let anyPainted = false;
   for (const sp of rawSpans) {
-    const s = Math.max(0, Math.min(plainLen, sp.start + shift));
-    const e = Math.max(s, Math.min(plainLen, sp.end + shift));
+    let s = Math.max(0, Math.min(plainLen, sp.start + bestShift));
+    let e = Math.max(s, Math.min(plainLen, sp.end + bestShift));
+    s = snapBoundary(s, true);
+    e = snapBoundary(e, false);
+    while (s < e && /\s/.test(plain[s])) s++;
+    while (e > s && /\s/.test(plain[e - 1])) e--;
     if (e <= s) continue;
     const hex = FIGHTER_HL_COLORS[sp.color] ?? "#fde047";
     for (let i = s; i < e; i++) colorAt[i] = hex;
