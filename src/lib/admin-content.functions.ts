@@ -1070,12 +1070,12 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
     }
     const storedMediaNames = new Set<string>();
     const neededArr = Array.from(neededMedia);
-    for (let i = 0; i < neededArr.length; i += 400) {
+    for (let i = 0; i < neededArr.length; i += 120) {
       const { data: mRows } = await supabaseAdmin
         .from("qbank_media")
         .select("name")
         .eq("qbank_id", data.qbank_id)
-        .in("name", neededArr.slice(i, i + 400));
+        .in("name", neededArr.slice(i, i + 120));
       for (const r of mRows ?? []) storedMediaNames.add(r.name as string);
     }
 
@@ -1160,12 +1160,12 @@ export const compareMediaBatch = createServerFn({ method: "POST" })
 
     const cleanNames = data.files.map((f) => f.name.replace(/[^\w.\-]/g, "_"));
     const existingMap = new Map<string, number | null>();
-    for (let i = 0; i < cleanNames.length; i += 400) {
+    for (let i = 0; i < cleanNames.length; i += 120) {
       const { data: mRows, error } = await supabaseAdmin
         .from("qbank_media")
         .select("name, size_bytes")
         .eq("qbank_id", data.qbank_id)
-        .in("name", cleanNames.slice(i, i + 400));
+        .in("name", cleanNames.slice(i, i + 120));
       if (error) throw internalError(error);
       for (const r of mRows ?? []) {
         existingMap.set((r.name as string).toLowerCase(), (r.size_bytes as number | null) ?? null);

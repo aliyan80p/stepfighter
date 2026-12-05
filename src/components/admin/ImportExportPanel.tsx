@@ -313,18 +313,28 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     setStatus(null);
     setPreviewFile(null);
     try {
-      const res = await compareMediaFn({
-        data: {
-          qbank_id: qbankId,
-          files: files.map((f) => ({ name: f.name, size_bytes: f.size })),
-        },
-      });
+      const allRows: MediaCompareRow[] = [];
+      const COMPARE_CHUNK = 200;
+      for (let i = 0; i < files.length; i += COMPARE_CHUNK) {
+        const slice = files.slice(i, i + COMPARE_CHUNK);
+        setMediaBusy(`Comparing ${Math.min(i + slice.length, files.length)} / ${files.length} media files…`);
+        const res = await compareMediaFn({
+          data: {
+            qbank_id: qbankId,
+            files: slice.map((f) => ({ name: f.name, size_bytes: f.size })),
+          },
+        });
+        if (!res || !Array.isArray(res.rows)) {
+          throw new Error("Server returned an empty comparison response — please refresh and try again.");
+        }
+        allRows.push(...res.rows);
+      }
       const fileMap = new Map<string, File>();
       files.forEach((f, idx) => {
-        const safeName = res.rows[idx]?.name ?? f.name;
+        const safeName = allRows[idx]?.name ?? f.name;
         fileMap.set(safeName, f);
       });
-      setStagedMedia({ files, fileMap, rows: res.rows });
+      setStagedMedia({ files, fileMap, rows: allRows });
     } catch (e) {
       setStatus({ kind: "err", text: (e as Error).message });
     } finally {
