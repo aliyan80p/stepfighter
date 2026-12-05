@@ -1012,7 +1012,21 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
     const targetSource = data.target_source.trim();
     if (!targetSource) throw new Error("Target source is required (e.g. SA1)");
 
-    // 1. Load existing questions in target_source (paginated, only needed columns)
+    // 1. Check how many questions exist in target_source first so we stay fast & low-memory
+    const { count: targetCount, error: cntErr } = await supabaseAdmin
+      .from("questions")
+      .select("id", { count: "exact", head: true })
+      .eq("qbank_id", data.qbank_id)
+      .eq("source", targetSource);
+    if (cntErr) throw internalError(cntErr);
+    const totalTarget = targetCount ?? 0;
+    // Only pull full question/explanation HTML for small sources (<= 600 rows, e.g. SA1/SA2/SA3/NBME/CMS).
+    // For huge banks (main / AMB_main = 3,500-4,100 rows), pull lightweight metadata only so Worker RAM stays tiny!
+    const includeFullText = totalTarget <= 600;
+    const selectCols = includeFullText
+      ? "id, source, question, explanation, correct_answer, media_name, other_medias, ppl_taken, corr_taken"
+      : "id, source, correct_answer, media_name, other_medias, ppl_taken, corr_taken";
+
     const existingInTargetSource: {
       id: number;
       source: string;
@@ -1024,42 +1038,75 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
       ppl_taken: number | null;
       corr_taken: number | null;
     }[] = [];
-    for (let from = 0; from < 25000; from += 1000) {
-      const { data: rows, error } = await supabaseAdmin
-        .from("questions")
-        .select("id, source, question, explanation, correct_answer, media_name, other_medias, ppl_taken, corr_taken")
-        .eq("qbank_id", data.qbank_id)
-        .eq("source", targetSource)
-        .order("id")
-        .range(from, from + 999);
-      if (error) throw internalError(error);
-      if (!rows?.length) break;
-      existingInTargetSource.push(...(rows as any));
-      if (rows.length < 1000) break;
-    }
 
-    // 2. Check cross-source conflicts for candidate IDs (raw + common offsets)
-    const candidateIds = new Set<number>();
-    const offsetsToCheck = [0, 800000, ...(typeof data.explicit_offset === "number" ? [data.explicit_offset] : [])];
-    for (const item of data.items) {
-      for (const off of offsetsToCheck) candidateIds.add(item.id + off);
-    }
-    const otherSourceIdMap = new Map<number, string>();
-    const candArr = Array.from(candidateIds);
-    for (let i = 0; i < candArr.length; i += 500) {
-      const { data: rows } = await supabaseAdmin
-        .from("questions")
-        .select("id, source")
-        .eq("qbank_id", data.qbank_id)
-        .in("id", candArr.slice(i, i + 500));
-      for (const r of rows ?? []) {
-        if ((r.source as string) !== targetSource) {
-          otherSourceIdMap.set(r.id as number, (r.source as string) ?? "main");
+    if (totalTarget > 0) {
+      const offsets: number[] = [];
+      for (let from = 0; from < totalTarget; from += 1000) offsets.push(from);
+      const pages = await Promise.all(
+        offsets.map(async (from) => {
+          const { data: rows, error } = await supabaseAdmin
+            .from("questions")
+            .select(selectCols)
+            .eq("qbank_id", data.qbank_id)
+            .eq("source", targetSource)
+            .order("id")
+            .range(from, from + 999);
+          if (error) throw internalError(error);
+          return (rows ?? []) as any[];
+        }),
+      );
+      for (const page of pages) {
+        for (const r of page) {
+          existingInTargetSource.push({
+            id: r.id as number,
+            source: r.source as string,
+            question: (r.question as string) ?? "",
+            explanation: (r.explanation as string | null) ?? null,
+            correct_answer: (r.correct_answer as number | null) ?? null,
+            media_name: (r.media_name as string | null) ?? null,
+            other_medias: (r.other_medias as string | null) ?? null,
+            ppl_taken: (r.ppl_taken as number | null) ?? null,
+            corr_taken: (r.corr_taken as number | null) ?? null,
+          });
         }
       }
     }
 
-    // 3. Look up ONLY the media filenames actually referenced by incoming items (stays well under Cloudflare 50-subrequest limit)
+    // 2. Check cross-source conflicts in parallel (only for IDs not already in targetSource)
+    const targetIdSet = new Set(existingInTargetSource.map((r) => r.id));
+    const candidateIds = new Set<number>();
+    const offsetsToCheck = [0, 800000, ...(typeof data.explicit_offset === "number" ? [data.explicit_offset] : [])];
+    for (const item of data.items) {
+      for (const off of offsetsToCheck) {
+        const cid = item.id + off;
+        if (!targetIdSet.has(cid)) candidateIds.add(cid);
+      }
+    }
+    const otherSourceIdMap = new Map<number, string>();
+    const candArr = Array.from(candidateIds);
+    const candChunks: number[][] = [];
+    for (let i = 0; i < candArr.length; i += 500) candChunks.push(candArr.slice(i, i + 500));
+    if (candChunks.length > 0 && candChunks.length <= 16) {
+      const conflictPages = await Promise.all(
+        candChunks.map(async (chunk) => {
+          const { data: rows } = await supabaseAdmin
+            .from("questions")
+            .select("id, source")
+            .eq("qbank_id", data.qbank_id)
+            .in("id", chunk);
+          return rows ?? [];
+        }),
+      );
+      for (const page of conflictPages) {
+        for (const r of page) {
+          if ((r.source as string) !== targetSource) {
+            otherSourceIdMap.set(r.id as number, (r.source as string) ?? "main");
+          }
+        }
+      }
+    }
+
+    // 3. Look up referenced media filenames in parallel (capped to stay well under Cloudflare 50-subrequest limit)
     const neededMedia = new Set<string>();
     for (const item of data.items) {
       const refs = item.pre_extracted_media ?? extractMediaRefs(item);
@@ -1070,13 +1117,44 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
     }
     const storedMediaNames = new Set<string>();
     const neededArr = Array.from(neededMedia);
-    for (let i = 0; i < neededArr.length; i += 120) {
-      const { data: mRows } = await supabaseAdmin
+    const mediaChunks: string[][] = [];
+    for (let i = 0; i < neededArr.length; i += 150) mediaChunks.push(neededArr.slice(i, i + 150));
+    if (mediaChunks.length > 0 && mediaChunks.length <= 20) {
+      const mediaPages = await Promise.all(
+        mediaChunks.map(async (chunk) => {
+          const { data: mRows } = await supabaseAdmin
+            .from("qbank_media")
+            .select("name")
+            .eq("qbank_id", data.qbank_id)
+            .in("name", chunk);
+          return mRows ?? [];
+        }),
+      );
+      for (const page of mediaPages) {
+        for (const r of page) storedMediaNames.add(r.name as string);
+      }
+    } else if (mediaChunks.length > 20) {
+      // Fallback for huge banks with 3,000+ media refs: paginate qbank_media in parallel (fewer queries)
+      const { count: mCount } = await supabaseAdmin
         .from("qbank_media")
-        .select("name")
-        .eq("qbank_id", data.qbank_id)
-        .in("name", neededArr.slice(i, i + 120));
-      for (const r of mRows ?? []) storedMediaNames.add(r.name as string);
+        .select("name", { count: "exact", head: true })
+        .eq("qbank_id", data.qbank_id);
+      const totalM = Math.min(mCount ?? 0, 20000);
+      const mOffsets: number[] = [];
+      for (let from = 0; from < totalM; from += 1000) mOffsets.push(from);
+      const mPages = await Promise.all(
+        mOffsets.map(async (from) => {
+          const { data: mRows } = await supabaseAdmin
+            .from("qbank_media")
+            .select("name")
+            .eq("qbank_id", data.qbank_id)
+            .range(from, from + 999);
+          return mRows ?? [];
+        }),
+      );
+      for (const page of mPages) {
+        for (const r of page) storedMediaNames.add(r.name as string);
+      }
     }
 
     return analyzeImportItems({

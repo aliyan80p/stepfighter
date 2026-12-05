@@ -128,7 +128,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   };
 
   const readQuestionFile = async (file: File) => {
-    setQuestionBusy("Parsing and running dry-run analysis…");
+    setQuestionBusy(`Reading ${file.name}…`);
     setStatus(null);
     setStaged(null);
     try {
@@ -174,6 +174,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         throw new Error("Every question in the file needs a numeric id / question_id.");
       }
 
+      setQuestionBusy(`Parsed ${items.length.toLocaleString()} questions — analyzing against ${targetSource}…`);
       const explicitOffset = offsetInput.trim() !== "" && Number.isFinite(Number(offsetInput))
         ? Number(offsetInput)
         : null;
@@ -186,7 +187,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
           uploaded_media_names: stagedMedia ? stagedMedia.rows.map((r) => r.name) : [],
           items: items.map((i) => ({
             id: i.id,
-            // Send compact normalized previews (~300 chars) + pre-extracted media refs so payload stays tiny
+            // Send compact normalized previews (~260 chars) + pre-extracted media refs so payload stays tiny
             question: normalizeStem(i.question),
             explanation: i.explanation ? normalizeStem(i.explanation) : null,
             correct_answer: i.correct_answer,
@@ -200,10 +201,13 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
           })),
         },
       });
+      if (!analysis || !Array.isArray(analysis.rows)) {
+        throw new Error("Analysis returned an empty response — please refresh and try again.");
+      }
 
       setStaged({ fileName: file.name, items, analysis });
     } catch (e) {
-      setStatus({ kind: "err", text: (e as Error).message });
+      setStatus({ kind: "err", text: `Analyze failed: ${(e as Error).message}` });
     } finally {
       setQuestionBusy(null);
     }
