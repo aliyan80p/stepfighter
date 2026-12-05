@@ -49,7 +49,7 @@ function pickNum(row: Record<string, any>, keys: string[]): number | null {
 
 export async function parsePlainSqliteQuestions(
   buffer: ArrayBuffer,
-): Promise<{ items: ImportItem[]; tables: string[] }> {
+): Promise<{ items: ImportItem[]; tables: string[]; questionColumns: string[] }> {
   const SQL = await getSql();
   const db = new SQL.Database(new Uint8Array(buffer));
   try {
@@ -70,6 +70,81 @@ export async function parsePlainSqliteQuestions(
 
     const qRows = queryRows(db, `SELECT * FROM "${qTable.replace(/"/g, '""')}"`);
     if (!qRows.length) throw new Error(`Table "${qTable}" contains 0 rows.`);
+    const questionColumns = Object.keys(qRows[0] ?? {});
+
+    // Optional lookup tables for subjects, systems, topics
+    const readLookup = (names: string[], regex: RegExp): Map<number, string> => {
+      const tbl = names.map((n) => lowerMap.get(n)).find(Boolean) ?? tables.find((t) => regex.test(t));
+      const map = new Map<number, string>();
+      if (!tbl) return map;
+      try {
+        const rows = queryRows(db, `SELECT * FROM "${tbl.replace(/"/g, '""')}"`);
+        for (const r of rows) {
+          const id = pickNum(r, [
+            "id", "subject_id", "subjectid", "subid", "sub_id",
+            "system_id", "systemid", "sysid", "sys_id",
+            "topic_id", "topicid", "category_id", "catid", "division_id", "subdivision_id",
+          ]);
+          const name = pickStr(r, ["name", "title", "subject_name", "system_name", "topic_name", "label", "text"]);
+          if (id !== null && name) map.set(id, name.trim());
+        }
+      } catch {
+        // ignore unreadable optional table
+      }
+      return map;
+    };
+
+    const subjectLookup = readLookup(
+      ["subjects", "subject", "divisions", "division", "categories", "category"],
+      /^(subjects?|divisions?|categories|category)$/i,
+    );
+    const systemLookup = readLookup(
+      ["systems", "system", "subdivisions", "subdivision", "subcategories", "subcategory"],
+      /^(systems?|subdivisions?|subcategories|subcategory)$/i,
+    );
+    const topicLookup = readLookup(
+      ["topics", "topic", "concepts", "subtopics"],
+      /^(topics?|concepts?|subtopics?)$/i,
+    );
+
+    // Optional join tables (e.g. question_subjects, subject_questions, question_systems, question_topics)
+    const readJoin = (regex: RegExp, targetIdKeys: string[], targetNameKeys: string[], lookup: Map<number, string>) => {
+      const tbl = tables.find((t) => regex.test(t));
+      const out = new Map<number, { id: number | null; name: string | null }>();
+      if (!tbl) return out;
+      try {
+        const rows = queryRows(db, `SELECT * FROM "${tbl.replace(/"/g, '""')}"`);
+        for (const r of rows) {
+          const qid = pickNum(r, ["question_id", "questionid", "qid", "q_id"]);
+          if (qid === null || out.has(qid)) continue;
+          const tid = pickNum(r, targetIdKeys);
+          const tname = pickStr(r, targetNameKeys) ?? (tid !== null ? lookup.get(tid) ?? null : null);
+          if (tid !== null || tname) out.set(qid, { id: tid, name: tname });
+        }
+      } catch {
+        // ignore unreadable optional join table
+      }
+      return out;
+    };
+
+    const qSubjectJoin = readJoin(
+      /(question.*subject|subject.*question|q_subject|question.*division|question.*cat)/i,
+      ["subject_id", "subjectid", "sub_id", "subid", "division_id", "cat_id", "catid"],
+      ["subject_name", "subject", "name", "title"],
+      subjectLookup,
+    );
+    const qSystemJoin = readJoin(
+      /(question.*system|system.*question|q_system|question.*subdivision|question.*subcat)/i,
+      ["system_id", "systemid", "sys_id", "sysid", "subdivision_id", "subcat_id", "subcatid"],
+      ["system_name", "system", "name", "title"],
+      systemLookup,
+    );
+    const qTopicJoin = readJoin(
+      /(question.*topic|topic.*question|q_topic)/i,
+      ["topic_id", "topicid"],
+      ["topic_name", "topic", "name", "title"],
+      topicLookup,
+    );
 
     // Optional answers / choices table
     const aTable =
@@ -133,13 +208,38 @@ export async function parsePlainSqliteQuestions(
       if (id === null) continue;
       const stem = pickStr(r, ["question", "stem", "qtext", "question_text", "body", "text"]) ?? "";
       const explanation = pickStr(r, ["explanation", "exp", "rationale", "answer_explanation"]);
-      const title = pickStr(r, ["title", "topic", "topic_name"]);
+      const topicIdRaw = pickNum(r, ["topic_id", "topicid"]);
+      const title =
+        pickStr(r, ["title", "topic", "topic_name", "topicname", "qtitle", "q_title", "concept", "subtopic"]) ??
+        (topicIdRaw !== null ? topicLookup.get(topicIdRaw) ?? null : null) ??
+        qTopicJoin.get(id)?.name ??
+        null;
       const media_name = pickStr(r, ["media_name", "medianame", "media", "image"]);
       const other_medias = pickStr(r, ["other_medias", "othermedias", "extra_media"]);
-      const subject_id = pickNum(r, ["subject_id", "subjectid"]);
-      const system_id = pickNum(r, ["system_id", "systemid"]);
-      const subject_name = pickStr(r, ["subject_name", "subjectname", "subject"]);
-      const system_name = pickStr(r, ["system_name", "systemname", "system"]);
+
+      const rawSubjectId =
+        pickNum(r, ["subject_id", "subjectid", "sub_id", "subid", "subj_id", "subjid", "division_id", "divisionid", "category_id", "categoryid", "cat_id", "catid"]) ??
+        qSubjectJoin.get(id)?.id ??
+        null;
+      const rawSystemId =
+        pickNum(r, ["system_id", "systemid", "sys_id", "sysid", "subdivision_id", "subdivisionid", "subcategory_id", "subcategoryid", "subcat_id", "subcatid"]) ??
+        qSystemJoin.get(id)?.id ??
+        null;
+
+      const subject_name =
+        pickStr(r, ["subject_name", "subjectname", "subject", "division", "division_name", "category", "category_name"]) ??
+        (rawSubjectId !== null ? subjectLookup.get(rawSubjectId) ?? null : null) ??
+        qSubjectJoin.get(id)?.name ??
+        null;
+      const system_name =
+        pickStr(r, ["system_name", "systemname", "system", "subdivision", "subdivision_name", "subcategory", "subcategory_name"]) ??
+        (rawSystemId !== null ? systemLookup.get(rawSystemId) ?? null : null) ??
+        qSystemJoin.get(id)?.name ??
+        null;
+
+      // When subject_name/system_name is known, pass null for numeric ID so the server resolves by name against Supabase's taxonomy
+      const subject_id = subject_name ? null : rawSubjectId;
+      const system_id = system_name ? null : rawSystemId;
       const ppl_taken = pickNum(r, ["ppl_taken", "ppltaken", "people_taken", "total_taken"]);
       const corr_taken = pickNum(r, ["corr_taken", "corrtaken", "correct_taken"]);
       const question_type = pickNum(r, ["question_type", "questiontype"]);
@@ -196,7 +296,7 @@ export async function parsePlainSqliteQuestions(
       throw new Error(`Could not extract numeric question IDs from table "${qTable}".`);
     }
 
-    return { items, tables };
+    return { items, tables, questionColumns };
   } finally {
     db.close();
   }

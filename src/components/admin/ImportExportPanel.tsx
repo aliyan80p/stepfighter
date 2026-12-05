@@ -28,6 +28,13 @@ type StagedImport = {
   fileName: string;
   items: ImportItem[];
   analysis: ImportAnalysisReport;
+  detectedSchema?: {
+    tables: string[];
+    questionColumns: string[];
+    withSubject: number;
+    withSystem: number;
+    withTopic: number;
+  };
 };
 
 type StagedMedia = {
@@ -232,10 +239,14 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     setStaged(null);
     try {
       let items: ImportItem[];
+      let detectedTables: string[] = [];
+      let detectedColumns: string[] = [];
       if (/\.(db|sqlite|sqlite3)$/i.test(file.name)) {
         const buf = await file.arrayBuffer();
         const res = await parsePlainSqliteQuestions(buf);
         items = res.items.map((i) => ({ ...i, source: targetSource }));
+        detectedTables = res.tables;
+        detectedColumns = res.questionColumns;
       } else {
         const text = await file.text();
         const parsed = JSON.parse(text);
@@ -306,7 +317,22 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         throw new Error("Analysis returned an empty response — please refresh and try again.");
       }
 
-      setStaged({ fileName: file.name, items, analysis });
+      const withSubject = items.filter((i) => i.subject_id != null || Boolean(i.subject_name?.trim())).length;
+      const withSystem = items.filter((i) => i.system_id != null || Boolean(i.system_name?.trim())).length;
+      const withTopic = items.filter((i) => Boolean(i.title?.trim())).length;
+
+      setStaged({
+        fileName: file.name,
+        items,
+        analysis,
+        detectedSchema: {
+          tables: detectedTables,
+          questionColumns: detectedColumns,
+          withSubject,
+          withSystem,
+          withTopic,
+        },
+      });
     } catch (e) {
       setStatus({ kind: "err", text: `Analyze failed: ${(e as Error).message}` });
     } finally {
@@ -770,7 +796,35 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                     value={staged.analysis.diffSummary.missingExplanation}
                     warn={staged.analysis.diffSummary.missingExplanation > 0}
                   />
+                  {staged.detectedSchema && (
+                    <>
+                      <StatBox
+                        label="With Subject"
+                        value={staged.detectedSchema.withSubject}
+                        warn={staged.detectedSchema.withSubject === 0}
+                      />
+                      <StatBox
+                        label="With System"
+                        value={staged.detectedSchema.withSystem}
+                        warn={staged.detectedSchema.withSystem === 0}
+                      />
+                      <StatBox
+                        label="With Topic / Title"
+                        value={staged.detectedSchema.withTopic}
+                        warn={staged.detectedSchema.withTopic === 0}
+                      />
+                    </>
+                  )}
                 </div>
+                {staged.detectedSchema &&
+                  (staged.detectedSchema.withSubject === 0 || staged.detectedSchema.withSystem === 0) &&
+                  staged.detectedSchema.tables.length > 0 && (
+                    <div className="text-[11px] font-mono text-amber-600 dark:text-amber-400 bg-muted/40 border rounded p-2">
+                      Detected SQLite tables: {staged.detectedSchema.tables.join(", ")}
+                      <br />
+                      Question columns: {staged.detectedSchema.questionColumns.join(", ")}
+                    </div>
+                  )}
                 {staged.analysis.diffSummary.textDiffSkipped && (
                   <p className="text-[11px] text-muted-foreground">
                     Large bank (&gt;600 Qs) fast mode: full HTML stem/explanation diff is skipped during dry-run to stay within server memory limits. Correct option, answer choices, peer %, IDs, and media are still checked 100%, and clicking Update will write all latest stems &amp; explanations.
