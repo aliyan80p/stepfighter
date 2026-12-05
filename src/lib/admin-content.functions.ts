@@ -1107,8 +1107,39 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
 
     // 2. Check cross-source conflicts in parallel (only for IDs not already in targetSource)
     const targetIdSet = new Set(existingInTargetSource.map((r) => r.id));
+    let resolvedExplicitOffset = data.explicit_offset ?? null;
+
+    // For a brand-new empty source (e.g. CMS_FM4, CMS_FM6, NBME17), check if raw IDs collide with other sources;
+    // if so, auto-assign a clean non-colliding offset above the current max(id) in this qbank!
+    if (totalTarget === 0 && resolvedExplicitOffset === null && data.items.length > 0) {
+      const incomingRawIds = data.items.map((i) => i.id).filter((n) => Number.isFinite(n));
+      const { data: clash } = await supabaseAdmin
+        .from("questions")
+        .select("id")
+        .eq("qbank_id", data.qbank_id)
+        .in("id", incomingRawIds.slice(0, 500))
+        .limit(1);
+      if ((clash ?? []).length > 0) {
+        const { data: maxRow } = await supabaseAdmin
+          .from("questions")
+          .select("id")
+          .eq("qbank_id", data.qbank_id)
+          .order("id", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        const maxId = Number(maxRow?.id ?? 5000000);
+        const minIn = Math.min(...incomingRawIds);
+        resolvedExplicitOffset = Math.max(0, maxId + 100 - minIn);
+      }
+    }
+
     const candidateIds = new Set<number>();
-    const offsetsToCheck = [0, 800000, ...(typeof data.explicit_offset === "number" ? [data.explicit_offset] : [])];
+    const offsetsToCheck = [
+      0,
+      800000,
+      3500000,
+      ...(typeof resolvedExplicitOffset === "number" ? [resolvedExplicitOffset] : []),
+    ];
     for (const item of data.items) {
       for (const off of offsetsToCheck) {
         const cid = item.id + off;
@@ -1197,7 +1228,7 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
       otherSourceIdMap,
       storedMediaNames,
       uploadedMediaNames: new Set(data.uploaded_media_names ?? []),
-      explicitOffset: data.explicit_offset,
+      explicitOffset: resolvedExplicitOffset,
       compareFullText: true,
     });
   });

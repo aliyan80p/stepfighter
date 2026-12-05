@@ -269,7 +269,19 @@ export function detectIdOffset(
   const directHits = incomingIds.filter((id) => existingSourceIds.has(id)).length;
   if (directHits >= Math.ceil(incomingIds.length * 0.5)) return 0;
 
-  const candidates = [800000, 700000, 900000, 1000000, 500000, 600000, 200000, 100000];
+  const candidates = new Set<number>([
+    800000, 3500000, 700000, 900000, 1000000, 2000000, 3000000, 4000000, 5000000,
+    500000, 600000, 200000, 100000,
+  ]);
+  // Also dynamically infer the exact offset from min(existing) - min(incoming) (e.g. NBME +3,500,000 or CMS +4,xxx,xxx)
+  const minIn = Math.min(...incomingIds);
+  let minEx = Infinity;
+  for (const id of existingSourceIds) if (id < minEx) minEx = id;
+  if (Number.isFinite(minEx) && minEx > minIn) {
+    candidates.add(minEx - minIn);
+    candidates.add(minEx - minIn - 1);
+    candidates.add(minEx - minIn + 1);
+  }
   let bestOffset = 0;
   let bestHits = directHits;
   for (const off of candidates) {
