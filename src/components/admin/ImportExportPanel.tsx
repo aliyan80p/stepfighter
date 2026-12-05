@@ -19,7 +19,7 @@ import {
   type ImportItem,
   type MediaCompareRow,
 } from "@/lib/admin-content.functions";
-import { extractMediaRefs, hashHtml, normalizeForHash, type ImportAnalysisReport } from "@/lib/importer-matching";
+import { extractMediaRefs, hashHtml, normalizeStemPreview, type ImportAnalysisReport } from "@/lib/importer-matching";
 import { parsePlainSqliteQuestions } from "@/lib/sqlite-plain-reader";
 import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
@@ -187,8 +187,8 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
           uploaded_media_names: stagedMedia ? stagedMedia.rows.map((r) => r.name) : [],
           items: items.map((i) => ({
             id: i.id,
-            // Send compact normalized preview (260 chars) + full-text MD5 hashes + pre-extracted media refs
-            question: normalizeForHash(i.question).slice(0, 260),
+            // Send compact human-readable normalized preview (180 chars) + full-text MD5 hashes + pre-extracted media refs
+            question: normalizeStemPreview(i.question),
             explanation: i.explanation && i.explanation.trim() ? "1" : null,
             stem_hash: hashHtml(i.question),
             exp_hash: hashHtml(i.explanation),
@@ -603,6 +603,26 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                       {staged.analysis.diffSummary.correctAnswerChanges.map((c) => (
                         <div key={c.questionId}>
                           Q#{c.questionId}: DB #{c.existingAnswer} → File #{c.incomingAnswer}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {(staged.analysis.diffSummary.stemChangeSamples?.length ?? 0) > 0 && (
+                  <div className="text-xs space-y-1 pt-1">
+                    <div className={`font-medium ${(staged.analysis.diffSummary.stemMismatches ?? 0) > 0 ? "text-destructive" : "text-muted-foreground"}`}>
+                      {(staged.analysis.diffSummary.stemMismatches ?? 0) > 0
+                        ? `⚠️ Possible ID mismatch: ${staged.analysis.diffSummary.stemMismatches} matched questions have completely different stems! (Showing samples)`
+                        : `Stem change samples (${staged.analysis.diffSummary.stemChanged} total — minor edits on same questions):`}
+                    </div>
+                    <div className="max-h-48 overflow-auto bg-muted/40 border rounded p-2 space-y-2 text-[11px]">
+                      {staged.analysis.diffSummary.stemChangeSamples.map((s) => (
+                        <div key={s.questionId} className={`border-b pb-1.5 last:border-b-0 last:pb-0 ${s.severe ? "text-destructive" : ""}`}>
+                          <div className="font-mono font-semibold">
+                            Q#{s.questionId} {s.severe ? "— DIFFERENT QUESTION STEM" : "— minor edit"}
+                          </div>
+                          <div><span className="font-semibold">DB:</span> {s.dbPreview || "(empty)"}</div>
+                          <div><span className="font-semibold">File:</span> {s.filePreview || "(empty)"}</div>
                         </div>
                       ))}
                     </div>

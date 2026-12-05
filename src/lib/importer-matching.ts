@@ -58,6 +58,8 @@ export type ImportDiffSummary = {
   textDiffSkipped?: boolean;
   unchangedMatched: number;
   stemChanged: number;
+  stemMismatches: number;
+  stemChangeSamples: { questionId: number; severe: boolean; dbPreview: string; filePreview: string }[];
   explanationChanged: number;
   correctAnswerChanged: number;
   correctAnswerChanges: { questionId: number; existingAnswer: number; incomingAnswer: number }[];
@@ -90,9 +92,32 @@ export function normalizeForHash(html: string | null | undefined): string {
   if (!html) return "";
   return html
     .replace(/<[^>]+>/g, " ")
-    .replace(/&(nbsp|amp|quot|#39|apos);/gi, " ")
+    .replace(/&[a-zA-Z0-9#]+;/g, " ")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "");
+}
+
+/** Human-readable 180-char normalized stem preview matching Postgres get_source_content_fingerprints.stem_preview. */
+export function normalizeStemPreview(html: string | null | undefined): string {
+  if (!html) return "";
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&[a-zA-Z0-9#]+;/g, " ")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .slice(0, 180);
+}
+
+/** Returns true when two normalized stem previews share <35% of words (likely a completely different question / ID mismatch). */
+function isSevereStemMismatch(dbPreview: string, filePreview: string): boolean {
+  const aWords = new Set(dbPreview.split(/\s+/).filter((w) => w.length >= 3));
+  const bWords = new Set(filePreview.split(/\s+/).filter((w) => w.length >= 3));
+  if (aWords.size < 4 || bWords.size < 4) return false;
+  let shared = 0;
+  for (const w of aWords) if (bWords.has(w)) shared++;
+  const overlap = shared / Math.min(aWords.size, bWords.size);
+  return overlap < 0.35;
 }
 
 /** Pure-JS RFC 1321 MD5 (matches Postgres md5(text) on ASCII/UTF-8 strings). */
@@ -332,6 +357,8 @@ export function analyzeImportItems(params: {
     textDiffSkipped: !compareFullText,
     unchangedMatched: 0,
     stemChanged: 0,
+    stemMismatches: 0,
+    stemChangeSamples: [],
     explanationChanged: 0,
     correctAnswerChanged: 0,
     correctAnswerChanges: [],
@@ -340,6 +367,8 @@ export function analyzeImportItems(params: {
     missingCorrectAnswer: 0,
     missingExplanation: 0,
   };
+  const severeSamples: { questionId: number; severe: boolean; dbPreview: string; filePreview: string }[] = [];
+  const minorSamples: { questionId: number; severe: boolean; dbPreview: string; filePreview: string }[] = [];
   const rows: MatchedImportRow[] = [];
 
   for (const item of deduped) {
@@ -394,7 +423,20 @@ export function analyzeImportItems(params: {
           item.correct_answer != null &&
           ex.correct_answer != null &&
           item.correct_answer !== ex.correct_answer;
-        if (stemDiff) diffSummary.stemChanged++;
+        if (stemDiff) {
+          diffSummary.stemChanged++;
+          const dbPrev = normalizeStemPreview(ex.question);
+          const filePrev = normalizeStemPreview(item.question);
+          const severe = isSevereStemMismatch(dbPrev, filePrev);
+          if (severe) {
+            diffSummary.stemMismatches++;
+            if (severeSamples.length < 20) {
+              severeSamples.push({ questionId: resolvedId, severe: true, dbPreview: dbPrev, filePreview: filePrev });
+            }
+          } else if (minorSamples.length < 15) {
+            minorSamples.push({ questionId: resolvedId, severe: false, dbPreview: dbPrev, filePreview: filePrev });
+          }
+        }
         if (expDiff) diffSummary.explanationChanged++;
         if (ansDiff) {
           diffSummary.correctAnswerChanged++;
@@ -441,6 +483,8 @@ export function analyzeImportItems(params: {
       missingMedia,
     });
   }
+
+  diffSummary.stemChangeSamples = [...severeSamples, ...minorSamples].slice(0, 25);
 
   return {
     targetSource,
