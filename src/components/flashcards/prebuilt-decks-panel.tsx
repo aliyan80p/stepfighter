@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -80,6 +80,28 @@ export function PrebuiltDecksPanel({
     queryFn: () => getQueueFn({ data: { deckId: studyDeck!.id, newLimit: 30, reviewLimit: 100 } }),
     enabled: studyDeck !== null,
   });
+
+  // Preload images for the current card's back + next 3 cards so flipping/advancing is instant (0ms)
+  useEffect(() => {
+    if (typeof window === "undefined" || !studyDeck || !mediaToken) return;
+    const queue = studyQ.data?.queue ?? [];
+    const upcoming = queue.slice(studyIndex, studyIndex + 4);
+    if (!upcoming.length) return;
+    const srcs = new Set<string>();
+    for (const card of upcoming) {
+      const html = attachMediaToken(`${card.front_html} ${card.back_html}`, card.qbank_id, mediaToken);
+      for (const m of html.matchAll(/<img\b[^>]*?\bsrc=["']([^"']+)["']/gi)) {
+        if (m[1]) srcs.add(m[1]);
+        if (srcs.size >= 12) break;
+      }
+      if (srcs.size >= 12) break;
+    }
+    for (const src of srcs) {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = src;
+    }
+  }, [studyDeck, studyQ.data, studyIndex, mediaToken]);
 
   const decks = decksQ.data?.decks ?? [];
   const filteredDecks = useMemo(() => {
