@@ -976,6 +976,32 @@ export const importQuestions = createServerFn({ method: "POST" })
     },
   );
 
+/** Remove obsolete question IDs from a single target_source during a Complete Swap. */
+export const pruneSourceQuestions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { qbank_id: number; target_source: string; ids: number[] }) => d)
+  .handler(async ({ context, data }): Promise<{ removed: number; queued: number }> => {
+    await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
+    const src = data.target_source.trim();
+    const ids = (data.ids ?? []).map(Number).filter((n) => Number.isFinite(n));
+    if (!src || !ids.length) return { removed: 0, queued: 0 };
+    const { isDraftSite, saveDraft } = await import("./content-drafts.server");
+    const payload = { qbank_id: data.qbank_id, target_source: src, ids };
+    if (isDraftSite()) {
+      await saveDraft(context.userId, {
+        entity: "source_prune",
+        qbank_id: data.qbank_id,
+        label: `Remove ${ids.length} old questions (${src})`,
+        payload,
+      });
+      return { removed: 0, queued: ids.length };
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { applyChange } = await import("./content-apply.server");
+    const res = await applyChange(supabaseAdmin, "source_prune", payload);
+    return { removed: res.removed ?? ids.length, queued: 0 };
+  });
+
 /**
  * Read-only dry-run import analyzer scoped strictly to `target_source` (e.g. "SA1").
  * Checks exact ID, offset ID, normalized stem text, duplicates, cross-source conflicts,

@@ -79,6 +79,7 @@ export type ImportAnalysisReport = {
   matchedByOffset: number;
   matchedByText: number;
   newQuestions: number;
+  obsoleteIds: number[];
   crossSourceConflicts: { incomingId: number; resolvedId: number; existingSource: string }[];
   totalMediaRefs: number;
   presentMediaRefs: number;
@@ -486,6 +487,13 @@ export function analyzeImportItems(params: {
 
   diffSummary.stemChangeSamples = [...severeSamples, ...minorSamples].slice(0, 25);
 
+  const incomingResolvedIds = new Set(rows.map((r) => r.resolvedId));
+  const obsoleteIds: number[] = [];
+  for (const existingId of targetIdSet) {
+    if (!incomingResolvedIds.has(existingId)) obsoleteIds.push(existingId);
+  }
+  obsoleteIds.sort((a, b) => a - b);
+
   return {
     targetSource,
     appliedOffset,
@@ -496,6 +504,7 @@ export function analyzeImportItems(params: {
     matchedByOffset,
     matchedByText,
     newQuestions,
+    obsoleteIds,
     crossSourceConflicts,
     totalMediaRefs,
     presentMediaRefs,

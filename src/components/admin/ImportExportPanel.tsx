@@ -12,6 +12,7 @@ import {
   exportSourceSnapshot,
   analyzeQuestionImport,
   importQuestions,
+  pruneSourceQuestions,
   compareMediaBatch,
   createMediaSignedUploadBatch,
   registerUploadedMediaBatch,
@@ -66,6 +67,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   const snapshotFn = useServerFn(exportSourceSnapshot);
   const analyzeFn = useServerFn(analyzeQuestionImport);
   const importFn = useServerFn(importQuestions);
+  const pruneFn = useServerFn(pruneSourceQuestions);
   const compareMediaFn = useServerFn(compareMediaBatch);
   const signedBatchFn = useServerFn(createMediaSignedUploadBatch);
   const registerBatchFn = useServerFn(registerUploadedMediaBatch);
@@ -215,7 +217,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     }
   };
 
-  const runImport = async (mode: "missing" | "all") => {
+  const runCompleteSwap = async () => {
     if (!staged) return;
     if (staged.analysis.crossSourceConflicts.length > 0) {
       setStatus({
@@ -225,11 +227,9 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
       return;
     }
 
-    // Automatic pre-import backup only when overwriting existing questions (mode === "all")
-    if (mode === "all") {
-      const backedUp = await doSourceBackup(staged.analysis.targetSource);
-      if (!backedUp) return;
-    }
+    // Automatic pre-swap backup of target source
+    const backedUp = await doSourceBackup(staged.analysis.targetSource);
+    if (!backedUp) return;
 
     const resolvedByIncoming = new Map<number, { resolvedId: number; matchKind: string }>();
     for (const r of staged.analysis.rows) {
@@ -241,24 +241,23 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     for (const item of staged.items) {
       const m = resolvedByIncoming.get(item.id);
       if (!m) continue;
-      if (mode === "missing" && m.matchKind !== "new") continue;
       dedupMap.set(m.resolvedId, { ...item, id: m.resolvedId, source: staged.analysis.targetSource });
     }
     const toSend = Array.from(dedupMap.values());
     if (!toSend.length) {
-      setStatus({ kind: "ok", text: "Nothing to write for the selected mode." });
+      setStatus({ kind: "err", text: "Cannot swap with an empty file." });
       return;
     }
 
-    setQuestionBusy(`Importing ${toSend.length} questions into ${staged.analysis.targetSource}…`);
-    let added = 0, updated = 0, queued = 0;
+    setQuestionBusy(`Swapping ${toSend.length} questions into ${staged.analysis.targetSource}…`);
+    let added = 0, updated = 0, removed = 0, queued = 0;
     try {
       for (let i = 0; i < toSend.length; i += CHUNK) {
         const res = await importFn({
           data: {
             qbank_id: qbankId,
             target_source: staged.analysis.targetSource,
-            mode,
+            mode: "all",
             items: toSend.slice(i, i + CHUNK),
           },
         });
@@ -267,11 +266,26 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         queued += res.queued;
         setQuestionBusy(`Saved ${Math.min(i + CHUNK, toSend.length)} of ${toSend.length}…`);
       }
+
+      const obsoleteIds = staged.analysis.obsoleteIds ?? [];
+      if (obsoleteIds.length > 0) {
+        setQuestionBusy(`Removing ${obsoleteIds.length} old questions not in new file…`);
+        const pruneRes = await pruneFn({
+          data: {
+            qbank_id: qbankId,
+            target_source: staged.analysis.targetSource,
+            ids: obsoleteIds,
+          },
+        });
+        removed = pruneRes.removed;
+        queued += pruneRes.queued;
+      }
+
       setStatus({
         kind: "ok",
         text: queued
-          ? `Queued ${queued} ${staged.analysis.targetSource} questions as drafts (Publish tab to make live).`
-          : `${staged.analysis.targetSource} updated: ${added} added, ${updated} updated.`,
+          ? `Queued complete swap for ${staged.analysis.targetSource} (${toSend.length} upserts${obsoleteIds.length ? `, ${obsoleteIds.length} removals` : ""}) — open Publish tab to make live.`
+          : `${staged.analysis.targetSource} swapped: ${added} added, ${updated} updated${removed ? `, ${removed} old removed` : ""}.`,
       });
       setStaged(null);
       onChanged();
@@ -550,6 +564,11 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
               <StatBox label="Matched (ID / Offset)" value={staged.analysis.matchedById + staged.analysis.matchedByOffset} />
               <StatBox label="Matched (Stem Text)" value={staged.analysis.matchedByText} />
               <StatBox label="New Questions" value={staged.analysis.newQuestions} />
+              <StatBox
+                label="Old to Remove"
+                value={staged.analysis.obsoleteIds?.length ?? 0}
+                warn={(staged.analysis.obsoleteIds?.length ?? 0) > 0}
+              />
               <StatBox label="Duplicate IDs" value={staged.analysis.duplicateIncomingIds.length} warn={staged.analysis.duplicateIncomingIds.length > 0} />
               <StatBox label="Cross-Source Conflicts" value={staged.analysis.crossSourceConflicts.length} warn={staged.analysis.crossSourceConflicts.length > 0} />
               <StatBox label="Media Present" value={staged.analysis.presentMediaRefs} />
@@ -658,18 +677,13 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
             <div className="flex flex-wrap gap-2 pt-1">
               <Button
                 size="sm"
-                onClick={() => runImport("missing")}
-                disabled={questionBusy !== null || staged.analysis.newQuestions === 0 || staged.analysis.crossSourceConflicts.length > 0}
+                onClick={runCompleteSwap}
+                disabled={questionBusy !== null || staged.analysis.uniqueIncoming === 0 || staged.analysis.crossSourceConflicts.length > 0}
               >
-                Add {staged.analysis.newQuestions} New Only
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => runImport("all")}
-                disabled={questionBusy !== null || staged.analysis.crossSourceConflicts.length > 0}
-              >
-                Backup &amp; Update Matched + Add New ({staged.analysis.uniqueIncoming})
+                Backup &amp; Complete Swap ({staged.analysis.uniqueIncoming} in file
+                {(staged.analysis.obsoleteIds?.length ?? 0) > 0
+                  ? `, remove ${staged.analysis.obsoleteIds.length} old`
+                  : ""})
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setStaged(null)} disabled={questionBusy !== null}>
                 Cancel

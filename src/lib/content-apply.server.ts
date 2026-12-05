@@ -353,6 +353,25 @@ export async function applyChange(admin: any, entity: DraftEntity, payload: any)
       return { ok: true };
     case "question_import":
       return applyImport(admin, payload);
+    case "source_prune": {
+      const ids: number[] = Array.isArray(payload.ids)
+        ? payload.ids.map((n: any) => Number(n)).filter((n: number) => Number.isFinite(n))
+        : [];
+      const src = String(payload.target_source ?? "").trim();
+      if (!src || !ids.length) return { removed: 0 };
+      for (let i = 0; i < ids.length; i += 200) {
+        const chunk = ids.slice(i, i + 200);
+        const { error } = await admin
+          .from("questions")
+          .delete()
+          .eq("qbank_id", payload.qbank_id)
+          .eq("source", src)
+          .in("id", chunk);
+        if (error) throw internalError(error);
+      }
+      await refreshTaxonomyCounts(admin, payload.qbank_id, []);
+      return { removed: ids.length };
+    }
     case "question_delete": {
       const requested = (payload.ids ?? []).map(Number);
       const { data: matching, error: findError } = await admin
