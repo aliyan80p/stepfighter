@@ -1004,3 +1004,15 @@ export const resetQbank = createServerFn({ method: "POST" })
     return { ok: true, used: used + 1, limit: RESET_LIMIT_PER_QBANK, remaining };
   });
 
+export const getQbankSourceCounts = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<Record<string, number>> => {
+    const { data, error } = await (context.supabase as any).rpc("get_qbank_source_counts");
+    if (error) return {};
+    const out: Record<string, number> = {};
+    for (const r of (data ?? []) as { qbank_id: number; source: string; total: number }[]) {
+      out[`${r.qbank_id}:${r.source}`] = Number(r.total ?? 0);
+    }
+    return out;
+  });
+

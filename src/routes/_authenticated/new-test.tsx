@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState, useEffect } from "react";
-import { getFilters, createTest, getPoolCount, createCustomTest, getTestQuestionIds } from "@/lib/qbank.functions";
+import { getFilters, createTest, getPoolCount, createCustomTest, getTestQuestionIds, getQbankSourceCounts } from "@/lib/qbank.functions";
 import { useActiveQbankId, setActiveQbankId, QBANKS as ALL_QBANKS } from "@/lib/active-qbank";
 import { getMyEntitlement } from "@/lib/entitlements.functions";
 
@@ -163,8 +163,37 @@ function NewTest() {
   const createCustomFn = useServerFn(createCustomTest);
   const getTestIdsFn = useServerFn(getTestQuestionIds);
   const poolFn = useServerFn(getPoolCount);
+  const sourceCountsFn = useServerFn(getQbankSourceCounts);
   const navigate = useNavigate();
   const qbankId = useActiveQbankId();
+
+  const sourceCountsQ = useQuery({
+    queryKey: ["qbank-source-counts"],
+    queryFn: () => sourceCountsFn(),
+    staleTime: 30_000,
+  });
+  const liveQbankOptions = useMemo(() => {
+    const map = sourceCountsQ.data;
+    if (!map || !Object.keys(map).length) return QBANK_OPTIONS;
+    return QBANK_OPTIONS.map((opt) => {
+      if (opt.cmsForms) {
+        const cmsForms = opt.cmsForms.map((f) => ({
+          ...f,
+          count: map[`${opt.qbankId}:${f.source}`] ?? f.count,
+        }));
+        return { ...opt, cmsForms, count: cmsForms.reduce((s, f) => s + f.count, 0) };
+      }
+      return { ...opt, count: map[`${opt.qbankId}:${opt.source}`] ?? opt.count };
+    });
+  }, [sourceCountsQ.data]);
+  const liveCourseTotals = useMemo(
+    () =>
+      liveQbankOptions.reduce((acc, o) => {
+        acc[o.qbankId] = (acc[o.qbankId] ?? 0) + o.count;
+        return acc;
+      }, {} as Record<number, number>),
+    [liveQbankOptions],
+  );
 
   const entFn = useServerFn(getMyEntitlement);
   const entQ = useQuery({ queryKey: ["my-entitlement"], queryFn: () => entFn(), staleTime: 60_000 });
@@ -185,8 +214,8 @@ function NewTest() {
   const [cmsFormSources, setCmsFormSources] = useState<string[]>([]);
 
   const selectedQbankOptions = useMemo(
-    () => qbankIds.map((id) => QBANK_OPTIONS.find((o) => o.id === id)).filter((o): o is QbankOption => !!o),
-    [qbankIds],
+    () => qbankIds.map((id) => liveQbankOptions.find((o) => o.id === id)).filter((o): o is QbankOption => !!o),
+    [qbankIds, liveQbankOptions],
   );
   const selectedSources = useMemo(() => {
     const out: string[] = [];
@@ -414,7 +443,7 @@ function NewTest() {
 
   const courseQbankOptions = useMemo(
     () =>
-      QBANK_OPTIONS.filter((q) =>
+      liveQbankOptions.filter((q) =>
         courseIds.some((cid) => q.qbankId === COURSES.find((c) => c.id === cid)?.qbankId),
       ),
     [courseIds],
@@ -693,7 +722,7 @@ function NewTest() {
           <div key={openTab} className="sf-tab-enter">
             {openTab === "courses" && (
               <SelectionList
-                items={entitledCourses.map((c) => ({ id: c.id, label: c.name, count: COURSE_TOTALS[c.qbankId] ?? 0 }))}
+                items={entitledCourses.map((c) => ({ id: c.id, label: c.name, count: liveCourseTotals[c.qbankId] ?? 0 }))}
                 selected={courseIds}
                 onToggle={(id) => {
                   const c = COURSES.find((x) => x.id === id);

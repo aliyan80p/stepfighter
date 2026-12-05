@@ -150,10 +150,13 @@ async function applyImport(admin: any, p: any): Promise<{ added: number; updated
   const ids = items.map((i) => Number(i.id));
   const { data: existingRows, error: exErr } = await admin
     .from("questions")
-    .select("id, source")
+    .select("id, source, title, subject_id, system_id, media_name, other_medias")
     .eq("qbank_id", p.qbank_id)
     .in("id", ids);
   if (exErr) throw internalError(exErr);
+  const existingById = new Map<number, any>(
+    (existingRows ?? []).map((r: any) => [Number(r.id), r]),
+  );
   const existingSourceById = new Map<number, string>(
     (existingRows ?? []).map((r: any) => [Number(r.id), String(r.source ?? "main")]),
   );
@@ -177,23 +180,34 @@ async function applyImport(admin: any, p: any): Promise<{ added: number; updated
     resolveTaxonomy(admin, "subjects", p.qbank_id, toWrite.map((i) => String(i.subject_name ?? ""))),
     resolveTaxonomy(admin, "systems", p.qbank_id, toWrite.map((i) => String(i.system_name ?? ""))),
   ]);
-  const rows = toWrite.map((i) => ({
-    id: Number(i.id),
-    qbank_id: p.qbank_id,
-    title: i.title ?? null,
-    question: String(i.question ?? ""),
-    explanation: i.explanation ?? null,
-    correct_answer: i.correct_answer ?? null,
-    media_name: i.media_name ?? null,
-    other_medias: i.other_medias ?? null,
-    source: targetSource ?? i.source ?? "main",
-    subject_id: i.subject_id ?? subjects.get(String(i.subject_name ?? "").trim().toLowerCase()) ?? null,
-    system_id: i.system_id ?? systems.get(String(i.system_name ?? "").trim().toLowerCase()) ?? null,
-    ppl_taken: i.ppl_taken ?? null,
-    corr_taken: i.corr_taken ?? null,
-    question_type: i.question_type ?? 0,
-    question_format_type: i.question_format_type ?? 0,
-  }));
+  const rows = toWrite.map((i) => {
+    const prev = existingById.get(Number(i.id));
+    return {
+      id: Number(i.id),
+      qbank_id: p.qbank_id,
+      title: i.title ?? prev?.title ?? null,
+      question: String(i.question ?? ""),
+      explanation: i.explanation ?? null,
+      correct_answer: i.correct_answer ?? null,
+      media_name: i.media_name ?? prev?.media_name ?? null,
+      other_medias: i.other_medias ?? prev?.other_medias ?? null,
+      source: targetSource ?? i.source ?? "main",
+      subject_id:
+        i.subject_id ??
+        subjects.get(String(i.subject_name ?? "").trim().toLowerCase()) ??
+        prev?.subject_id ??
+        null,
+      system_id:
+        i.system_id ??
+        systems.get(String(i.system_name ?? "").trim().toLowerCase()) ??
+        prev?.system_id ??
+        null,
+      ppl_taken: i.ppl_taken ?? null,
+      corr_taken: i.corr_taken ?? null,
+      question_type: i.question_type ?? 0,
+      question_format_type: i.question_format_type ?? 0,
+    };
+  });
   const { error: upErr } = await admin.from("questions").upsert(rows, { onConflict: "qbank_id,id" });
   if (upErr) throw internalError(upErr);
 
