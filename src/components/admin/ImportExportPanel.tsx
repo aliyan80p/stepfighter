@@ -251,6 +251,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
 
   const fileRef = useRef<HTMLInputElement>(null);
   const batchFileRef = useRef<HTMLInputElement>(null);
+  const batchFolderRef = useRef<HTMLInputElement>(null);
   const rollbackRef = useRef<HTMLInputElement>(null);
   const mediaRef = useRef<HTMLInputElement>(null);
 
@@ -715,19 +716,22 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   const stageBatchFiles = (fileList: FileList) => {
     const files = Array.from(fileList).filter((f) => /\.(db|sqlite|sqlite3|json)$/i.test(f.name));
     if (!files.length) {
-      setStatus({ kind: "err", text: "No supported .db / .sqlite / .json files selected." });
+      setStatus({ kind: "err", text: "No supported .db / .sqlite / .json files found in selection." });
       return;
     }
     setStaged(null);
     setStatus(null);
     setBatchEntries(
-      files.map((file, idx) => ({
-        id: `${file.name}-${idx}-${Date.now()}`,
-        file,
-        targetSource: guessSourceFromFilename(file.name, qbankId),
-        checked: false,
-        status: "pending",
-      })),
+      files.map((file, idx) => {
+        const rel = (file as any).webkitRelativePath || file.name;
+        return {
+          id: `${rel}-${idx}-${Date.now()}`,
+          file,
+          targetSource: guessSourceFromFilename(rel, qbankId),
+          checked: false,
+          status: "pending",
+        };
+      }),
     );
   };
 
@@ -1041,7 +1045,19 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
             onChange={(e) => { if (e.target.files?.length) stageBatchFiles(e.target.files); e.target.value = ""; }}
           />
           <Button variant="secondary" size="sm" onClick={() => batchFileRef.current?.click()} disabled={questionBusy !== null}>
-            <FileSearch className="h-4 w-4 mr-1.5" /> Batch Multiple (.db / .json)
+            <FileSearch className="h-4 w-4 mr-1.5" /> Batch Files (.db)
+          </Button>
+
+          <input
+            ref={batchFolderRef}
+            type="file"
+            multiple
+            {...({ webkitdirectory: "", directory: "" } as any)}
+            className="hidden"
+            onChange={(e) => { if (e.target.files?.length) stageBatchFiles(e.target.files); e.target.value = ""; }}
+          />
+          <Button variant="secondary" size="sm" onClick={() => batchFolderRef.current?.click()} disabled={questionBusy !== null}>
+            <FileSearch className="h-4 w-4 mr-1.5" /> Scan Folder (All Subfolders)
           </Button>
 
           <input
@@ -1130,8 +1146,11 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                       setBatchEntries(next);
                     }}
                   />
-                  <span className="font-mono truncate max-w-[200px]" title={entry.file.name}>
-                    {entry.file.name}
+                  <span
+                    className="font-mono truncate max-w-[260px]"
+                    title={(entry.file as any).webkitRelativePath || entry.file.name}
+                  >
+                    {(entry.file as any).webkitRelativePath || entry.file.name}
                   </span>
                   <select
                     value={entry.targetSource}
