@@ -188,8 +188,12 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
             id: i.id,
             question: i.question,
             explanation: i.explanation,
+            correct_answer: i.correct_answer,
             media_name: i.media_name,
             other_medias: i.other_medias,
+            ppl_taken: i.ppl_taken,
+            corr_taken: i.corr_taken,
+            answers: i.answers,
           })),
         },
       });
@@ -532,6 +536,36 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
               <StatBox label="Media Present" value={staged.analysis.presentMediaRefs} />
               <StatBox label="Media Missing" value={staged.analysis.missingMediaRefs.length} warn={staged.analysis.missingMediaRefs.length > 0} />
             </div>
+
+            {staged.analysis.diffSummary && (
+              <div className="rounded border bg-background p-2.5 space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Content &amp; Metadata Check (Stem, Explanation, Correct Option, Peer %)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <StatBox label="Stem Changed" value={staged.analysis.diffSummary.stemChanged} />
+                  <StatBox label="Explanation Changed" value={staged.analysis.diffSummary.explanationChanged} />
+                  <StatBox
+                    label="Correct Option Changed"
+                    value={staged.analysis.diffSummary.correctAnswerChanged}
+                    warn={staged.analysis.diffSummary.correctAnswerChanged > 0}
+                  />
+                  <StatBox label="Unchanged Matched" value={staged.analysis.diffSummary.unchangedMatched} />
+                  <StatBox label="With Answer Choices" value={staged.analysis.diffSummary.withChoices} />
+                  <StatBox label="With Peer % / Stats" value={staged.analysis.diffSummary.withPeerStats} />
+                  <StatBox
+                    label="Missing Correct Option"
+                    value={staged.analysis.diffSummary.missingCorrectAnswer}
+                    warn={staged.analysis.diffSummary.missingCorrectAnswer > 0}
+                  />
+                  <StatBox
+                    label="Missing Explanation"
+                    value={staged.analysis.diffSummary.missingExplanation}
+                    warn={staged.analysis.diffSummary.missingExplanation > 0}
+                  />
+                </div>
+              </div>
+            )}
 
             {staged.analysis.crossSourceConflicts.length > 0 && (
               <div className="rounded border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive space-y-1">

@@ -19,15 +19,21 @@ export type IncomingQuestion = {
   source?: string | null;
   subject_id?: number | null;
   system_id?: number | null;
-  answers?: { answer_index: number; answer_text: string }[];
+  ppl_taken?: number | null;
+  corr_taken?: number | null;
+  answers?: { answer_index: number; answer_text: string; correct_percentage?: number | null }[];
 };
 
 export type ExistingSourceQuestion = {
   id: number;
   source: string;
   question: string;
+  explanation?: string | null;
+  correct_answer?: number | null;
   media_name: string | null;
   other_medias: string | null;
+  ppl_taken?: number | null;
+  corr_taken?: number | null;
 };
 
 export type MatchKind = "exact_id" | "offset_id" | "stem_text" | "new";
@@ -39,6 +45,17 @@ export type MatchedImportRow = {
   conflictSource?: string;
   mediaRefs: string[];
   missingMedia: string[];
+};
+
+export type ImportDiffSummary = {
+  unchangedMatched: number;
+  stemChanged: number;
+  explanationChanged: number;
+  correctAnswerChanged: number;
+  withPeerStats: number;
+  withChoices: number;
+  missingCorrectAnswer: number;
+  missingExplanation: number;
 };
 
 export type ImportAnalysisReport = {
@@ -55,6 +72,7 @@ export type ImportAnalysisReport = {
   totalMediaRefs: number;
   presentMediaRefs: number;
   missingMediaRefs: { questionId: number; filename: string }[];
+  diffSummary: ImportDiffSummary;
   rows: MatchedImportRow[];
 };
 
@@ -173,9 +191,11 @@ export function analyzeImportItems(params: {
 
   // 2. Build lookup indexes for targetSource
   const targetIdSet = new Set<number>();
+  const existingById = new Map<number, ExistingSourceQuestion>();
   const stemToTargetId = new Map<string, number>();
   for (const ex of existingInTargetSource) {
     targetIdSet.add(ex.id);
+    existingById.set(ex.id, ex);
     const norm = normalizeStem(ex.question);
     if (norm.length >= 25 && !stemToTargetId.has(norm)) {
       stemToTargetId.set(norm, ex.id);
@@ -204,9 +224,27 @@ export function analyzeImportItems(params: {
   const missingMediaRefs: { questionId: number; filename: string }[] = [];
   let totalMediaRefs = 0;
   let presentMediaRefs = 0;
+  const diffSummary: ImportDiffSummary = {
+    unchangedMatched: 0,
+    stemChanged: 0,
+    explanationChanged: 0,
+    correctAnswerChanged: 0,
+    withPeerStats: 0,
+    withChoices: 0,
+    missingCorrectAnswer: 0,
+    missingExplanation: 0,
+  };
   const rows: MatchedImportRow[] = [];
 
   for (const item of deduped) {
+    if ((item.answers?.length ?? 0) > 0) diffSummary.withChoices++;
+    if (item.correct_answer === null || item.correct_answer === undefined) diffSummary.missingCorrectAnswer++;
+    if (!item.explanation || !item.explanation.trim()) diffSummary.missingExplanation++;
+    const hasPeer =
+      (typeof item.ppl_taken === "number" && item.ppl_taken > 0) ||
+      (item.answers ?? []).some((a) => typeof a.correct_percentage === "number" && a.correct_percentage > 0);
+    if (hasPeer) diffSummary.withPeerStats++;
+
     let resolvedId = item.id + appliedOffset;
     let matchKind: MatchKind = "new";
 
@@ -227,6 +265,24 @@ export function analyzeImportItems(params: {
         matchedByText++;
       } else {
         newQuestions++;
+      }
+    }
+
+    if (matchKind !== "new") {
+      const ex = existingById.get(resolvedId);
+      if (ex) {
+        const stemDiff = normalizeStem(item.question) !== normalizeStem(ex.question);
+        const expDiff =
+          Boolean(item.explanation) &&
+          normalizeStem(item.explanation) !== normalizeStem(ex.explanation);
+        const ansDiff =
+          item.correct_answer != null &&
+          ex.correct_answer != null &&
+          item.correct_answer !== ex.correct_answer;
+        if (stemDiff) diffSummary.stemChanged++;
+        if (expDiff) diffSummary.explanationChanged++;
+        if (ansDiff) diffSummary.correctAnswerChanged++;
+        if (!stemDiff && !expDiff && !ansDiff) diffSummary.unchangedMatched++;
       }
     }
 
@@ -276,6 +332,7 @@ export function analyzeImportItems(params: {
     totalMediaRefs,
     presentMediaRefs,
     missingMediaRefs,
+    diffSummary,
     rows,
   };
 }

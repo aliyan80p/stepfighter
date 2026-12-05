@@ -78,7 +78,10 @@ export async function parsePlainSqliteQuestions(
       lowerMap.get("choices") ??
       tables.find((t) => /^(answers|choices)/i.test(t));
 
-    const answersByQ = new Map<number, { answer_index: number; answer_text: string; is_correct?: boolean }[]>();
+    const answersByQ = new Map<
+      number,
+      { answer_index: number; answer_text: string; correct_percentage: number | null; is_correct?: boolean }[]
+    >();
     if (aTable) {
       const aRows = queryRows(db, `SELECT * FROM "${aTable.replace(/"/g, '""')}"`);
       for (const a of aRows) {
@@ -86,11 +89,13 @@ export async function parsePlainSqliteQuestions(
         if (qid === null) continue;
         const text = pickStr(a, ["answer_text", "answertext", "text", "answer", "choice", "body"]) ?? "";
         const idx = pickNum(a, ["answer_index", "answerindex", "choice_index", "idx", "order_index"]);
+        const pct = pickNum(a, ["correct_percentage", "correctpercentage", "percentage", "pct", "choice_pct"]);
         const isCorr = pickNum(a, ["is_correct", "iscorrect", "correct"]);
         const list = answersByQ.get(qid) ?? [];
         list.push({
           answer_index: idx !== null ? idx : list.length + 1,
           answer_text: text,
+          correct_percentage: pct,
           is_correct: isCorr === 1,
         });
         answersByQ.set(qid, list);
@@ -100,17 +105,44 @@ export async function parsePlainSqliteQuestions(
       }
     }
 
+    // Optional refs / references table
+    const rTable =
+      lowerMap.get("refs") ??
+      lowerMap.get("references") ??
+      tables.find((t) => /^(refs|references)$/i.test(t));
+    const refsByQ = new Map<number, { ref_title: string | null; ref_link: string | null; ref_type: string | null }[]>();
+    if (rTable) {
+      const rRows = queryRows(db, `SELECT * FROM "${rTable.replace(/"/g, '""')}"`);
+      for (const r of rRows) {
+        const qid = pickNum(r, ["question_id", "questionid", "qid", "q_id"]);
+        if (qid === null) continue;
+        const list = refsByQ.get(qid) ?? [];
+        list.push({
+          ref_title: pickStr(r, ["ref_title", "reftitle", "title", "name"]),
+          ref_link: pickStr(r, ["ref_link", "reflink", "link", "url"]),
+          ref_type: pickStr(r, ["ref_type", "reftype", "type"]),
+        });
+        refsByQ.set(qid, list);
+      }
+    }
+
     const items: ImportItem[] = [];
     for (const r of qRows) {
       const id = pickNum(r, ["id", "question_id", "questionid", "qid", "q_id", "number"]);
       if (id === null) continue;
       const stem = pickStr(r, ["question", "stem", "qtext", "question_text", "body", "text"]) ?? "";
       const explanation = pickStr(r, ["explanation", "exp", "rationale", "answer_explanation"]);
-      const title = pickStr(r, ["title", "topic", "topic_name", "subject"]);
+      const title = pickStr(r, ["title", "topic", "topic_name"]);
       const media_name = pickStr(r, ["media_name", "medianame", "media", "image"]);
       const other_medias = pickStr(r, ["other_medias", "othermedias", "extra_media"]);
       const subject_id = pickNum(r, ["subject_id", "subjectid"]);
       const system_id = pickNum(r, ["system_id", "systemid"]);
+      const subject_name = pickStr(r, ["subject_name", "subjectname", "subject"]);
+      const system_name = pickStr(r, ["system_name", "systemname", "system"]);
+      const ppl_taken = pickNum(r, ["ppl_taken", "ppltaken", "people_taken", "total_taken"]);
+      const corr_taken = pickNum(r, ["corr_taken", "corrtaken", "correct_taken"]);
+      const question_type = pickNum(r, ["question_type", "questiontype"]);
+      const question_format_type = pickNum(r, ["question_format_type", "questionformattype"]);
 
       const ansList = answersByQ.get(id) ?? [];
       let correct_answer = pickNum(r, ["correct_answer", "correctanswer", "correct_index", "answer_index"]);
@@ -129,7 +161,18 @@ export async function parsePlainSqliteQuestions(
         other_medias,
         subject_id,
         system_id,
-        answers: ansList.map((a) => ({ answer_index: a.answer_index, answer_text: a.answer_text })),
+        subject_name,
+        system_name,
+        ppl_taken,
+        corr_taken,
+        question_type,
+        question_format_type,
+        answers: ansList.map((a) => ({
+          answer_index: a.answer_index,
+          answer_text: a.answer_text,
+          correct_percentage: a.correct_percentage,
+        })),
+        refs: refsByQ.get(id) ?? [],
       });
     }
 

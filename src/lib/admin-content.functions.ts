@@ -993,8 +993,12 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
         id: number;
         question: string;
         explanation?: string | null;
+        correct_answer?: number | null;
         media_name?: string | null;
         other_medias?: string | null;
+        ppl_taken?: number | null;
+        corr_taken?: number | null;
+        answers?: { answer_index: number; answer_text: string; correct_percentage?: number | null }[];
       }[];
     }) => d,
   )
@@ -1011,13 +1015,17 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
       id: number;
       source: string;
       question: string;
+      explanation: string | null;
+      correct_answer: number | null;
       media_name: string | null;
       other_medias: string | null;
+      ppl_taken: number | null;
+      corr_taken: number | null;
     }[] = [];
     for (let from = 0; from < 25000; from += 1000) {
       const { data: rows, error } = await supabaseAdmin
         .from("questions")
-        .select("id, source, question, media_name, other_medias")
+        .select("id, source, question, explanation, correct_answer, media_name, other_medias, ppl_taken, corr_taken")
         .eq("qbank_id", data.qbank_id)
         .eq("source", targetSource)
         .order("id")
