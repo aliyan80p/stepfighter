@@ -88,15 +88,16 @@ export async function parsePlainSqliteQuestions(
         const qid = pickNum(a, ["question_id", "questionid", "qid", "q_id"]);
         if (qid === null) continue;
         const text = pickStr(a, ["answer_text", "answertext", "text", "answer", "choice", "body"]) ?? "";
-        const idx = pickNum(a, ["answer_index", "answerindex", "choice_index", "idx", "order_index"]);
+        const idx = pickNum(a, ["answer_index", "answerindex", "answerid", "answer_id", "choice_index", "idx", "order_index"]);
         const pct = pickNum(a, ["correct_percentage", "correctpercentage", "percentage", "pct", "choice_pct"]);
-        const isCorr = pickNum(a, ["is_correct", "iscorrect", "correct"]);
+        const isCorrRaw = a["is_correct"] ?? a["iscorrect"] ?? a["correct"];
+        const isCorr = isCorrRaw === 1 || isCorrRaw === true || String(isCorrRaw).toLowerCase() === "true" || String(isCorrRaw) === "1";
         const list = answersByQ.get(qid) ?? [];
         list.push({
           answer_index: idx !== null ? idx : list.length + 1,
           answer_text: text,
           correct_percentage: pct,
-          is_correct: isCorr === 1,
+          is_correct: isCorr,
         });
         answersByQ.set(qid, list);
       }
@@ -110,7 +111,7 @@ export async function parsePlainSqliteQuestions(
       lowerMap.get("refs") ??
       lowerMap.get("references") ??
       tables.find((t) => /^(refs|references)$/i.test(t));
-    const refsByQ = new Map<number, { ref_title: string | null; ref_link: string | null; ref_type: string | null }[]>();
+    const refsByQ = new Map<number, { ref_title: string | null; ref_link: string | null; ref_type: number | null }[]>();
     if (rTable) {
       const rRows = queryRows(db, `SELECT * FROM "${rTable.replace(/"/g, '""')}"`);
       for (const r of rRows) {
@@ -120,7 +121,7 @@ export async function parsePlainSqliteQuestions(
         list.push({
           ref_title: pickStr(r, ["ref_title", "reftitle", "title", "name"]),
           ref_link: pickStr(r, ["ref_link", "reflink", "link", "url"]),
-          ref_type: pickStr(r, ["ref_type", "reftype", "type"]),
+          ref_type: pickNum(r, ["ref_type", "reftype", "type"]),
         });
         refsByQ.set(qid, list);
       }
@@ -145,7 +146,22 @@ export async function parsePlainSqliteQuestions(
       const question_format_type = pickNum(r, ["question_format_type", "questionformattype"]);
 
       const ansList = answersByQ.get(id) ?? [];
-      let correct_answer = pickNum(r, ["correct_answer", "correctanswer", "correct_index", "answer_index"]);
+      let correct_answer = pickNum(r, [
+        "corrans",
+        "corr_ans",
+        "correct_answer",
+        "correctanswer",
+        "correct_index",
+        "answer_index",
+        "correct",
+        "right_answer",
+      ]);
+      if (correct_answer === null) {
+        const letterRaw = pickStr(r, ["corrans", "corr_ans", "correct_answer", "correctanswer", "correct_option", "correct"]);
+        if (letterRaw && /^[A-Za-z]$/.test(letterRaw.trim())) {
+          correct_answer = letterRaw.trim().toUpperCase().charCodeAt(0) - 64; // A -> 1, B -> 2...
+        }
+      }
       if (correct_answer === null && ansList.length) {
         const corrChoice = ansList.find((a) => a.is_correct);
         if (corrChoice) correct_answer = corrChoice.answer_index;
