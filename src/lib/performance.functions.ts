@@ -74,6 +74,33 @@ async function fetchAllQuestionsBySource<T = any>(
   return pages.flat();
 }
 
+// Paginated attempts loader (avoids Supabase's 1,000-row PostgREST cap for users with 1,000+ attempts)
+async function fetchAllAttempts<T = any>(
+  client: any,
+  selectCols: string,
+  qbankId: number,
+  opts?: { userId?: string; sinceIso?: string; orderAsc?: boolean },
+): Promise<T[]> {
+  const out: T[] = [];
+  const PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    let q = client
+      .from("attempts")
+      .select(selectCols)
+      .eq("qbank_id", qbankId)
+      .range(from, from + PAGE - 1);
+    if (opts?.userId) q = q.eq("user_id", opts.userId);
+    if (opts?.sinceIso) q = q.gte("created_at", opts.sinceIso);
+    if (opts?.orderAsc) q = q.order("created_at", { ascending: true }).order("id", { ascending: true });
+    const { data: rows, error } = await q;
+    if (error) throw internalError(error);
+    const batch = (rows ?? []) as T[];
+    out.push(...batch);
+    if (batch.length < PAGE) break;
+  }
+  return out;
+}
+
 // ============ Performance Graphs ============
 export const getPerformanceGraphs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -95,18 +122,20 @@ export const getPerformanceGraphs = createServerFn({ method: "GET" })
       sourceQIdSet = new Set(qs.map((r) => r.id));
     }
 
-    const { data: rawAttempts, error } = await supabase
-      .from("attempts")
-      .select("question_id,is_correct,selected_answer,created_at,time_seconds")
-      .eq("user_id", userId)
-      .eq("qbank_id", data.qbankId)
-      .gte("created_at", since.toISOString())
-      .order("created_at", { ascending: true })
-      .limit(50000);
-    if (error) throw internalError(error);
+    const rawAttempts = await fetchAllAttempts<{
+      question_id: number;
+      is_correct: boolean | null;
+      selected_answer: number | null;
+      created_at: string;
+      time_seconds: number | null;
+    }>(supabase, "question_id,is_correct,selected_answer,created_at,time_seconds", data.qbankId, {
+      userId,
+      sinceIso: since.toISOString(),
+      orderAsc: true,
+    });
     const attempts = sourceQIdSet
-      ? (rawAttempts ?? []).filter((a) => sourceQIdSet!.has(a.question_id))
-      : (rawAttempts ?? []);
+      ? rawAttempts.filter((a) => sourceQIdSet!.has(a.question_id))
+      : rawAttempts;
 
     // question -> subject/system map (chunked in 500s to avoid URI limits)
     const attemptedIds = Array.from(new Set(attempts.map((a) => a.question_id)));
@@ -249,15 +278,15 @@ export const getPeerRanking = createServerFn({ method: "GET" })
     const globalMean = globalCnt ? globalSum / globalCnt : 0;
     const globalPeerPool = globalCnt ? Math.max(100, Math.round(globalPplSum / globalCnt)) : 0;
 
-    const { data: rawRows, error } = await supabaseAdmin
-      .from("attempts")
-      .select("user_id,question_id,is_correct,selected_answer")
-      .eq("qbank_id", data.qbankId)
-      .limit(500000);
-    if (error) throw internalError(error);
+    const rawRows = await fetchAllAttempts<{
+      user_id: string;
+      question_id: number;
+      is_correct: boolean | null;
+      selected_answer: number | null;
+    }>(supabaseAdmin, "user_id,question_id,is_correct,selected_answer", data.qbankId);
     const rows = sourceQIdSet
-      ? (rawRows ?? []).filter((r) => sourceQIdSet!.has(r.question_id))
-      : (rawRows ?? []);
+      ? rawRows.filter((r) => sourceQIdSet!.has(r.question_id))
+      : rawRows;
 
     const perUser = new Map<string, { correct: number; total: number; unique: Set<number> }>();
     for (const r of rows ?? []) {
@@ -409,13 +438,12 @@ export const getPeerCategoryBreakdown = createServerFn({ method: "GET" })
     if (!ids.length) return { subjects: [], systems: [] };
 
     const idSet = new Set(ids);
-    const { data: rawRows, error: aErr } = await supabaseAdmin
-      .from("attempts")
-      .select("user_id,question_id,is_correct")
-      .eq("qbank_id", data.qbankId)
-      .limit(500000);
-    if (aErr) throw new Error(aErr.message);
-    const rows = (rawRows ?? []).filter((r) => idSet.has(r.question_id));
+    const rawRows = await fetchAllAttempts<{
+      user_id: string;
+      question_id: number;
+      is_correct: boolean | null;
+    }>(supabaseAdmin, "user_id,question_id,is_correct", data.qbankId);
+    const rows = rawRows.filter((r) => idSet.has(r.question_id));
 
     // per (category, user) totals
     type Agg = Map<number, Map<string, { c: number; t: number }>>;
@@ -638,18 +666,20 @@ Keep it under 350 words. Be direct and specific.`;
 // ============ Improvements Required (AI Study Plan) ============
 
 async function loadAttemptContext(supabase: any, userId: string, qbankId: number) {
-  const [{ data: attempts }, { data: questions }, { data: subjects }, { data: systems }, { data: tests }] = await Promise.all([
-    supabase.from("attempts").select("question_id,is_correct,selected_answer,created_at,test_id")
-      .eq("user_id", userId).eq("qbank_id", qbankId).order("created_at", { ascending: true }).limit(200000),
-    supabase.from("questions").select("id,subject_id,system_id,title").eq("qbank_id", qbankId).limit(200000),
+  const [attempts, questions, { data: subjects }, { data: systems }, { data: tests }] = await Promise.all([
+    fetchAllAttempts(supabase, "question_id,is_correct,selected_answer,created_at,test_id", qbankId, {
+      userId,
+      orderAsc: true,
+    }),
+    fetchAllQuestionsBySource(supabase, "id,subject_id,system_id,title", qbankId),
     supabase.from("subjects").select("id,name").eq("qbank_id", qbankId),
     supabase.from("systems").select("id,name").eq("qbank_id", qbankId),
     supabase.from("tests").select("id,name,question_ids,right_count,wrong_count,done,created_at,study_plan_index")
       .eq("user_id", userId).eq("qbank_id", qbankId).order("created_at", { ascending: true }).limit(5000),
   ]);
   return {
-    attempts: attempts ?? [],
-    questions: questions ?? [],
+    attempts,
+    questions,
     subjectName: new Map<number, string>((subjects ?? []).map((s: any) => [s.id, s.name])),
     systemName: new Map<number, string>((systems ?? []).map((s: any) => [s.id, s.name])),
     tests: tests ?? [],
@@ -1155,15 +1185,18 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
     let totalQuery = supabase.from("questions").select("id", { count: "exact", head: true }).eq("qbank_id", data.qbankId);
     if (sourcesFilter) totalQuery = totalQuery.in("source", sourcesFilter);
 
-    const [totalRes, attemptsRes, testsRes, subjectsRes, systemsRes] = await Promise.all([
+    const [totalRes, rawAttempts, testsRes, subjectsRes, systemsRes] = await Promise.all([
       totalQuery,
-      supabase
-        .from("attempts")
-        .select("question_id,is_correct,selected_answer,time_seconds,created_at")
-        .eq("user_id", userId)
-        .eq("qbank_id", data.qbankId)
-        .order("created_at", { ascending: true })
-        .limit(50000),
+      fetchAllAttempts<{
+        question_id: number;
+        is_correct: boolean | null;
+        selected_answer: number | null;
+        time_seconds: number | null;
+        created_at: string;
+      }>(supabase, "question_id,is_correct,selected_answer,time_seconds,created_at", data.qbankId, {
+        userId,
+        orderAsc: true,
+      }),
       supabase
         .from("tests")
         .select("id,name,created_at,right_count,total,done")
@@ -1176,7 +1209,6 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
       supabase.from("systems").select("id,name").eq("qbank_id", data.qbankId),
     ]);
 
-    const rawAttempts = attemptsRes.data ?? [];
     const allAttemptedIds = Array.from(new Set(rawAttempts.map((a) => a.question_id)));
     const qMetaRows: Array<{ id: number; subject_id: number | null; system_id: number | null; title: string | null; source: string | null }> = [];
     for (let i = 0; i < allAttemptedIds.length; i += 500) {
