@@ -106,21 +106,52 @@ export function BackupSettingsTab() {
             .map((h) => ({ start: h.start, end: h.end, color: String(h.color ?? "2") })),
         }));
 
-      const batchSize = 50;
-      const totalBatches = Math.ceil(items.length / batchSize);
-      let totalSaved = 0;
-      for (let i = 0; i < totalBatches; i++) {
-        setImportProgress(`Importing highlights (${i + 1}/${totalBatches})…`);
-        const slice = items.slice(i * batchSize, (i + 1) * batchSize);
-        const res = await importHlFn({
-          data: { targetUserId, qbankId: 1, items: slice },
-        });
-        totalSaved += res.saved;
+      // Use small batches (15 Qs) with 3-way concurrency + auto-retry so each Worker call
+      // stays well under Cloudflare's CPU/RAM limits while still finishing quickly.
+      const batchSize = 15;
+      const batches: typeof items[] = [];
+      for (let i = 0; i < items.length; i += batchSize) {
+        batches.push(items.slice(i, i + batchSize));
       }
+      let completedBatches = 0;
+      let totalSaved = 0;
+      let failedBatches = 0;
+      let cursor = 0;
+
+      const worker = async () => {
+        while (cursor < batches.length) {
+          const idx = cursor++;
+          const slice = batches[idx];
+          let ok = false;
+          for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+            try {
+              const res = await importHlFn({
+                data: { targetUserId, qbankId: 1, items: slice },
+              });
+              if (res && typeof res.saved === "number") {
+                totalSaved += res.saved;
+                ok = true;
+              }
+            } catch {
+              // retry once
+            }
+          }
+          if (!ok) failedBatches++;
+          completedBatches++;
+          setImportProgress(
+            `Importing highlights (${completedBatches}/${batches.length} batches · ${totalSaved.toLocaleString()} saved)…`,
+          );
+        }
+      };
+
+      await Promise.all(Array.from({ length: Math.min(3, batches.length) }, () => worker()));
+
       setImportProgress("");
       setStatus({
-        kind: "ok",
-        text: `Imported highlights for ${totalSaved.toLocaleString()} questions!`,
+        kind: failedBatches ? "err" : "ok",
+        text: failedBatches
+          ? `Imported highlights for ${totalSaved.toLocaleString()} questions (${failedBatches} small batches failed — you can click Import Highlights Only again to fill any gaps).`
+          : `Imported highlights for ${totalSaved.toLocaleString()} questions!`,
       });
     } catch (e) {
       setImportProgress("");
