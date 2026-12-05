@@ -14,6 +14,23 @@ import {
   type PrebuiltCardItem,
 } from "@/lib/prebuilt-flashcards.functions";
 import { useActiveQbankId, QBANKS } from "@/lib/active-qbank";
+import { useMediaToken } from "@/lib/use-media-token";
+import { rewriteMedia } from "@/lib/media";
+
+function attachMediaToken(html: string, qbankId: number, mediaToken: string | undefined): string {
+  if (!html) return "";
+  // First rewrite any relative img src via rewriteMedia (which appends ?t=mediaToken)
+  let out = rewriteMedia(html, { qbankId, mediaToken });
+  // Also append ?t=mediaToken to any already-rewritten /api/media/... URLs lacking a token
+  if (mediaToken) {
+    const tok = encodeURIComponent(mediaToken);
+    out = out.replace(
+      /(<img\b[^>]*?\bsrc=["'])(\/api\/media\/[^"'?]+)(["'])/gi,
+      `$1$2?t=${tok}$3`,
+    );
+  }
+  return out;
+}
 
 export function PrebuiltDecksPanel({
   searchQuery,
@@ -26,6 +43,7 @@ export function PrebuiltDecksPanel({
 }) {
   const qc = useQueryClient();
   const qbankId = useActiveQbankId();
+  const mediaToken = useMediaToken(qbankId);
   const activeBank = QBANKS.find((q) => q.id === qbankId);
 
   const listDecksFn = useServerFn(listPrebuiltDecks);
@@ -144,7 +162,7 @@ export function PrebuiltDecksPanel({
                 <div className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground mb-2">Front</div>
                 <div
                   className="prose prose-sm dark:prose-invert max-w-none [&_img]:max-h-[420px] [&_img]:rounded-lg [&_img]:border [&_img]:my-2"
-                  dangerouslySetInnerHTML={{ __html: current.front_html }}
+                  dangerouslySetInnerHTML={{ __html: attachMediaToken(current.front_html, current.qbank_id, mediaToken) }}
                 />
               </div>
 
@@ -153,7 +171,7 @@ export function PrebuiltDecksPanel({
                   <div className="text-[10px] uppercase tracking-wider font-semibold text-emerald-600 dark:text-emerald-400 mb-2">Back</div>
                   <div
                     className="prose prose-sm dark:prose-invert max-w-none [&_img]:max-h-[420px] [&_img]:rounded-lg [&_img]:border [&_img]:my-2"
-                    dangerouslySetInnerHTML={{ __html: current.back_html }}
+                    dangerouslySetInnerHTML={{ __html: attachMediaToken(current.back_html, current.qbank_id, mediaToken) }}
                   />
                 </div>
               )}
@@ -271,7 +289,7 @@ export function PrebuiltDecksPanel({
                   <div className="flex items-start justify-between gap-3">
                     <div
                       className="prose prose-sm dark:prose-invert max-w-none flex-1 [&_img]:max-h-64 [&_img]:rounded"
-                      dangerouslySetInnerHTML={{ __html: c.front_html }}
+                      dangerouslySetInnerHTML={{ __html: attachMediaToken(c.front_html, c.qbank_id, mediaToken) }}
                     />
                     <button
                       type="button"
@@ -285,7 +303,7 @@ export function PrebuiltDecksPanel({
                     <div className="pt-3 border-t border-border">
                       <div
                         className="prose prose-sm dark:prose-invert max-w-none [&_img]:max-h-72 [&_img]:rounded"
-                        dangerouslySetInnerHTML={{ __html: c.back_html }}
+                        dangerouslySetInnerHTML={{ __html: attachMediaToken(c.back_html, c.qbank_id, mediaToken) }}
                       />
                     </div>
                   )}
@@ -386,22 +404,13 @@ export function PrebuiltDecksPanel({
                   <td className="text-center py-3 px-3 text-rose-600 dark:text-rose-400 font-semibold tabular-nums">{d.due_count}</td>
                   <td className="text-center py-3 px-3 text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">{d.mastered_count}</td>
                   <td className="text-right py-3 px-4">
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => { setBrowseDeck(d); setBrowseOffset(0); setBrowseSearch(""); }}
-                        className="h-7 px-2.5 rounded-md border border-border text-xs font-medium hover:bg-muted/60"
-                      >
-                        Browse
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setStudyDeck(d); setStudyIndex(0); setShowAnswer(false); }}
-                        className="h-7 px-3 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90"
-                      >
-                        Study
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setStudyDeck(d); setStudyIndex(0); setShowAnswer(false); }}
+                      className="h-7 px-3 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90"
+                    >
+                      Study
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -443,20 +452,13 @@ export function PrebuiltDecksPanel({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 pt-2 border-t border-border">
+            <div className="pt-2 border-t border-border">
               <button
                 type="button"
                 onClick={() => { setBrowseDeck(d); setBrowseOffset(0); setBrowseSearch(""); }}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-border text-xs font-medium hover:bg-muted/60"
+                className="w-full inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-border text-xs font-medium hover:bg-muted/60"
               >
-                <BookOpen className="h-3.5 w-3.5" /> Browse
-              </button>
-              <button
-                type="button"
-                onClick={() => { setStudyDeck(d); setStudyIndex(0); setShowAnswer(false); }}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90"
-              >
-                <GraduationCap className="h-3.5 w-3.5" /> Study
+                <BookOpen className="h-3.5 w-3.5" /> Browse Cards
               </button>
             </div>
           </div>
