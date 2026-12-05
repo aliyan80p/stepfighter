@@ -1172,25 +1172,32 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
               </div>
             </div>
 
-            <div className="max-h-72 overflow-auto border rounded bg-background divide-y text-xs">
-              {batchEntries.map((entry, idx) => (
-                <div key={entry.id} className="flex flex-wrap items-center gap-2 px-2.5 py-2">
-                  <input
-                    type="checkbox"
-                    checked={entry.checked}
-                    disabled={questionBusy !== null || entry.status !== "changed"}
-                    onChange={(e) => {
-                      const next = [...batchEntries];
-                      next[idx] = { ...entry, checked: e.target.checked };
-                      setBatchEntries(next);
-                    }}
-                  />
-                  <span
-                    className="font-mono truncate max-w-[260px]"
-                    title={(entry.file as any).webkitRelativePath || entry.file.name}
-                  >
-                    {(entry.file as any).webkitRelativePath || entry.file.name}
-                  </span>
+            <div className="max-h-[420px] overflow-auto border rounded bg-background divide-y text-xs">
+              {batchEntries.map((entry, idx) => {
+                const rawRel: string = (entry.file as any).webkitRelativePath || entry.file.name;
+                const displayPath = rawRel.includes("/") ? rawRel.split("/").slice(1).join("/") : rawRel;
+                return (
+                <div key={entry.id} className="flex flex-col gap-1.5 px-3 py-2">
+                  <div className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 shrink-0"
+                      checked={entry.checked}
+                      disabled={questionBusy !== null || entry.status !== "changed"}
+                      onChange={(e) => {
+                        const next = [...batchEntries];
+                        next[idx] = { ...entry, checked: e.target.checked };
+                        setBatchEntries(next);
+                      }}
+                    />
+                    <span
+                      className="font-mono break-all text-foreground leading-snug"
+                      title={rawRel}
+                    >
+                      {displayPath}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pl-5">
                   <select
                     value={entry.targetSource}
                     disabled={questionBusy !== null}
@@ -1256,8 +1263,10 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                       ×
                     </Button>
                   </div>
+                  </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
