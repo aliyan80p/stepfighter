@@ -205,25 +205,45 @@ function NewTest() {
       return { ...opt, count: map[`${opt.qbankId}:${opt.source}`] ?? opt.count };
     });
 
-    // Also auto-discover any newly imported NBME forms (e.g. NBME17, NBME18) with count > 0
+    // Also auto-discover any newly imported NBME or AMBOSS forms (e.g. NBME17, Step 1/3 AMB_main, AMB_HY_*) with count > 0
     const existingIds = new Set(updated.map((o) => `${o.qbankId}:${o.source}`));
     for (const [k, cnt] of Object.entries(map)) {
       if (cnt <= 0 || existingIds.has(k)) continue;
-      const m = k.match(/^(\d+):(NBME(\d+))$/);
-      if (!m) continue;
-      const qbId = Number(m[1]);
-      const src = m[2];
-      const num = Number(m[3]);
-      const slug = qbId === 1 ? "step2" : qbId === 2 ? "step1" : `step${qbId}`;
-      updated.push({
-        id: `${slug}:${src}`,
-        qbankId: qbId,
-        name: `NBME ${num}`,
-        source: src,
-        count: cnt,
-        group: "self-assessments",
-        subgroup: "NBME Practice Exams",
-      });
+      const nbmeMatch = k.match(/^(\d+):(NBME(\d+))$/);
+      if (nbmeMatch) {
+        const qbId = Number(nbmeMatch[1]);
+        const src = nbmeMatch[2];
+        const num = Number(nbmeMatch[3]);
+        const slug = qbId === 1 ? "step2" : qbId === 2 ? "step1" : `step${qbId}`;
+        updated.push({
+          id: `${slug}:${src}`,
+          qbankId: qbId,
+          name: `NBME ${num}`,
+          source: src,
+          count: cnt,
+          group: "self-assessments",
+          subgroup: "NBME Practice Exams",
+        });
+        continue;
+      }
+      const ambMatch = k.match(/^(\d+):(AMB_.+)$/);
+      if (ambMatch) {
+        const qbId = Number(ambMatch[1]);
+        const src = ambMatch[2];
+        const slug = qbId === 1 ? "step2" : qbId === 2 ? "step1" : `step${qbId}`;
+        const stepLabel = qbId === 2 ? "Step 1" : qbId === 3 ? "Step 3" : "Step 2 CK";
+        const isMain = src === "AMB_main";
+        const hyName = src.replace(/^AMB_HY_/, "").replace(/_/g, " ");
+        updated.push({
+          id: `${slug}:${src}`,
+          qbankId: qbId,
+          name: isMain ? `AMBOSS ${stepLabel} — Main QBank` : `AMBOSS HY — ${hyName}`,
+          source: src,
+          count: cnt,
+          group: "amboss",
+          subgroup: isMain ? "Main QBank" : "High-Yield",
+        });
+      }
     }
 
     return updated;

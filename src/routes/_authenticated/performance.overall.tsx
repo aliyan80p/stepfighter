@@ -20,16 +20,17 @@ export const Route = createFileRoute("/_authenticated/performance/overall")({
 // ---- QBank option catalogue (mirrors new-test.tsx) ----
 type Opt = { key: string; label: string; qbankId: number; sources?: string[] };
 
-const STEP1_NBMES = [25, 26, 27, 28, 29, 30, 31, 32, 33];
-const STEP2_NBMES = [8, 9, 10, 11, 12, 13, 14, 15, 16];
+const STEP1_NBMES = [25, 26, 27, 28, 29, 30, 31, 32, 33, 34];
+const STEP2_NBMES = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+const AMB_HY_SOURCES = ["AMB_HY_200", "AMB_HY_ETHICS", "AMB_HY_RISK", "AMB_HY_TABLES", "AMB_HY_SCREEN", "AMB_HY_NUTRITION", "AMB_HY_SAFETY"];
 const STEP2_CMS: Array<{ specialty: string; tag: string; forms: number[] }> = [
-  { specialty: "Emergency Medicine", tag: "EM",   forms: [1, 2, 3] },
-  { specialty: "Family Medicine",    tag: "FM",   forms: [2, 3, 5] },
+  { specialty: "Emergency Medicine", tag: "EM",   forms: [1, 2, 3, 4] },
+  { specialty: "Family Medicine",    tag: "FM",   forms: [2, 3, 4, 5, 6] },
   { specialty: "Internal Medicine",  tag: "IM",   forms: [5, 6, 7, 8, 9, 10] },
   { specialty: "Neurology",          tag: "NEU",  forms: [5, 6, 7, 8, 9] },
   { specialty: "Ob/Gyn",             tag: "OBG",  forms: [5, 6, 7, 8, 9, 10] },
   { specialty: "Pediatrics",         tag: "PEDS", forms: [5, 6, 7, 8, 9] },
-  { specialty: "Psychiatry",         tag: "PSY",  forms: [5, 6, 7, 8] },
+  { specialty: "Psychiatry",         tag: "PSY",  forms: [5, 6, 7, 8, 9] },
   { specialty: "Surgery",            tag: "SUR",  forms: [5, 6, 7, 8, 9] },
 ];
 
@@ -40,18 +41,15 @@ function buildOptions(): Opt[] {
 
   const s1 = qbId("step1");
   out.push({ key: "step1-uw", label: "UWorld Step 1", qbankId: s1, sources: ["main"] });
+  out.push({ key: "step1-amb-main", label: "AMBOSS Step 1", qbankId: s1, sources: ["AMB_main"] });
+  out.push({ key: "step1-amb-hy", label: "AMBOSS Step 1 High-Yield", qbankId: s1, sources: AMB_HY_SOURCES });
   for (const n of [1, 2, 3]) out.push({ key: `step1-sa${n}`, label: `Step 1 Self Assessment ${n}`, qbankId: s1, sources: [`SA${n}`] });
   for (const n of STEP1_NBMES) out.push({ key: `step1-nbme${n}`, label: `Step 1 NBME ${n}`, qbankId: s1, sources: [`NBME${n}`] });
 
   const s2 = qbId("step2");
   out.push({ key: "step2-uw", label: "UWorld Step 2 CK", qbankId: s2, sources: ["main"] });
   out.push({ key: "step2-amb-main", label: "AMBOSS Step 2 CK", qbankId: s2, sources: ["AMB_main"] });
-  out.push({
-    key: "step2-amb-hy",
-    label: "AMBOSS High-Yield",
-    qbankId: s2,
-    sources: ["AMB_HY_200", "AMB_HY_ETHICS", "AMB_HY_RISK", "AMB_HY_TABLES", "AMB_HY_SCREEN", "AMB_HY_NUTRITION", "AMB_HY_SAFETY"],
-  });
+  out.push({ key: "step2-amb-hy", label: "AMBOSS High-Yield", qbankId: s2, sources: AMB_HY_SOURCES });
   for (const n of [1, 2, 3]) out.push({ key: `step2-sa${n}`, label: `Step 2 CK Self Assessment ${n}`, qbankId: s2, sources: [`SA${n}`] });
   for (const n of STEP2_NBMES) out.push({ key: `step2-nbme${n}`, label: `Step 2 CK NBME ${n}`, qbankId: s2, sources: [`NBME${n}`] });
   for (const cms of STEP2_CMS) {
@@ -62,6 +60,8 @@ function buildOptions(): Opt[] {
 
   const s3 = qbId("step3");
   out.push({ key: "step3-uw", label: "UWorld Step 3", qbankId: s3, sources: ["main"] });
+  out.push({ key: "step3-amb-main", label: "AMBOSS Step 3", qbankId: s3, sources: ["AMB_main"] });
+  out.push({ key: "step3-amb-hy", label: "AMBOSS Step 3 High-Yield", qbankId: s3, sources: AMB_HY_SOURCES });
   for (const n of [1, 2, 3]) out.push({ key: `step3-sa${n}`, label: `Step 3 Self Assessment ${n}`, qbankId: s3, sources: [`SA${n}`] });
 
   return out;

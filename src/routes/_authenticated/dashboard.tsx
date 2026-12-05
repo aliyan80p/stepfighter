@@ -30,7 +30,7 @@ function Dashboard() {
   const fn = useServerFn(getDashboardStats);
   const qbankId = useActiveQbankId();
   const activeBank = QBANKS.find((q) => q.id === qbankId);
-  const isStep2 = qbankId === 1;
+  const showSourceSwitcher = qbankId === 1 || qbankId === 2 || qbankId === 3;
 
   const [dashTab, setDashTab] = useState<DashTab>(() => {
     if (typeof window === "undefined") return "uworld";
@@ -38,7 +38,7 @@ function Dashboard() {
     return saved && DASH_TABS.some((t) => t.id === saved) ? saved : "uworld";
   });
 
-  const activeSources = isStep2
+  const activeSources = showSourceSwitcher
     ? (DASH_TABS.find((t) => t.id === dashTab)?.sources ?? ["main"])
     : ["main"];
 
@@ -134,7 +134,7 @@ function Dashboard() {
         </div>
 
         {/* Step 2 CK QBank Switcher (keeps UWorld, AMBOSS, and CMS progress cleanly separated) */}
-        {isStep2 && (
+        {showSourceSwitcher && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-card border border-border p-1.5">
             {DASH_TABS.map((t) => {
               const active = dashTab === t.id;

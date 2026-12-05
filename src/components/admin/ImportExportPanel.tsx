@@ -46,9 +46,28 @@ type StagedMedia = {
 type SourceGroup = { label: string; options: { value: string; label: string }[] };
 
 function getSourceGroups(qbankId: number): SourceGroup[] {
+  const ambHyGroup: SourceGroup = {
+    label: "AMBOSS High-Yield",
+    options: [
+      { value: "AMB_HY_200", label: "AMBOSS HY 200" },
+      { value: "AMB_HY_ETHICS", label: "AMBOSS HY Ethics" },
+      { value: "AMB_HY_RISK", label: "AMBOSS HY Risk Factors" },
+      { value: "AMB_HY_TABLES", label: "AMBOSS HY Tables" },
+      { value: "AMB_HY_SCREEN", label: "AMBOSS HY Screening" },
+      { value: "AMB_HY_NUTRITION", label: "AMBOSS HY Nutrition" },
+      { value: "AMB_HY_SAFETY", label: "AMBOSS HY Patient Safety" },
+    ],
+  };
+
   if (qbankId === 2) {
     return [
-      { label: "Main QBank", options: [{ value: "main", label: "main (UWorld Step 1 Main)" }] },
+      {
+        label: "Main QBanks",
+        options: [
+          { value: "main", label: "main (UWorld Step 1 Main)" },
+          { value: "AMB_main", label: "AMB_main (AMBOSS Step 1 Main)" },
+        ],
+      },
       {
         label: "UWSA Self-Assessments",
         options: [
@@ -59,23 +78,32 @@ function getSourceGroups(qbankId: number): SourceGroup[] {
       },
       {
         label: "NBME Forms",
-        options: [25, 26, 27, 28, 29, 30, 31, 32, 33].map((n) => ({
+        options: [25, 26, 27, 28, 29, 30, 31, 32, 33, 34].map((n) => ({
           value: `NBME${n}`,
           label: `NBME ${n}`,
         })),
       },
+      ambHyGroup,
     ];
   }
   if (qbankId === 3) {
     return [
-      { label: "Main QBank", options: [{ value: "main", label: "main (UWorld Step 3 Main)" }] },
+      {
+        label: "Main QBanks",
+        options: [
+          { value: "main", label: "main (UWorld Step 3 Main)" },
+          { value: "AMB_main", label: "AMB_main (AMBOSS Step 3 Main)" },
+        ],
+      },
       {
         label: "UWSA Self-Assessments",
         options: [
           { value: "SA1", label: "SA1 (UWSA 1)" },
           { value: "SA2", label: "SA2 (UWSA 2)" },
+          { value: "SA3", label: "SA3 (UWSA 3)" },
         ],
       },
+      ambHyGroup,
     ];
   }
   return [
