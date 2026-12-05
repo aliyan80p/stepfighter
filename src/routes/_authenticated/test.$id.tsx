@@ -282,9 +282,9 @@ function NbmeTextZoom({ fontSize, setFontSize }: { fontSize: number; setFontSize
 }
 
 function TopBtn({
-  icon: Icon, imgSrc, imgFlip, imgClass, label, onClick, tileClass, plain, modern,
+  icon: Icon, imgSrc, imgFlip, imgClass, label, onClick, tileClass, plain, modern, compact,
 }: {
-  icon?: any; imgSrc?: string; imgFlip?: boolean; imgClass?: string; label: string; onClick?: () => void; tileClass?: string; plain?: boolean; modern?: boolean;
+  icon?: any; imgSrc?: string; imgFlip?: boolean; imgClass?: string; label: string; onClick?: () => void; tileClass?: string; plain?: boolean; modern?: boolean; compact?: boolean;
 }) {
   if (modern) {
     return (
@@ -310,14 +310,18 @@ function TopBtn({
         onClick={onClick}
         title={label}
         aria-label={label}
-        className="shrink-0 flex flex-col items-center justify-center px-1.5 sm:px-2.5 py-0.5 text-[#fcfcfc] hover:bg-[#407699] rounded-[2px] transition-colors min-w-[42px] sm:min-w-[60px] leading-tight"
+        className={`shrink-0 flex flex-col items-center justify-center rounded-[2px] text-[#fcfcfc] hover:bg-[#407699] transition-colors leading-tight ${
+          compact
+            ? "px-1.5 sm:px-2 py-0 min-w-[40px] sm:min-w-[54px]"
+            : "px-1.5 sm:px-2.5 py-0.5 min-w-[44px] sm:min-w-[62px]"
+        }`}
       >
         {imgSrc ? (
-          <img src={imgSrc} alt="" className={imgClass ?? "h-6 w-6 object-contain"} style={imgFlip ? { transform: "scaleX(-1)" } : undefined} />
+          <img src={imgSrc} alt="" className={imgClass ?? (compact ? "h-5 w-5 object-contain" : "h-6 w-6 object-contain")} style={imgFlip ? { transform: "scaleX(-1)" } : undefined} />
         ) : Icon ? (
-          <Icon className="h-5 w-5" />
+          <Icon className={compact ? "h-4 w-4" : "h-5 w-5"} />
         ) : null}
-        <span className="block text-[10.5px] mt-0.5 whitespace-nowrap">{label}</span>
+        <span className={`block whitespace-nowrap ${compact ? "text-[9.5px] mt-0.5" : "text-[10.5px] mt-0.5"}`}>{label}</span>
       </button>
     );
   }
@@ -327,16 +331,20 @@ function TopBtn({
       onClick={onClick}
       title={label}
       aria-label={label}
-      className="shrink-0 flex flex-col items-center justify-center px-1.5 sm:px-2 py-0.5 text-white/95 hover:text-white hover:bg-white/10 rounded transition-colors min-w-[44px] sm:min-w-[58px] leading-tight"
+      className={`shrink-0 flex flex-col items-center justify-center text-white/95 hover:text-white hover:bg-white/10 rounded transition-colors leading-tight ${
+        compact
+          ? "px-1.5 sm:px-2 py-0 min-w-[40px] sm:min-w-[54px]"
+          : "px-1.5 sm:px-2 py-0.5 min-w-[46px] sm:min-w-[60px]"
+      }`}
     >
-      <span className={`flex items-center justify-center h-6 w-6 rounded-[4px] bg-white text-[#004a77] shadow-xs ${tileClass ?? ""}`}>
+      <span className={`flex items-center justify-center rounded-[4px] bg-white text-[#004a77] shadow-xs ${compact ? "h-5 w-5" : "h-6 w-6"} ${tileClass ?? ""}`}>
         {Icon ? (
-          <Icon className="h-4 w-4 stroke-[2.15]" />
+          <Icon className={compact ? "h-3.5 w-3.5 stroke-[2.15]" : "h-4 w-4 stroke-[2.15]"} />
         ) : imgSrc ? (
-          <img src={imgSrc} alt="" className={imgClass ?? "h-4 w-4 object-contain"} style={imgFlip ? { transform: "scaleX(-1)" } : undefined} />
+          <img src={imgSrc} alt="" className={imgClass ?? (compact ? "h-3.5 w-3.5 object-contain" : "h-4 w-4 object-contain")} style={imgFlip ? { transform: "scaleX(-1)" } : undefined} />
         ) : null}
       </span>
-      <span className="block text-[10px] font-medium mt-0.5 whitespace-nowrap">{label}</span>
+      <span className={`block font-medium whitespace-nowrap ${compact ? "text-[9.5px] mt-0.5" : "text-[10.5px] mt-0.5"}`}>{label}</span>
     </button>
   );
 }
@@ -1542,7 +1550,7 @@ function TestRunner() {
       {/* Top nav — NBME Self-Assessment / Official UWorld */}
       {isWebFred ? (
         <div
-          className="qbank-nav-scroll qbank-safe-top shrink-0 flex items-center justify-between gap-2 px-2 sm:px-2.5 py-1.5 min-h-[54px] text-[#fcfcfc]"
+          className="qbank-nav-scroll qbank-safe-top shrink-0 flex items-center justify-between gap-2 px-2 sm:px-3 py-2 min-h-[60px] text-[#fcfcfc]"
           style={{ background: navBg }}
         >
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
@@ -1581,7 +1589,7 @@ function TestRunner() {
               title="Previous"
               className="flex flex-col items-center justify-center px-1.5 text-white/95 hover:text-white disabled:opacity-45 leading-tight"
             >
-              <span className="h-6 w-6 rounded-full bg-white text-[#004673] flex items-center justify-center">
+              <span className="h-7 w-7 rounded-full bg-white text-[#004673] flex items-center justify-center">
                 <ChevronLeft className="h-4 w-4 stroke-[2.5]" />
               </span>
               <span className="block text-[10.5px] mt-0.5">Previous</span>
@@ -1593,7 +1601,7 @@ function TestRunner() {
               title="Next"
               className="flex flex-col items-center justify-center px-1.5 text-white/95 hover:text-white disabled:opacity-45 leading-tight"
             >
-              <span className="h-6 w-6 rounded-full bg-white text-[#004673] flex items-center justify-center">
+              <span className="h-7 w-7 rounded-full bg-white text-[#004673] flex items-center justify-center">
                 <ChevronRight className="h-4 w-4 stroke-[2.5]" />
               </span>
               <span className="block text-[10.5px] mt-0.5">Next</span>
@@ -1608,7 +1616,7 @@ function TestRunner() {
           </div>
         </div>
       ) : (
-        <div className="qbank-nav-scroll qbank-safe-top shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 text-white" style={{ background: navBg }}>
+        <div className="qbank-nav-scroll qbank-safe-top shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-2 min-h-[60px] text-white" style={{ background: navBg }}>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -1650,10 +1658,10 @@ function TestRunner() {
               title="Previous"
               className="flex flex-col items-center justify-center px-1 text-white/95 hover:text-white disabled:opacity-40 leading-tight"
             >
-              <span className="h-6 w-6 rounded-full bg-white text-[#004a77] flex items-center justify-center shadow-xs">
+              <span className="h-7 w-7 rounded-full bg-white text-[#004a77] flex items-center justify-center shadow-xs">
                 <ChevronLeft className="h-4 w-4 stroke-[2.5]" />
               </span>
-              <span className="block text-[10px] font-medium mt-0.5">Previous</span>
+              <span className="block text-[10.5px] font-medium mt-0.5">Previous</span>
             </button>
             <span className="hidden sm:inline text-[12px] font-medium tabular-nums text-white/95 px-1">
               {idx + 1} / {total}
@@ -1665,10 +1673,10 @@ function TestRunner() {
               title="Next"
               className="flex flex-col items-center justify-center px-1 text-white/95 hover:text-white disabled:opacity-40 leading-tight"
             >
-              <span className="h-6 w-6 rounded-full bg-white text-[#004a77] flex items-center justify-center shadow-xs">
+              <span className="h-7 w-7 rounded-full bg-white text-[#004a77] flex items-center justify-center shadow-xs">
                 <ChevronRight className="h-4 w-4 stroke-[2.5]" />
               </span>
-              <span className="block text-[10px] font-medium mt-0.5">Next</span>
+              <span className="block text-[10.5px] font-medium mt-0.5">Next</span>
             </button>
           </div>
 
@@ -2379,7 +2387,7 @@ function TestRunner() {
           const mmss = bh !== "00" ? `${bh}:${bm}:${bs}` : `${bm}:${bs}`;
           return (
             <div
-              className="qbank-nav-scroll qbank-safe-bottom shrink-0 flex items-center justify-between gap-2 px-2.5 py-1.5 min-h-[50px] text-[#fcfcfc] text-xs"
+              className="qbank-nav-scroll qbank-safe-bottom shrink-0 flex items-center justify-between gap-2 px-2.5 py-1 min-h-[46px] text-[#fcfcfc] text-xs"
               style={{ background: navBg }}
             >
               <div
@@ -2424,7 +2432,7 @@ function TestRunner() {
           );
         }
         return (
-          <div className="qbank-nav-scroll qbank-safe-bottom shrink-0 flex flex-nowrap sm:flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 sm:px-3 py-1.5 text-white text-xs leading-tight" style={{ background: navBg }}>
+          <div className="qbank-nav-scroll qbank-safe-bottom shrink-0 flex flex-nowrap sm:flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 sm:px-3 py-1 min-h-[46px] text-white text-xs leading-tight" style={{ background: navBg }}>
             <div className="shrink-0">
               {!isReview && userSettings.showTimer && (
                 <div
@@ -2449,11 +2457,12 @@ function TestRunner() {
                 </>
               )}
 
-              <TopBtn plain={isWebFred} icon={BookOpen} label="Medical Library" onClick={() => setShowLibrary(true)} />
-              <TopBtn plain={isWebFred} icon={Zap} label="Flashcards" onClick={() => setShowFlashcards(true)} />
-              <TopBtn plain={isWebFred} icon={MessageSquare} label="Feedback" onClick={() => setShowFeedback(true)} />
+              <TopBtn compact plain={isWebFred} icon={BookOpen} label="Medical Library" onClick={() => setShowLibrary(true)} />
+              <TopBtn compact plain={isWebFred} icon={Zap} label="Flashcards" onClick={() => setShowFlashcards(true)} />
+              <TopBtn compact plain={isWebFred} icon={MessageSquare} label="Feedback" onClick={() => setShowFeedback(true)} />
               {isAdminUser && question && (
                 <TopBtn
+                  compact
                   plain={isWebFred}
                   icon={Pencil}
                   label="Edit Q"
@@ -2461,10 +2470,11 @@ function TestRunner() {
                 />
               )}
               {isReview ? (
-                <TopBtn plain={isWebFred} icon={ArrowLeft} label="Go Back" onClick={() => nav({ to: "/test-results/$id", params: { id } })} />
+                <TopBtn compact plain={isWebFred} icon={ArrowLeft} label="Go Back" onClick={() => nav({ to: "/test-results/$id", params: { id } })} />
               ) : (
                 <>
                   <TopBtn
+                    compact
                     plain={isWebFred}
                     icon={PauseCircle}
                     tileClass="rounded-full"
@@ -2480,6 +2490,7 @@ function TestRunner() {
                     }}
                   />
                   <TopBtn
+                    compact
                     plain={isWebFred}
                     icon={XCircle}
                     tileClass="rounded-full !bg-red-600 !text-white ring-1 ring-white/80"
