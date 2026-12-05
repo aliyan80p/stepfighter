@@ -150,6 +150,79 @@ function getSourceGroups(qbankId: number): SourceGroup[] {
 
 const CHUNK = 100;
 
+type BatchEntry = {
+  id: string;
+  file: File;
+  targetSource: string;
+  checked: boolean;
+  status: "pending" | "analyzing" | "identical" | "changed" | "blocked" | "swapping" | "done" | "error";
+  note?: string;
+  items?: ImportItem[];
+  analysis?: ImportAnalysisReport;
+};
+
+/** Heuristic filename -> target source mapper (always editable in the batch table). */
+function guessSourceFromFilename(filename: string, qbankId: number): string {
+  const n = filename.toLowerCase();
+  const validValues = new Set(getSourceGroups(qbankId).flatMap((g) => g.options.map((o) => o.value)));
+  const pick = (v: string) => (validValues.has(v) ? v : null);
+
+  // NBME forms (e.g. nbme-2-9.db, nbme_14.db, nbme-1-28.db)
+  const nbme = n.match(/nbme[\s_-]*(?:step[\s_-]*[123][\s_-]*|[123][\s_-]+)?(\d{1,2})\b/);
+  if (nbme) {
+    const hit = pick(`NBME${Number(nbme[1])}`);
+    if (hit) return hit;
+  }
+
+  // UWSA Self-Assessments
+  const sa = n.match(/(?:uwsa|self[\s_-]*assess\w*|(?<![a-z])sa)[\s_-]*(?:step[\s_-]*[123][\s_-]*)?([123])\b/);
+  if (sa) {
+    const hit = pick(`SA${sa[1]}`);
+    if (hit) return hit;
+  }
+
+  // CMS per-subject forms
+  const cmsPatterns: [RegExp, string][] = [
+    [/(?:cms[\s_-]*)?(?:im|med|medicine|internal[\s_-]*med)[^\d]*(\d{1,2})\b/, "CMS_IM"],
+    [/(?:cms[\s_-]*)?(?:sur|surg|surgery)[^\d]*(\d{1,2})\b/, "CMS_SUR"],
+    [/(?:cms[\s_-]*)?(?:peds?|pediatric\w*)[^\d]*(\d{1,2})\b/, "CMS_PEDS"],
+    [/(?:cms[\s_-]*)?(?:obgyn|obg|ob[\s_-]*gyn)[^\d]*(\d{1,2})\b/, "CMS_OBG"],
+    [/(?:cms[\s_-]*)?(?:psy|psych\w*)[^\d]*(\d{1,2})\b/, "CMS_PSY"],
+    [/(?:cms[\s_-]*)?(?:neu|neuro\w*)[^\d]*(\d{1,2})\b/, "CMS_NEU"],
+    [/(?:cms[\s_-]*)?(?:fm|family[\s_-]*med\w*)[^\d]*(\d{1,2})\b/, "CMS_FM"],
+    [/(?:cms[\s_-]*)?(?:em|emerg\w*)[^\d]*(\d{1,2})\b/, "CMS_EM"],
+  ];
+  for (const [re, prefix] of cmsPatterns) {
+    const m = n.match(re);
+    if (m) {
+      const hit = pick(`${prefix}${Number(m[1])}`);
+      if (hit) return hit;
+    }
+  }
+
+  // AMBOSS High-Yield & Main
+  if (/amboss|amb[\s_-]/.test(n)) {
+    if (/200/.test(n) && pick("AMB_HY_200")) return "AMB_HY_200";
+    if (/ethic/.test(n) && pick("AMB_HY_ETHICS")) return "AMB_HY_ETHICS";
+    if (/risk/.test(n) && pick("AMB_HY_RISK")) return "AMB_HY_RISK";
+    if (/table/.test(n) && pick("AMB_HY_TABLES")) return "AMB_HY_TABLES";
+    if (/screen/.test(n) && pick("AMB_HY_SCREEN")) return "AMB_HY_SCREEN";
+    if (/nutrit/.test(n) && pick("AMB_HY_NUTRITION")) return "AMB_HY_NUTRITION";
+    if (/safety/.test(n) && pick("AMB_HY_SAFETY")) return "AMB_HY_SAFETY";
+    if (pick("AMB_main")) return "AMB_main";
+  }
+
+  return "main";
+}
+
+/** Returns true if parsed stems look like encrypted ciphertext (long strings with almost no spaces). */
+function looksEncrypted(items: ImportItem[]): boolean {
+  const sample = items.slice(0, 20).filter((i) => (i.question ?? "").length > 40);
+  if (!sample.length) return false;
+  const noSpace = sample.filter((i) => !/\s/.test(i.question)).length;
+  return noSpace / sample.length >= 0.5;
+}
+
 function downloadJson(filename: string, payload: unknown) {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -177,12 +250,14 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
   const registerBatchFn = useServerFn(registerUploadedMediaBatch);
 
   const fileRef = useRef<HTMLInputElement>(null);
+  const batchFileRef = useRef<HTMLInputElement>(null);
   const rollbackRef = useRef<HTMLInputElement>(null);
   const mediaRef = useRef<HTMLInputElement>(null);
 
   const [targetSource, setTargetSource] = useState<string>("SA1");
   const [offsetInput, setOffsetInput] = useState<string>("");
   const [questionBusy, setQuestionBusy] = useState<string | null>(null);
+  const [batchEntries, setBatchEntries] = useState<BatchEntry[]>([]);
   const [mediaBusy, setMediaBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<AdminStatus>(null);
   const [staged, setStaged] = useState<StagedImport | null>(null);
@@ -637,6 +712,268 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     }
   };
 
+  const stageBatchFiles = (fileList: FileList) => {
+    const files = Array.from(fileList).filter((f) => /\.(db|sqlite|sqlite3|json)$/i.test(f.name));
+    if (!files.length) {
+      setStatus({ kind: "err", text: "No supported .db / .sqlite / .json files selected." });
+      return;
+    }
+    setStaged(null);
+    setStatus(null);
+    setBatchEntries(
+      files.map((file, idx) => ({
+        id: `${file.name}-${idx}-${Date.now()}`,
+        file,
+        targetSource: guessSourceFromFilename(file.name, qbankId),
+        checked: false,
+        status: "pending",
+      })),
+    );
+  };
+
+  const analyzeBatchAll = async () => {
+    if (!batchEntries.length) return;
+    setStatus(null);
+    const updated = [...batchEntries];
+    let identicalCount = 0;
+    let changedCount = 0;
+    let blockedCount = 0;
+
+    try {
+      for (let i = 0; i < updated.length; i++) {
+        const entry = updated[i];
+        setQuestionBusy(`Batch analyzing ${i + 1} / ${updated.length}: ${entry.file.name} → ${entry.targetSource}…`);
+        updated[i] = { ...entry, status: "analyzing", note: "Parsing & comparing…" };
+        setBatchEntries([...updated]);
+
+        try {
+          let items: ImportItem[];
+          if (/\.(db|sqlite|sqlite3)$/i.test(entry.file.name)) {
+            const buf = await entry.file.arrayBuffer();
+            const parsed = await parsePlainSqliteQuestions(buf);
+            items = parsed.items.map((x) => ({ ...x, source: entry.targetSource }));
+          } else {
+            const parsed = JSON.parse(await entry.file.text());
+            const raw: any[] = Array.isArray(parsed) ? parsed : (parsed?.questions ?? []);
+            items = raw.map((r) => ({
+              id: Number(r.id ?? r.question_id),
+              title: r.title ?? null,
+              question: String(r.question ?? r.stem ?? ""),
+              explanation: r.explanation ?? null,
+              correct_answer: r.correct_answer ?? null,
+              media_name: r.media_name ?? r.mediaName ?? null,
+              other_medias: r.other_medias ?? r.otherMedias ?? null,
+              source: entry.targetSource,
+              subject_id: r.subject_id ?? null,
+              system_id: r.system_id ?? null,
+              subject_name: r.subject_name ?? null,
+              system_name: r.system_name ?? null,
+              ppl_taken: r.ppl_taken ?? null,
+              corr_taken: r.corr_taken ?? null,
+              question_type: r.question_type ?? 0,
+              question_format_type: r.question_format_type ?? 0,
+              answers: Array.isArray(r.answers) ? r.answers : [],
+              refs: Array.isArray(r.refs) ? r.refs : [],
+            }));
+          }
+
+          if (!items.length) {
+            blockedCount++;
+            updated[i] = { ...entry, status: "blocked", checked: false, note: "0 questions found" };
+            setBatchEntries([...updated]);
+            continue;
+          }
+          if (looksEncrypted(items)) {
+            blockedCount++;
+            updated[i] = {
+              ...entry,
+              status: "blocked",
+              checked: false,
+              note: "Encrypted / unreadable text — blocked for safety",
+            };
+            setBatchEntries([...updated]);
+            continue;
+          }
+
+          const analysis = await analyzeFn({
+            data: {
+              qbank_id: qbankId,
+              target_source: entry.targetSource,
+              explicit_offset: null,
+              uploaded_media_names: stagedMedia ? stagedMedia.rows.map((r) => r.name) : [],
+              items: items.map((x) => ({
+                id: x.id,
+                question: normalizeStemPreview(x.question),
+                explanation: x.explanation && x.explanation.trim() ? "1" : null,
+                stem_hash: hashHtml(x.question),
+                exp_hash: hashHtml(x.explanation),
+                correct_answer: x.correct_answer,
+                ppl_taken: x.ppl_taken,
+                corr_taken: x.corr_taken,
+                has_choices: (x.answers?.length ?? 0) > 0,
+                has_peer_stats:
+                  (typeof x.ppl_taken === "number" && x.ppl_taken > 0) ||
+                  (x.answers ?? []).some((a) => typeof a.correct_percentage === "number" && a.correct_percentage > 0),
+                pre_extracted_media: extractMediaRefs(x),
+              })),
+            },
+          });
+
+          if (!analysis || !Array.isArray(analysis.rows)) {
+            throw new Error("Empty analysis response");
+          }
+
+          const hasConflicts = analysis.crossSourceConflicts.length > 0;
+          const d = analysis.diffSummary;
+          const isIdentical =
+            !hasConflicts &&
+            analysis.newQuestions === 0 &&
+            (analysis.obsoleteIds?.length ?? 0) === 0 &&
+            d.stemChanged === 0 &&
+            d.explanationChanged === 0 &&
+            d.correctAnswerChanged === 0;
+
+          if (hasConflicts) {
+            blockedCount++;
+            updated[i] = {
+              ...entry,
+              status: "blocked",
+              checked: false,
+              items,
+              analysis,
+              note: `${analysis.crossSourceConflicts.length} cross-source ID conflicts`,
+            };
+          } else if (isIdentical) {
+            identicalCount++;
+            updated[i] = {
+              ...entry,
+              status: "identical",
+              checked: false,
+              items,
+              analysis,
+              note: `${analysis.uniqueIncoming} Qs — 100% identical (0 changes)`,
+            };
+          } else {
+            changedCount++;
+            const parts: string[] = [];
+            if (analysis.newQuestions) parts.push(`+${analysis.newQuestions} new`);
+            if (d.stemChanged) parts.push(`${d.stemChanged} stem`);
+            if (d.explanationChanged) parts.push(`${d.explanationChanged} exp`);
+            if (d.correctAnswerChanged) parts.push(`${d.correctAnswerChanged} ans`);
+            if (analysis.obsoleteIds?.length) parts.push(`-${analysis.obsoleteIds.length} old`);
+            if (analysis.missingMediaRefs.length) parts.push(`${analysis.missingMediaRefs.length} missing media`);
+            updated[i] = {
+              ...entry,
+              status: "changed",
+              checked: true,
+              items,
+              analysis,
+              note: `${analysis.uniqueIncoming} Qs (${parts.join(", ") || "updated"})`,
+            };
+          }
+        } catch (err) {
+          blockedCount++;
+          updated[i] = {
+            ...entry,
+            status: "error",
+            checked: false,
+            note: (err as Error).message,
+          };
+        }
+        setBatchEntries([...updated]);
+      }
+
+      setStatus({
+        kind: "ok",
+        text: `Batch analysis done: ${changedCount} changed (auto-checked), ${identicalCount} identical (skipped), ${blockedCount} blocked/error.`,
+      });
+    } finally {
+      setQuestionBusy(null);
+    }
+  };
+
+  const swapBatchChecked = async () => {
+    const targets = batchEntries.filter((e) => e.checked && e.items && e.analysis && e.status === "changed");
+    if (!targets.length) {
+      setStatus({ kind: "ok", text: "No changed files checked to swap." });
+      return;
+    }
+    setStatus(null);
+    const updated = [...batchEntries];
+    let doneFiles = 0;
+    let failedFiles = 0;
+
+    try {
+      for (const target of targets) {
+        const idx = updated.findIndex((x) => x.id === target.id);
+        if (idx < 0 || !target.items || !target.analysis) continue;
+        updated[idx] = { ...updated[idx], status: "swapping", note: "Backing up & swapping…" };
+        setBatchEntries([...updated]);
+
+        try {
+          setQuestionBusy(`Swapping ${doneFiles + 1}/${targets.length}: ${target.targetSource} (backing up…)`);
+          const backedUp = await doSourceBackup(target.targetSource);
+          if (!backedUp) throw new Error("Backup failed");
+
+          const resolvedByIncoming = new Map<number, number>();
+          for (const r of target.analysis.rows) resolvedByIncoming.set(r.incomingId, r.resolvedId);
+          const dedupMap = new Map<number, ImportItem>();
+          for (const item of target.items) {
+            const rid = resolvedByIncoming.get(item.id);
+            if (rid === undefined) continue;
+            dedupMap.set(rid, { ...item, id: rid, source: target.targetSource });
+          }
+          const toSend = Array.from(dedupMap.values());
+
+          for (let i = 0; i < toSend.length; i += CHUNK) {
+            setQuestionBusy(
+              `Swapping ${doneFiles + 1}/${targets.length}: ${target.targetSource} (${Math.min(i + CHUNK, toSend.length)}/${toSend.length})…`,
+            );
+            await importFn({
+              data: {
+                qbank_id: qbankId,
+                target_source: target.targetSource,
+                mode: "all",
+                items: toSend.slice(i, i + CHUNK),
+              },
+            });
+          }
+
+          const obsoleteIds = target.analysis.obsoleteIds ?? [];
+          if (obsoleteIds.length > 0) {
+            await pruneFn({
+              data: { qbank_id: qbankId, target_source: target.targetSource, ids: obsoleteIds },
+            });
+          }
+
+          doneFiles++;
+          updated[idx] = {
+            ...updated[idx],
+            status: "done",
+            checked: false,
+            note: `Swapped ${toSend.length} Qs${obsoleteIds.length ? `, removed ${obsoleteIds.length} old` : ""}`,
+          };
+        } catch (err) {
+          failedFiles++;
+          updated[idx] = {
+            ...updated[idx],
+            status: "error",
+            note: `Swap failed: ${(err as Error).message}`,
+          };
+        }
+        setBatchEntries([...updated]);
+      }
+
+      setStatus({
+        kind: failedFiles ? "err" : "ok",
+        text: `Batch swap finished: ${doneFiles} source${doneFiles === 1 ? "" : "s"} updated${failedFiles ? `, ${failedFiles} failed` : ""}.`,
+      });
+      onChanged();
+    } finally {
+      setQuestionBusy(null);
+    }
+  };
+
   const mediaCounts = stagedMedia
     ? {
         new: stagedMedia.rows.filter((r) => r.status === "new").length,
@@ -696,6 +1033,18 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
           </Button>
 
           <input
+            ref={batchFileRef}
+            type="file"
+            multiple
+            accept="application/json,.json,.db,.sqlite,.sqlite3"
+            className="hidden"
+            onChange={(e) => { if (e.target.files?.length) stageBatchFiles(e.target.files); e.target.value = ""; }}
+          />
+          <Button variant="secondary" size="sm" onClick={() => batchFileRef.current?.click()} disabled={questionBusy !== null}>
+            <FileSearch className="h-4 w-4 mr-1.5" /> Batch Multiple (.db / .json)
+          </Button>
+
+          <input
             ref={mediaRef}
             type="file"
             multiple
@@ -734,6 +1083,94 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
 
         {questionBusy && <div className="text-xs font-medium text-primary">Questions: {questionBusy}</div>}
         {mediaBusy && <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Media: {mediaBusy}</div>}
+
+        {/* Multi-File Batch Analyzer & Swapper */}
+        {batchEntries.length > 0 && (
+          <div className="border rounded-lg p-4 space-y-3 bg-muted/20">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-medium">
+                Batch Queue ({batchEntries.length} file{batchEntries.length === 1 ? "" : "s"})
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={analyzeBatchAll} disabled={questionBusy !== null}>
+                  Analyze All ({batchEntries.length})
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={swapBatchChecked}
+                  disabled={
+                    questionBusy !== null ||
+                    batchEntries.filter((e) => e.checked && e.status === "changed").length === 0
+                  }
+                >
+                  Backup &amp; Swap Checked ({batchEntries.filter((e) => e.checked && e.status === "changed").length})
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setBatchEntries([])}
+                  disabled={questionBusy !== null}
+                >
+                  Clear
+                </Button>
+              </div>
+            </div>
+
+            <div className="max-h-72 overflow-auto border rounded bg-background divide-y text-xs">
+              {batchEntries.map((entry, idx) => (
+                <div key={entry.id} className="flex flex-wrap items-center gap-2 px-2.5 py-2">
+                  <input
+                    type="checkbox"
+                    checked={entry.checked}
+                    disabled={questionBusy !== null || entry.status !== "changed"}
+                    onChange={(e) => {
+                      const next = [...batchEntries];
+                      next[idx] = { ...entry, checked: e.target.checked };
+                      setBatchEntries(next);
+                    }}
+                  />
+                  <span className="font-mono truncate max-w-[200px]" title={entry.file.name}>
+                    {entry.file.name}
+                  </span>
+                  <select
+                    value={entry.targetSource}
+                    disabled={questionBusy !== null}
+                    onChange={(e) => {
+                      const next = [...batchEntries];
+                      next[idx] = { ...entry, targetSource: e.target.value, status: "pending", checked: false, note: undefined };
+                      setBatchEntries(next);
+                    }}
+                    className="border rounded h-7 px-1.5 text-xs bg-background"
+                  >
+                    {getSourceGroups(qbankId).map((group) => (
+                      <optgroup key={group.label} label={group.label}>
+                        {group.options.map((s) => (
+                          <option key={s.value} value={s.value}>{s.label}</option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                  <span
+                    className={`ml-auto px-2 py-0.5 rounded font-medium ${
+                      entry.status === "identical"
+                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        : entry.status === "changed"
+                          ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                          : entry.status === "done"
+                            ? "bg-blue-500/15 text-blue-700 dark:text-blue-300"
+                            : entry.status === "blocked" || entry.status === "error"
+                              ? "bg-destructive/15 text-destructive"
+                              : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {entry.note ?? (entry.status === "pending" ? "Ready to analyze" : entry.status)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Dry-Run Question Analysis Report */}
         {staged && (
