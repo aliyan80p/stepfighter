@@ -17,17 +17,27 @@ import { useActiveQbankId, QBANKS } from "@/lib/active-qbank";
 import { useMediaToken } from "@/lib/use-media-token";
 import { rewriteMedia } from "@/lib/media";
 
-function attachMediaToken(html: string, qbankId: number, mediaToken: string | undefined): string {
+function attachMediaToken(
+  html: string,
+  qbankId: number,
+  mediaToken: string | undefined,
+  opts?: { lazy?: boolean },
+): string {
   if (!html) return "";
-  // First rewrite any relative img src via rewriteMedia (which appends ?t=mediaToken)
+  // Avoid firing unauthenticated 401 requests before mediaToken is ready
+  if (!mediaToken) {
+    return html.replace(/<img\b[^>]*>/gi, '<span class="inline-block h-24 w-32 rounded bg-muted/50 animate-pulse" />');
+  }
   let out = rewriteMedia(html, { qbankId, mediaToken });
-  // Also append ?t=mediaToken to any already-rewritten /api/media/... URLs lacking a token
-  if (mediaToken) {
-    const tok = encodeURIComponent(mediaToken);
-    out = out.replace(
-      /(<img\b[^>]*?\bsrc=["'])(\/api\/media\/[^"'?]+)(["'])/gi,
-      `$1$2?t=${tok}$3`,
-    );
+  const tok = encodeURIComponent(mediaToken);
+  out = out.replace(
+    /(<img\b[^>]*?\bsrc=["'])(\/api\/media\/[^"'?]+)(["'])/gi,
+    `$1$2?t=${tok}$3`,
+  );
+  if (opts?.lazy) {
+    out = out.replace(/<img\b/gi, '<img loading="lazy" decoding="async"');
+  } else {
+    out = out.replace(/<img\b/gi, '<img decoding="async" fetchpriority="high"');
   }
   return out;
 }
@@ -311,7 +321,7 @@ export function PrebuiltDecksPanel({
                   <div className="flex items-start justify-between gap-3">
                     <div
                       className="prose prose-sm dark:prose-invert max-w-none flex-1 [&_img]:max-h-64 [&_img]:rounded"
-                      dangerouslySetInnerHTML={{ __html: attachMediaToken(c.front_html, c.qbank_id, mediaToken) }}
+                      dangerouslySetInnerHTML={{ __html: attachMediaToken(c.front_html, c.qbank_id, mediaToken, { lazy: true }) }}
                     />
                     <button
                       type="button"
@@ -325,7 +335,7 @@ export function PrebuiltDecksPanel({
                     <div className="pt-3 border-t border-border">
                       <div
                         className="prose prose-sm dark:prose-invert max-w-none [&_img]:max-h-72 [&_img]:rounded"
-                        dangerouslySetInnerHTML={{ __html: attachMediaToken(c.back_html, c.qbank_id, mediaToken) }}
+                        dangerouslySetInnerHTML={{ __html: attachMediaToken(c.back_html, c.qbank_id, mediaToken, { lazy: true }) }}
                       />
                     </div>
                   )}

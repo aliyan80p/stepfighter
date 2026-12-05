@@ -532,16 +532,22 @@ export const Route = createFileRoute("/api/media/$")({
           plainNameCache.delete(cacheKey);
         }
 
-        // 2. Primary exact-path fast-path (hits >99% of Step 1, Step 2, Step 3, NBME, CMS,
-        // AMBOSS, and Prebuilt Flashcards in 1 single streamed Storage fetch with zero 404s).
+        // 2. Primary fast-path: probe active namespace AND root in parallel (at most 2 paths)
+        // so both course-scoped (`step1/`, `step3/`) and root-shared images hit in 1 single round-trip.
         const primaryPath = `${storagePrefix}${name}`;
-        const directHit = await fetchPlainExact(primaryPath, primaryPath, supaUrl, srk, range).catch(() => null);
-        if (directHit) {
-          plainNameCache.set(cacheKey, primaryPath);
-          return withEdgeCache(directHit);
+        const fastPaths = storagePrefix ? [primaryPath, name] : [primaryPath];
+        const fastHit =
+          fastPaths.length === 1
+            ? await fetchPlainExact(primaryPath, primaryPath, supaUrl, srk, range)
+                .then((response) => (response ? { path: primaryPath, response } : null))
+                .catch(() => null)
+            : await firstPlainHit(fastPaths, primaryPath, supaUrl, srk, range, 2).catch(() => null);
+        if (fastHit) {
+          plainNameCache.set(cacheKey, fastHit.path);
+          return withEdgeCache(fastHit.response);
         }
 
-        // 3. Fallback: probe highresdefault_ (for UWorld non-highres refs) & alternate namespaces in parallel.
+        // 3. Fallback: probe highresdefault_ (for UWorld non-highres refs) & remaining namespaces in parallel.
         const altPrefixes = ["", "step1/", "step3/"].filter((p) => p !== storagePrefix);
         const normName = normalizeMediaLeafCase(name);
         const alreadyHighres = /^highresdefault_/i.test(normName);
@@ -552,7 +558,7 @@ export const Route = createFileRoute("/api/media/$")({
             ...(isImage && highresName ? [`${storagePrefix}${highresName}`] : []),
             ...altPrefixes.map((p) => `${p}${name}`),
           ]),
-        ).filter((p) => p !== primaryPath);
+        ).filter((p) => !fastPaths.includes(p));
         const exactHit = exactPaths.length
           ? await firstPlainHit(exactPaths, primaryPath, supaUrl, srk, range, exactPaths.length)
           : null;
