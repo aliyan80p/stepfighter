@@ -1942,9 +1942,13 @@ export const findMissingMedia = createServerFn({ method: "GET" })
         .range(from, from + 999);
       if (error) throw internalError(error);
       for (const r of page ?? []) {
-        const name = (r.media_name as string | null)?.trim();
-        if (name && !known.has(name.toLowerCase())) {
-          rows.push({ question_id: r.id as number, name });
+        const raw = (r.media_name as string | null)?.trim();
+        if (!raw) continue;
+        for (const part of raw.split(/[;,|\n\r\t]+/)) {
+          const name = part.trim();
+          if (name && !known.has(name.toLowerCase())) {
+            rows.push({ question_id: r.id as number, name });
+          }
         }
       }
       if (!page || page.length < 1000) break;
