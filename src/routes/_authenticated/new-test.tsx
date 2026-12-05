@@ -806,7 +806,7 @@ function NewTest() {
             {openTab === "qbank" && (
               <div className="space-y-4">
                 {/* Category Tabs (single-item banks like UWorld toggle directly; multi-item tabs expand below) */}
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="qbank-nav-scroll flex flex-nowrap sm:flex-wrap items-center gap-2 pb-0.5">
                   {availableQbankGroups.map((g) => {
                     const Icon = g.icon;
                     const groupOpts = courseQbankOptions.filter((o) => o.group === g.id);
@@ -831,7 +831,7 @@ function NewTest() {
                           }
                         }}
                         className={cn(
-                          "inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs sm:text-sm font-semibold transition-all",
+                          "shrink-0 inline-flex items-center gap-2 rounded-lg border px-3 py-2 min-h-[40px] text-xs sm:text-sm font-semibold transition-all whitespace-nowrap",
                           highlighted
                             ? "border-primary bg-primary text-primary-foreground shadow-xs"
                             : selCount > 0
@@ -1123,7 +1123,7 @@ function NewTest() {
 
       {/* ==================== TWO-COLUMN STUDIO ==================== */}
       {quizType === "standard" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start pb-24 lg:pb-0">
           {/* Left: Filters, Scope & Difficulty */}
           <div className="lg:col-span-8 space-y-5 min-w-0">
             {tabbedFilterCard}
@@ -1214,12 +1214,32 @@ function NewTest() {
           </div>
         </div>
       )}
+
+      {/* Sticky mobile & iPad bottom Generate bar */}
+      {quizType === "standard" && (
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border bg-card/95 backdrop-blur-md px-3 pt-2.5 qbank-safe-bottom shadow-[0_-4px_20px_rgba(0,0,0,0.08)]">
+          <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
+            <div className="min-w-0 leading-tight">
+              <div className="text-xs font-semibold text-foreground tabular-nums">
+                {poolCount.toLocaleString()} matching · {count} Qs
+              </div>
+              <div className="text-[11px] text-muted-foreground truncate">
+                {timed ? "Timed" : "Untimed"} · {mode === "practice" ? "Tutor" : "Exam"} · <span className="capitalize">{scope}</span>
+              </div>
+            </div>
+            <Button size="sm" onClick={start} disabled={!canGenerate} className="shrink-0 h-10 px-4 gap-1.5 font-semibold">
+              <Sparkles className="h-4 w-4" />
+              {loading ? "Generating…" : hasQbank ? `Generate (${count})` : "Pick QBank"}
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 function Card({ children }: { children: React.ReactNode }) {
-  return <div className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-sm">{children}</div>;
+  return <div className="rounded-xl border border-border bg-card p-3.5 sm:p-6 shadow-sm">{children}</div>;
 }
 
 function SelectionList<T extends string | number>({

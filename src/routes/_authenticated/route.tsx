@@ -284,7 +284,7 @@ function AuthedLayout() {
   };
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground relative">
+    <div className={cn("flex bg-background text-foreground relative", hideSidebar ? "h-dvh overflow-hidden" : "min-h-dvh")}>
       {isNavigating && (
         <div className="fixed top-0 inset-x-0 z-50 h-[2.5px] overflow-hidden bg-primary/15 pointer-events-none">
           <div className="sf-nav-progress h-full w-1/2 rounded-full bg-primary" />
@@ -495,7 +495,7 @@ function AuthedLayout() {
       </aside>
       )}
 
-      <main className={cn("sf-main-canvas flex-1 overflow-auto min-w-0 flex flex-col", !hideSidebar && !sidebarOpen && "md:pl-12")}>
+      <main className={cn("sf-main-canvas flex-1 min-w-0 flex flex-col", hideSidebar ? "h-dvh overflow-hidden" : "overflow-auto", !hideSidebar && !sidebarOpen && "md:pl-12")}>
         {!hideSidebar && !sidebarOpen && (
           <button
             type="button"

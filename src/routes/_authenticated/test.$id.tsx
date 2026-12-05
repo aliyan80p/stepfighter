@@ -1355,7 +1355,7 @@ function TestRunner() {
   return (
     <div
       ref={rootRef}
-      className={isWebFred ? "flex flex-row h-dvh overflow-hidden relative" : "flex flex-col h-dvh overflow-hidden"}
+      className={isWebFred ? "fixed inset-0 flex flex-row h-dvh w-full overflow-hidden" : "fixed inset-0 flex flex-col h-dvh w-full overflow-hidden"}
       style={{ background: themeStyles.pageBg, color: themeStyles.text }}
     >
       {hlBar && userSettings.smartContextMenu !== false && (
@@ -1542,7 +1542,7 @@ function TestRunner() {
       {/* Top nav — NBME Self-Assessment / Official UWorld */}
       {isWebFred ? (
         <div
-          className="qbank-nav-scroll qbank-safe-top flex items-center justify-between gap-2 px-2 sm:px-2.5 py-1.5 min-h-[54px] text-[#fcfcfc]"
+          className="qbank-nav-scroll qbank-safe-top shrink-0 flex items-center justify-between gap-2 px-2 sm:px-2.5 py-1.5 min-h-[54px] text-[#fcfcfc]"
           style={{ background: navBg }}
         >
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
@@ -1608,7 +1608,7 @@ function TestRunner() {
           </div>
         </div>
       ) : (
-        <div className="qbank-nav-scroll qbank-safe-top flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 text-white" style={{ background: navBg }}>
+        <div className="qbank-nav-scroll qbank-safe-top shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 text-white" style={{ background: navBg }}>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -1686,7 +1686,7 @@ function TestRunner() {
       )}
 
       {/* Main */}
-      <div className="flex flex-1 overflow-hidden relative">
+      <div className="flex flex-1 min-h-0 overflow-hidden relative">
         {/* Hover-edge sensor to reveal sidebar on mouse hover */}
         {!isWebFred && !sidebarOpen && userSettings.hoverEdgeSidebar && (
           <div
@@ -2379,7 +2379,7 @@ function TestRunner() {
           const mmss = bh !== "00" ? `${bh}:${bm}:${bs}` : `${bm}:${bs}`;
           return (
             <div
-              className="qbank-nav-scroll qbank-safe-bottom flex items-center justify-between gap-2 px-2.5 py-1.5 min-h-[50px] text-[#fcfcfc] text-xs"
+              className="qbank-nav-scroll qbank-safe-bottom shrink-0 flex items-center justify-between gap-2 px-2.5 py-1.5 min-h-[50px] text-[#fcfcfc] text-xs"
               style={{ background: navBg }}
             >
               <div
@@ -2424,7 +2424,7 @@ function TestRunner() {
           );
         }
         return (
-          <div className="qbank-nav-scroll qbank-safe-bottom flex flex-nowrap sm:flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 sm:px-3 py-1.5 text-white text-xs leading-tight" style={{ background: navBg }}>
+          <div className="qbank-nav-scroll qbank-safe-bottom shrink-0 flex flex-nowrap sm:flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 sm:px-3 py-1.5 text-white text-xs leading-tight" style={{ background: navBg }}>
             <div className="shrink-0">
               {!isReview && userSettings.showTimer && (
                 <div

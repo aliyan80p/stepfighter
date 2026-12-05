@@ -228,7 +228,7 @@ function TestResults() {
       {/* Performance Overview — clean, theme-native medical score report */}
       <div className="sf-stagger grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Main Score Card */}
-        <div className="lg:col-span-7 relative overflow-hidden rounded-2xl border border-border bg-card p-6 shadow-sm flex flex-col justify-between gap-6">
+        <div className="lg:col-span-7 relative overflow-hidden rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-sm flex flex-col justify-between gap-5 sm:gap-6">
           {/* Subtle theme-native accent top bar & soft glow */}
           <div className="absolute inset-x-0 top-0 h-1 bg-primary" />
           <div
@@ -431,29 +431,63 @@ function TestResults() {
         <div className="divide-y divide-border">
           {filtered.length === 0 && <div className="p-8 text-center text-sm text-muted-foreground">No questions match this filter.</div>}
           {filtered.map((r) => (
-            <div key={r.id} className="flex flex-col gap-2 md:grid md:grid-cols-[64px_1fr_1.3fr_1.3fr_1.7fr_0.95fr_0.85fr_92px] md:gap-3 px-4 py-3 md:items-center hover:bg-muted/25 transition-colors">
-              <div className="flex items-center gap-2">
-                <StatusDot status={r.status} />
-                <span className="md:hidden text-xs text-muted-foreground uppercase">{r.status}</span>
+            <div key={r.id} className="px-3.5 sm:px-4 py-3 hover:bg-muted/25 transition-colors">
+              {/* Compact iPhone/iPad Portrait Card */}
+              <div className="md:hidden space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <StatusDot status={r.status} />
+                    <span className="text-[11px] text-muted-foreground bg-muted rounded px-1.5 py-0.5 tabular-nums">#{r.index}</span>
+                    <span className="font-semibold text-sm tabular-nums">{r.id}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] tabular-nums">
+                      {r.others != null ? `${r.others.toFixed(0)}%` : "—"}
+                    </span>
+                    <span className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] tabular-nums">
+                      {r.time}s
+                    </span>
+                    <Link
+                      to="/test/$id"
+                      params={{ id }}
+                      search={{ q: r.index - 1 } as any}
+                      className="inline-flex items-center gap-1 rounded-md border border-border bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary px-2.5 py-1.5 text-xs font-medium transition-colors"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> Open
+                    </Link>
+                  </div>
+                </div>
+                <div className="text-xs text-muted-foreground leading-snug">
+                  <span className="text-foreground font-medium">{r.subject}</span>
+                  {r.system && <span> · {r.system}</span>}
+                </div>
+                {r.topic && <div className="text-xs text-primary font-medium leading-snug">{r.topic}</div>}
               </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-muted-foreground bg-muted rounded px-1.5 py-0.5 tabular-nums">#{r.index}</span>
-                <span className="font-semibold text-sm tabular-nums">{r.id}</span>
-              </div>
-              <div className="text-xs sm:text-sm md:truncate" title={r.subject}><span className="md:hidden text-xs text-muted-foreground mr-1">Subject:</span>{r.subject}</div>
-              <div className="text-xs sm:text-sm md:truncate" title={r.system}><span className="md:hidden text-xs text-muted-foreground mr-1">System:</span>{r.system}</div>
-              <div className="text-xs sm:text-sm text-primary font-medium md:truncate" title={r.topic}><span className="md:hidden text-xs text-muted-foreground mr-1">Topic:</span>{r.topic}</div>
-              <div><span className="inline-block rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">{r.others != null ? `${r.others.toFixed(1)}%` : "—"}</span></div>
-              <div><span className="inline-block rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">{r.time}s</span></div>
-              <div className="md:text-right">
-                <Link
-                  to="/test/$id"
-                  params={{ id }}
-                  search={{ q: r.index - 1 } as any}
-                  className="inline-flex items-center gap-1 rounded-md border border-border bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary px-2.5 py-1 text-xs font-medium transition-colors"
-                >
-                  <Eye className="h-3.5 w-3.5" /> Open
-                </Link>
+
+              {/* Desktop / iPad Landscape Table Row */}
+              <div className="hidden md:grid md:grid-cols-[64px_1fr_1.3fr_1.3fr_1.7fr_0.95fr_0.85fr_92px] md:gap-3 md:items-center">
+                <div className="flex items-center gap-2">
+                  <StatusDot status={r.status} />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground bg-muted rounded px-1.5 py-0.5 tabular-nums">#{r.index}</span>
+                  <span className="font-semibold text-sm tabular-nums">{r.id}</span>
+                </div>
+                <div className="text-sm truncate" title={r.subject}>{r.subject}</div>
+                <div className="text-sm truncate" title={r.system}>{r.system}</div>
+                <div className="text-sm text-primary font-medium truncate" title={r.topic}>{r.topic}</div>
+                <div><span className="inline-block rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">{r.others != null ? `${r.others.toFixed(1)}%` : "—"}</span></div>
+                <div><span className="inline-block rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">{r.time}s</span></div>
+                <div className="text-right">
+                  <Link
+                    to="/test/$id"
+                    params={{ id }}
+                    search={{ q: r.index - 1 } as any}
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary px-2.5 py-1 text-xs font-medium transition-colors"
+                  >
+                    <Eye className="h-3.5 w-3.5" /> Open
+                  </Link>
+                </div>
               </div>
             </div>
           ))}
