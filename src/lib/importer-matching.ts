@@ -384,6 +384,36 @@ export function analyzeImportItems(params: {
   const minorSamples: { questionId: number; severe: boolean; dbPreview: string; filePreview: string }[] = [];
   const rows: MatchedImportRow[] = [];
 
+  // Precompute word sets for small sources (<= 300 Qs, e.g. CMS/NBME/UWSA) so minor punctuation/word edits
+  // never split an existing question into +1 new / -1 old when IDs don't match!
+  const useFuzzyStem = existingInTargetSource.length > 0 && existingInTargetSource.length <= 300;
+  const exWordsById = new Map<number, Set<string>>();
+  if (useFuzzyStem) {
+    for (const ex of existingInTargetSource) {
+      const ws = new Set(normalizeStemPreview(ex.question).split(/\s+/).filter((w) => w.length >= 3));
+      if (ws.size >= 4) exWordsById.set(ex.id, ws);
+    }
+  }
+  const claimedTargetIds = new Set<number>();
+  const findFuzzyStemMatch = (questionHtml: string): number | undefined => {
+    if (!useFuzzyStem) return undefined;
+    const inWords = new Set(normalizeStemPreview(questionHtml).split(/\s+/).filter((w) => w.length >= 3));
+    if (inWords.size < 4) return undefined;
+    let bestId: number | undefined;
+    let bestOverlap = 0.65;
+    for (const [exId, exWords] of exWordsById) {
+      if (claimedTargetIds.has(exId)) continue;
+      let shared = 0;
+      for (const w of inWords) if (exWords.has(w)) shared++;
+      const overlap = shared / Math.min(inWords.size, exWords.size);
+      if (overlap >= bestOverlap) {
+        bestOverlap = overlap;
+        bestId = exId;
+      }
+    }
+    return bestId;
+  };
+
   for (const item of deduped) {
     if (item.has_choices || (item.answers?.length ?? 0) > 0) diffSummary.withChoices++;
     if (item.correct_answer === null || item.correct_answer === undefined) diffSummary.missingCorrectAnswer++;
@@ -413,7 +443,8 @@ export function analyzeImportItems(params: {
         matchedByOffset++;
       } else {
         // Offset ID landed on a different question (e.g. dense sequential CMS IDs with an ID gap) — match by stem text!
-        const textHit = norm.length >= 25 ? stemToTargetId.get(norm) : undefined;
+        const textHit =
+          (norm.length >= 25 ? stemToTargetId.get(norm) : undefined) ?? findFuzzyStemMatch(item.question);
         if (textHit !== undefined) {
           resolvedId = textHit;
           matchKind = "stem_text";
@@ -424,7 +455,8 @@ export function analyzeImportItems(params: {
       }
     } else {
       const norm = normalizeStem(item.question);
-      const textHit = norm.length >= 25 ? stemToTargetId.get(norm) : undefined;
+      const textHit =
+        (norm.length >= 25 ? stemToTargetId.get(norm) : undefined) ?? findFuzzyStemMatch(item.question);
       if (textHit !== undefined) {
         resolvedId = textHit;
         matchKind = "stem_text";
@@ -433,6 +465,7 @@ export function analyzeImportItems(params: {
         newQuestions++;
       }
     }
+    if (matchKind !== "new") claimedTargetIds.add(resolvedId);
 
     if (matchKind !== "new") {
       const ex = existingById.get(resolvedId);

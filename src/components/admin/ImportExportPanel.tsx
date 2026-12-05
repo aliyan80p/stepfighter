@@ -1264,6 +1264,23 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                     >
                       Analyze
                     </Button>
+                    {entry.analysis && entry.items && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px]"
+                        disabled={questionBusy !== null}
+                        onClick={() =>
+                          setStaged({
+                            fileName: entry.file.name,
+                            items: entry.items!,
+                            analysis: entry.analysis!,
+                          })
+                        }
+                      >
+                        Details
+                      </Button>
+                    )}
                     {entry.status === "changed" && (
                       <Button
                         size="sm"
