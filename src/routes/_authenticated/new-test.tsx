@@ -175,16 +175,58 @@ function NewTest() {
   const liveQbankOptions = useMemo(() => {
     const map = sourceCountsQ.data;
     if (!map || !Object.keys(map).length) return QBANK_OPTIONS;
-    return QBANK_OPTIONS.map((opt) => {
+
+    const updated = QBANK_OPTIONS.map((opt) => {
       if (opt.cmsForms) {
-        const cmsForms = opt.cmsForms.map((f) => ({
-          ...f,
-          count: map[`${opt.qbankId}:${f.source}`] ?? f.count,
-        }));
+        // Include any newly imported CMS forms for this specialty (e.g. CMS_FM4, CMS_FM6, CMS_PSY9)
+        const prefix = `${opt.qbankId}:${opt.source}`;
+        const existingNums = new Set(opt.cmsForms.map((f) => f.formNumber));
+        const extraForms: CmsForm[] = [];
+        for (const [k, cnt] of Object.entries(map)) {
+          if (cnt > 0 && k.startsWith(prefix)) {
+            const numStr = k.slice(prefix.length);
+            if (/^\d+$/.test(numStr)) {
+              const num = Number(numStr);
+              if (!existingNums.has(num)) {
+                extraForms.push({ source: `${opt.source}${num}`, formNumber: num, count: cnt });
+              }
+            }
+          }
+        }
+        const cmsForms = [
+          ...opt.cmsForms.map((f) => ({
+            ...f,
+            count: map[`${opt.qbankId}:${f.source}`] ?? f.count,
+          })),
+          ...extraForms,
+        ].sort((a, b) => a.formNumber - b.formNumber);
         return { ...opt, cmsForms, count: cmsForms.reduce((s, f) => s + f.count, 0) };
       }
       return { ...opt, count: map[`${opt.qbankId}:${opt.source}`] ?? opt.count };
     });
+
+    // Also auto-discover any newly imported NBME forms (e.g. NBME17, NBME18) with count > 0
+    const existingIds = new Set(updated.map((o) => `${o.qbankId}:${o.source}`));
+    for (const [k, cnt] of Object.entries(map)) {
+      if (cnt <= 0 || existingIds.has(k)) continue;
+      const m = k.match(/^(\d+):(NBME(\d+))$/);
+      if (!m) continue;
+      const qbId = Number(m[1]);
+      const src = m[2];
+      const num = Number(m[3]);
+      const slug = qbId === 1 ? "step2" : qbId === 2 ? "step1" : `step${qbId}`;
+      updated.push({
+        id: `${slug}:${src}`,
+        qbankId: qbId,
+        name: `NBME ${num}`,
+        source: src,
+        count: cnt,
+        group: "self-assessments",
+        subgroup: "NBME Practice Exams",
+      });
+    }
+
+    return updated;
   }, [sourceCountsQ.data]);
   const liveCourseTotals = useMemo(
     () =>

@@ -96,42 +96,42 @@ function getSourceGroups(qbankId: number): SourceGroup[] {
     },
     {
       label: "NBME Forms",
-      options: [8, 9, 10, 11, 12, 13, 14, 15, 16].map((n) => ({
+      options: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map((n) => ({
         value: `NBME${n}`,
         label: `NBME ${n}`,
       })),
     },
     {
       label: "CMS — Internal Medicine",
-      options: [5, 6, 7, 8, 9, 10].map((n) => ({ value: `CMS_IM${n}`, label: `Medicine Form ${n} (CMS_IM${n})` })),
+      options: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => ({ value: `CMS_IM${n}`, label: `Medicine Form ${n} (CMS_IM${n})` })),
     },
     {
       label: "CMS — Surgery",
-      options: [5, 6, 7, 8, 9].map((n) => ({ value: `CMS_SUR${n}`, label: `Surgery Form ${n} (CMS_SUR${n})` })),
+      options: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => ({ value: `CMS_SUR${n}`, label: `Surgery Form ${n} (CMS_SUR${n})` })),
     },
     {
       label: "CMS — Pediatrics",
-      options: [5, 6, 7, 8, 9].map((n) => ({ value: `CMS_PEDS${n}`, label: `Pediatrics Form ${n} (CMS_PEDS${n})` })),
+      options: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => ({ value: `CMS_PEDS${n}`, label: `Pediatrics Form ${n} (CMS_PEDS${n})` })),
     },
     {
       label: "CMS — OB/GYN",
-      options: [5, 6, 7, 8, 9, 10].map((n) => ({ value: `CMS_OBG${n}`, label: `OB/GYN Form ${n} (CMS_OBG${n})` })),
+      options: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => ({ value: `CMS_OBG${n}`, label: `OB/GYN Form ${n} (CMS_OBG${n})` })),
     },
     {
       label: "CMS — Psychiatry",
-      options: [5, 6, 7, 8, 9].map((n) => ({ value: `CMS_PSY${n}`, label: `Psychiatry Form ${n} (CMS_PSY${n})` })),
+      options: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => ({ value: `CMS_PSY${n}`, label: `Psychiatry Form ${n} (CMS_PSY${n})` })),
     },
     {
       label: "CMS — Neurology",
-      options: [5, 6, 7, 8, 9].map((n) => ({ value: `CMS_NEU${n}`, label: `Neurology Form ${n} (CMS_NEU${n})` })),
+      options: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => ({ value: `CMS_NEU${n}`, label: `Neurology Form ${n} (CMS_NEU${n})` })),
     },
     {
       label: "CMS — Family Medicine",
-      options: [2, 3, 5].map((n) => ({ value: `CMS_FM${n}`, label: `Family Med Form ${n} (CMS_FM${n})` })),
+      options: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: `CMS_FM${n}`, label: `Family Med Form ${n} (CMS_FM${n})` })),
     },
     {
       label: "CMS — Emergency Medicine",
-      options: [1, 2, 3].map((n) => ({ value: `CMS_EM${n}`, label: `Emergency Med Form ${n} (CMS_EM${n})` })),
+      options: [1, 2, 3, 4, 5, 6].map((n) => ({ value: `CMS_EM${n}`, label: `Emergency Med Form ${n} (CMS_EM${n})` })),
     },
     {
       label: "AMBOSS High-Yield",
