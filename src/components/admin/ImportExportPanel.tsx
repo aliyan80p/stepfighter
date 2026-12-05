@@ -735,6 +735,148 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     );
   };
 
+  const analyzeOneBatchEntry = async (entry: BatchEntry): Promise<BatchEntry> => {
+    try {
+      let items: ImportItem[];
+      if (/\.(db|sqlite|sqlite3)$/i.test(entry.file.name)) {
+        const buf = await entry.file.arrayBuffer();
+        const parsed = await parsePlainSqliteQuestions(buf);
+        items = parsed.items.map((x) => ({ ...x, source: entry.targetSource }));
+      } else {
+        const parsed = JSON.parse(await entry.file.text());
+        const raw: any[] = Array.isArray(parsed) ? parsed : (parsed?.questions ?? []);
+        items = raw.map((r) => ({
+          id: Number(r.id ?? r.question_id),
+          title: r.title ?? null,
+          question: String(r.question ?? r.stem ?? ""),
+          explanation: r.explanation ?? null,
+          correct_answer: r.correct_answer ?? null,
+          media_name: r.media_name ?? r.mediaName ?? null,
+          other_medias: r.other_medias ?? r.otherMedias ?? null,
+          source: entry.targetSource,
+          subject_id: r.subject_id ?? null,
+          system_id: r.system_id ?? null,
+          subject_name: r.subject_name ?? null,
+          system_name: r.system_name ?? null,
+          ppl_taken: r.ppl_taken ?? null,
+          corr_taken: r.corr_taken ?? null,
+          question_type: r.question_type ?? 0,
+          question_format_type: r.question_format_type ?? 0,
+          answers: Array.isArray(r.answers) ? r.answers : [],
+          refs: Array.isArray(r.refs) ? r.refs : [],
+        }));
+      }
+
+      if (!items.length) {
+        return { ...entry, status: "blocked", checked: false, note: "0 questions found" };
+      }
+      if (looksEncrypted(items)) {
+        return {
+          ...entry,
+          status: "blocked",
+          checked: false,
+          note: "Encrypted / unreadable text — blocked for safety",
+        };
+      }
+
+      const analysis = await analyzeFn({
+        data: {
+          qbank_id: qbankId,
+          target_source: entry.targetSource,
+          explicit_offset: null,
+          uploaded_media_names: stagedMedia ? stagedMedia.rows.map((r) => r.name) : [],
+          items: items.map((x) => ({
+            id: x.id,
+            question: normalizeStemPreview(x.question),
+            explanation: x.explanation && x.explanation.trim() ? "1" : null,
+            stem_hash: hashHtml(x.question),
+            exp_hash: hashHtml(x.explanation),
+            correct_answer: x.correct_answer,
+            ppl_taken: x.ppl_taken,
+            corr_taken: x.corr_taken,
+            has_choices: (x.answers?.length ?? 0) > 0,
+            has_peer_stats:
+              (typeof x.ppl_taken === "number" && x.ppl_taken > 0) ||
+              (x.answers ?? []).some((a) => typeof a.correct_percentage === "number" && a.correct_percentage > 0),
+            pre_extracted_media: extractMediaRefs(x),
+          })),
+        },
+      });
+
+      if (!analysis || !Array.isArray(analysis.rows)) {
+        throw new Error("Empty analysis response");
+      }
+
+      const hasConflicts = analysis.crossSourceConflicts.length > 0;
+      const d = analysis.diffSummary;
+      const isIdentical =
+        !hasConflicts &&
+        analysis.newQuestions === 0 &&
+        (analysis.obsoleteIds?.length ?? 0) === 0 &&
+        d.stemChanged === 0 &&
+        d.explanationChanged === 0 &&
+        d.correctAnswerChanged === 0;
+
+      if (hasConflicts) {
+        return {
+          ...entry,
+          status: "blocked",
+          checked: false,
+          items,
+          analysis,
+          note: `${analysis.crossSourceConflicts.length} cross-source ID conflicts`,
+        };
+      }
+      if (isIdentical) {
+        return {
+          ...entry,
+          status: "identical",
+          checked: false,
+          items,
+          analysis,
+          note: `${analysis.uniqueIncoming} Qs — 100% identical (0 changes)`,
+        };
+      }
+
+      const parts: string[] = [];
+      if (analysis.newQuestions) parts.push(`+${analysis.newQuestions} new`);
+      if (d.stemChanged) parts.push(`${d.stemChanged} stem`);
+      if (d.explanationChanged) parts.push(`${d.explanationChanged} exp`);
+      if (d.correctAnswerChanged) parts.push(`${d.correctAnswerChanged} ans`);
+      if (analysis.obsoleteIds?.length) parts.push(`-${analysis.obsoleteIds.length} old`);
+      if (analysis.missingMediaRefs.length) parts.push(`${analysis.missingMediaRefs.length} missing media`);
+      return {
+        ...entry,
+        status: "changed",
+        checked: true,
+        items,
+        analysis,
+        note: `${analysis.uniqueIncoming} Qs (${parts.join(", ") || "updated"})`,
+      };
+    } catch (err) {
+      return {
+        ...entry,
+        status: "error",
+        checked: false,
+        note: (err as Error).message,
+      };
+    }
+  };
+
+  const analyzeSingleBatchRow = async (idx: number) => {
+    const entry = batchEntries[idx];
+    if (!entry) return;
+    setStatus(null);
+    setQuestionBusy(`Analyzing ${entry.file.name} → ${entry.targetSource}…`);
+    setBatchEntries((prev) => prev.map((e, i) => (i === idx ? { ...e, status: "analyzing", note: "Analyzing…" } : e)));
+    try {
+      const res = await analyzeOneBatchEntry(entry);
+      setBatchEntries((prev) => prev.map((e, i) => (i === idx ? res : e)));
+    } finally {
+      setQuestionBusy(null);
+    }
+  };
+
   const analyzeBatchAll = async () => {
     if (!batchEntries.length) return;
     setStatus(null);
@@ -750,140 +892,11 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         updated[i] = { ...entry, status: "analyzing", note: "Parsing & comparing…" };
         setBatchEntries([...updated]);
 
-        try {
-          let items: ImportItem[];
-          if (/\.(db|sqlite|sqlite3)$/i.test(entry.file.name)) {
-            const buf = await entry.file.arrayBuffer();
-            const parsed = await parsePlainSqliteQuestions(buf);
-            items = parsed.items.map((x) => ({ ...x, source: entry.targetSource }));
-          } else {
-            const parsed = JSON.parse(await entry.file.text());
-            const raw: any[] = Array.isArray(parsed) ? parsed : (parsed?.questions ?? []);
-            items = raw.map((r) => ({
-              id: Number(r.id ?? r.question_id),
-              title: r.title ?? null,
-              question: String(r.question ?? r.stem ?? ""),
-              explanation: r.explanation ?? null,
-              correct_answer: r.correct_answer ?? null,
-              media_name: r.media_name ?? r.mediaName ?? null,
-              other_medias: r.other_medias ?? r.otherMedias ?? null,
-              source: entry.targetSource,
-              subject_id: r.subject_id ?? null,
-              system_id: r.system_id ?? null,
-              subject_name: r.subject_name ?? null,
-              system_name: r.system_name ?? null,
-              ppl_taken: r.ppl_taken ?? null,
-              corr_taken: r.corr_taken ?? null,
-              question_type: r.question_type ?? 0,
-              question_format_type: r.question_format_type ?? 0,
-              answers: Array.isArray(r.answers) ? r.answers : [],
-              refs: Array.isArray(r.refs) ? r.refs : [],
-            }));
-          }
-
-          if (!items.length) {
-            blockedCount++;
-            updated[i] = { ...entry, status: "blocked", checked: false, note: "0 questions found" };
-            setBatchEntries([...updated]);
-            continue;
-          }
-          if (looksEncrypted(items)) {
-            blockedCount++;
-            updated[i] = {
-              ...entry,
-              status: "blocked",
-              checked: false,
-              note: "Encrypted / unreadable text — blocked for safety",
-            };
-            setBatchEntries([...updated]);
-            continue;
-          }
-
-          const analysis = await analyzeFn({
-            data: {
-              qbank_id: qbankId,
-              target_source: entry.targetSource,
-              explicit_offset: null,
-              uploaded_media_names: stagedMedia ? stagedMedia.rows.map((r) => r.name) : [],
-              items: items.map((x) => ({
-                id: x.id,
-                question: normalizeStemPreview(x.question),
-                explanation: x.explanation && x.explanation.trim() ? "1" : null,
-                stem_hash: hashHtml(x.question),
-                exp_hash: hashHtml(x.explanation),
-                correct_answer: x.correct_answer,
-                ppl_taken: x.ppl_taken,
-                corr_taken: x.corr_taken,
-                has_choices: (x.answers?.length ?? 0) > 0,
-                has_peer_stats:
-                  (typeof x.ppl_taken === "number" && x.ppl_taken > 0) ||
-                  (x.answers ?? []).some((a) => typeof a.correct_percentage === "number" && a.correct_percentage > 0),
-                pre_extracted_media: extractMediaRefs(x),
-              })),
-            },
-          });
-
-          if (!analysis || !Array.isArray(analysis.rows)) {
-            throw new Error("Empty analysis response");
-          }
-
-          const hasConflicts = analysis.crossSourceConflicts.length > 0;
-          const d = analysis.diffSummary;
-          const isIdentical =
-            !hasConflicts &&
-            analysis.newQuestions === 0 &&
-            (analysis.obsoleteIds?.length ?? 0) === 0 &&
-            d.stemChanged === 0 &&
-            d.explanationChanged === 0 &&
-            d.correctAnswerChanged === 0;
-
-          if (hasConflicts) {
-            blockedCount++;
-            updated[i] = {
-              ...entry,
-              status: "blocked",
-              checked: false,
-              items,
-              analysis,
-              note: `${analysis.crossSourceConflicts.length} cross-source ID conflicts`,
-            };
-          } else if (isIdentical) {
-            identicalCount++;
-            updated[i] = {
-              ...entry,
-              status: "identical",
-              checked: false,
-              items,
-              analysis,
-              note: `${analysis.uniqueIncoming} Qs — 100% identical (0 changes)`,
-            };
-          } else {
-            changedCount++;
-            const parts: string[] = [];
-            if (analysis.newQuestions) parts.push(`+${analysis.newQuestions} new`);
-            if (d.stemChanged) parts.push(`${d.stemChanged} stem`);
-            if (d.explanationChanged) parts.push(`${d.explanationChanged} exp`);
-            if (d.correctAnswerChanged) parts.push(`${d.correctAnswerChanged} ans`);
-            if (analysis.obsoleteIds?.length) parts.push(`-${analysis.obsoleteIds.length} old`);
-            if (analysis.missingMediaRefs.length) parts.push(`${analysis.missingMediaRefs.length} missing media`);
-            updated[i] = {
-              ...entry,
-              status: "changed",
-              checked: true,
-              items,
-              analysis,
-              note: `${analysis.uniqueIncoming} Qs (${parts.join(", ") || "updated"})`,
-            };
-          }
-        } catch (err) {
-          blockedCount++;
-          updated[i] = {
-            ...entry,
-            status: "error",
-            checked: false,
-            note: (err as Error).message,
-          };
-        }
+        const res = await analyzeOneBatchEntry(entry);
+        updated[i] = res;
+        if (res.status === "identical") identicalCount++;
+        else if (res.status === "changed") changedCount++;
+        else blockedCount++;
         setBatchEntries([...updated]);
       }
 
@@ -891,6 +904,79 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
         kind: "ok",
         text: `Batch analysis done: ${changedCount} changed (auto-checked), ${identicalCount} identical (skipped), ${blockedCount} blocked/error.`,
       });
+    } finally {
+      setQuestionBusy(null);
+    }
+  };
+
+  const swapOneBatchEntry = async (target: BatchEntry, progressPrefix: string): Promise<BatchEntry> => {
+    if (!target.items || !target.analysis) {
+      return { ...target, status: "error", note: "Run Analyze first" };
+    }
+    try {
+      setQuestionBusy(`${progressPrefix}${target.targetSource} (backing up…)`);
+      const backedUp = await doSourceBackup(target.targetSource);
+      if (!backedUp) throw new Error("Backup failed");
+
+      const resolvedByIncoming = new Map<number, number>();
+      for (const r of target.analysis.rows) resolvedByIncoming.set(r.incomingId, r.resolvedId);
+      const dedupMap = new Map<number, ImportItem>();
+      for (const item of target.items) {
+        const rid = resolvedByIncoming.get(item.id);
+        if (rid === undefined) continue;
+        dedupMap.set(rid, { ...item, id: rid, source: target.targetSource });
+      }
+      const toSend = Array.from(dedupMap.values());
+
+      for (let i = 0; i < toSend.length; i += CHUNK) {
+        setQuestionBusy(
+          `${progressPrefix}${target.targetSource} (${Math.min(i + CHUNK, toSend.length)}/${toSend.length})…`,
+        );
+        await importFn({
+          data: {
+            qbank_id: qbankId,
+            target_source: target.targetSource,
+            mode: "all",
+            items: toSend.slice(i, i + CHUNK),
+          },
+        });
+      }
+
+      const obsoleteIds = target.analysis.obsoleteIds ?? [];
+      if (obsoleteIds.length > 0) {
+        await pruneFn({
+          data: { qbank_id: qbankId, target_source: target.targetSource, ids: obsoleteIds },
+        });
+      }
+
+      return {
+        ...target,
+        status: "done",
+        checked: false,
+        note: `Swapped ${toSend.length} Qs${obsoleteIds.length ? `, removed ${obsoleteIds.length} old` : ""}`,
+      };
+    } catch (err) {
+      return {
+        ...target,
+        status: "error",
+        note: `Swap failed: ${(err as Error).message}`,
+      };
+    }
+  };
+
+  const swapSingleBatchRow = async (idx: number) => {
+    const target = batchEntries[idx];
+    if (!target || target.status !== "changed") return;
+    setStatus(null);
+    setBatchEntries((prev) => prev.map((e, i) => (i === idx ? { ...e, status: "swapping", note: "Swapping…" } : e)));
+    try {
+      const res = await swapOneBatchEntry(target, "Swapping ");
+      setBatchEntries((prev) => prev.map((e, i) => (i === idx ? res : e)));
+      setStatus({
+        kind: res.status === "done" ? "ok" : "err",
+        text: `${target.targetSource}: ${res.note}`,
+      });
+      if (res.status === "done") onChanged();
     } finally {
       setQuestionBusy(null);
     }
@@ -910,61 +996,14 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     try {
       for (const target of targets) {
         const idx = updated.findIndex((x) => x.id === target.id);
-        if (idx < 0 || !target.items || !target.analysis) continue;
+        if (idx < 0) continue;
         updated[idx] = { ...updated[idx], status: "swapping", note: "Backing up & swapping…" };
         setBatchEntries([...updated]);
 
-        try {
-          setQuestionBusy(`Swapping ${doneFiles + 1}/${targets.length}: ${target.targetSource} (backing up…)`);
-          const backedUp = await doSourceBackup(target.targetSource);
-          if (!backedUp) throw new Error("Backup failed");
-
-          const resolvedByIncoming = new Map<number, number>();
-          for (const r of target.analysis.rows) resolvedByIncoming.set(r.incomingId, r.resolvedId);
-          const dedupMap = new Map<number, ImportItem>();
-          for (const item of target.items) {
-            const rid = resolvedByIncoming.get(item.id);
-            if (rid === undefined) continue;
-            dedupMap.set(rid, { ...item, id: rid, source: target.targetSource });
-          }
-          const toSend = Array.from(dedupMap.values());
-
-          for (let i = 0; i < toSend.length; i += CHUNK) {
-            setQuestionBusy(
-              `Swapping ${doneFiles + 1}/${targets.length}: ${target.targetSource} (${Math.min(i + CHUNK, toSend.length)}/${toSend.length})…`,
-            );
-            await importFn({
-              data: {
-                qbank_id: qbankId,
-                target_source: target.targetSource,
-                mode: "all",
-                items: toSend.slice(i, i + CHUNK),
-              },
-            });
-          }
-
-          const obsoleteIds = target.analysis.obsoleteIds ?? [];
-          if (obsoleteIds.length > 0) {
-            await pruneFn({
-              data: { qbank_id: qbankId, target_source: target.targetSource, ids: obsoleteIds },
-            });
-          }
-
-          doneFiles++;
-          updated[idx] = {
-            ...updated[idx],
-            status: "done",
-            checked: false,
-            note: `Swapped ${toSend.length} Qs${obsoleteIds.length ? `, removed ${obsoleteIds.length} old` : ""}`,
-          };
-        } catch (err) {
-          failedFiles++;
-          updated[idx] = {
-            ...updated[idx],
-            status: "error",
-            note: `Swap failed: ${(err as Error).message}`,
-          };
-        }
+        const res = await swapOneBatchEntry(target, `Swapping ${doneFiles + 1}/${targets.length}: `);
+        updated[idx] = res;
+        if (res.status === "done") doneFiles++;
+        else failedFiles++;
         setBatchEntries([...updated]);
       }
 
@@ -1157,10 +1196,11 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                     disabled={questionBusy !== null}
                     onChange={(e) => {
                       const next = [...batchEntries];
-                      next[idx] = { ...entry, targetSource: e.target.value, status: "pending", checked: false, note: undefined };
+                      next[idx] = { ...entry, targetSource: e.target.value, status: "pending", checked: false, note: "Source changed — click Analyze" };
                       setBatchEntries(next);
                     }}
-                    className="border rounded h-7 px-1.5 text-xs bg-background"
+                    title="Manually change target QBank source for this file"
+                    className="border rounded h-7 px-2 text-xs bg-background min-w-[175px]"
                   >
                     {getSourceGroups(qbankId).map((group) => (
                       <optgroup key={group.label} label={group.label}>
@@ -1171,7 +1211,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                     ))}
                   </select>
                   <span
-                    className={`ml-auto px-2 py-0.5 rounded font-medium ${
+                    className={`px-2 py-0.5 rounded font-medium ${
                       entry.status === "identical"
                         ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                         : entry.status === "changed"
@@ -1185,6 +1225,37 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                   >
                     {entry.note ?? (entry.status === "pending" ? "Ready to analyze" : entry.status)}
                   </span>
+                  <div className="ml-auto flex items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-2 text-[11px]"
+                      disabled={questionBusy !== null}
+                      onClick={() => analyzeSingleBatchRow(idx)}
+                    >
+                      Analyze
+                    </Button>
+                    {entry.status === "changed" && (
+                      <Button
+                        size="sm"
+                        className="h-6 px-2 text-[11px]"
+                        disabled={questionBusy !== null}
+                        onClick={() => swapSingleBatchRow(idx)}
+                      >
+                        Swap
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                      disabled={questionBusy !== null}
+                      title="Remove from batch"
+                      onClick={() => setBatchEntries((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      ×
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
