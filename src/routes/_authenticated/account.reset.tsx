@@ -27,10 +27,11 @@ function ResetPage() {
     queryFn: () => infoFn({ data: { qbankId: course.id } }),
   });
 
+  const isAdmin = Boolean(info?.isAdmin);
   const remaining = info?.remaining ?? 0;
   const limit = info?.limit ?? 5;
   const used = info?.used ?? 0;
-  const exhausted = info ? remaining <= 0 : false;
+  const exhausted = info && !isAdmin ? remaining <= 0 : false;
 
   const onReset = async () => {
     if (exhausted) return;
@@ -84,9 +85,19 @@ function ResetPage() {
           <div className="flex items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-rose-900">
             <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
             <div className="text-sm">
-              <strong>Warning:</strong> This action cannot be undone. You have{" "}
-              <strong>{remaining}</strong> of <strong>{limit}</strong> reset
-              {(limit as number) === 1 ? "" : "s"} remaining for this course.
+              {isAdmin ? (
+                <>
+                  <strong>Warning:</strong> This action cannot be undone. As an{" "}
+                  <strong>Admin</strong>, you have <strong>unlimited</strong> resets
+                  for this course (used: {used}).
+                </>
+              ) : (
+                <>
+                  <strong>Warning:</strong> This action cannot be undone. You have{" "}
+                  <strong>{remaining}</strong> of <strong>{limit}</strong> reset
+                  {(limit as number) === 1 ? "" : "s"} remaining for this course.
+                </>
+              )}
             </div>
           </div>
 
@@ -118,7 +129,7 @@ function ResetPage() {
                 ? "No resets remaining"
                 : busy
                 ? "Resetting…"
-                : `Reset ${course.name} (${remaining} left)`}
+                : `Reset ${course.name} (${isAdmin ? "Unlimited" : `${remaining} left`})`}
             </Button>
           </div>
         </div>

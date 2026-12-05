@@ -1068,19 +1068,34 @@ export const resetAssessment = createServerFn({ method: "POST" })
   });
 
 export const RESET_LIMIT_PER_QBANK = 5;
+export const ADMIN_RESET_LIMIT_PER_QBANK = 999;
+
+async function getResetLimitForUser(supabase: any, userId: string): Promise<{ limit: number; isAdmin: boolean }> {
+  const { data: role } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .eq("role", "admin")
+    .maybeSingle();
+  const isAdmin = Boolean(role);
+  return { limit: isAdmin ? ADMIN_RESET_LIMIT_PER_QBANK : RESET_LIMIT_PER_QBANK, isAdmin };
+}
 
 export const getResetInfo = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ qbankId: qb() }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { count } = await supabase
-      .from("qbank_resets")
-      .select("*", { count: "exact", head: true })
-      .eq("user_id", userId)
-      .eq("qbank_id", data.qbankId);
+    const [{ count }, { limit, isAdmin }] = await Promise.all([
+      supabase
+        .from("qbank_resets")
+        .select("*", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("qbank_id", data.qbankId),
+      getResetLimitForUser(supabase, userId),
+    ]);
     const used = count ?? 0;
-    return { used, limit: RESET_LIMIT_PER_QBANK, remaining: Math.max(0, RESET_LIMIT_PER_QBANK - used) };
+    return { used, limit, remaining: Math.max(0, limit - used), isAdmin };
   });
 
 export const resetQbank = createServerFn({ method: "POST" })
@@ -1089,14 +1104,17 @@ export const resetQbank = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { qbankId } = data;
-    const { count } = await supabase
-      .from("qbank_resets")
-      .select("*", { count: "exact", head: true })
-      .eq("user_id", userId)
-      .eq("qbank_id", qbankId);
+    const [{ count }, { limit, isAdmin }] = await Promise.all([
+      supabase
+        .from("qbank_resets")
+        .select("*", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("qbank_id", qbankId),
+      getResetLimitForUser(supabase, userId),
+    ]);
     const used = count ?? 0;
-    if (used >= RESET_LIMIT_PER_QBANK) {
-      throw new Error(`Reset limit reached. You have used all ${RESET_LIMIT_PER_QBANK} resets for this course.`);
+    if (!isAdmin && used >= limit) {
+      throw new Error(`Reset limit reached. You have used all ${limit} resets for this course.`);
     }
     const [attempts, tests, bookmarks] = await Promise.all([
       supabase.from("attempts").delete().eq("user_id", userId).eq("qbank_id", qbankId),
@@ -1107,8 +1125,8 @@ export const resetQbank = createServerFn({ method: "POST" })
     if (err) throw err;
     const { error: logErr } = await supabase.from("qbank_resets").insert({ user_id: userId, qbank_id: qbankId });
     if (logErr) throw logErr;
-    const remaining = Math.max(0, RESET_LIMIT_PER_QBANK - (used + 1));
-    return { ok: true, used: used + 1, limit: RESET_LIMIT_PER_QBANK, remaining };
+    const remaining = Math.max(0, limit - (used + 1));
+    return { ok: true, used: used + 1, limit, remaining, isAdmin };
   });
 
 export const getQbankSourceCounts = createServerFn({ method: "GET" })
