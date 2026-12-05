@@ -998,19 +998,21 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
         other_medias?: string | null;
         ppl_taken?: number | null;
         corr_taken?: number | null;
-        answers?: { answer_index: number; answer_text: string; correct_percentage?: number | null }[];
+        has_choices?: boolean;
+        has_peer_stats?: boolean;
+        pre_extracted_media?: string[];
       }[];
     }) => d,
   )
   .handler(async ({ context, data }) => {
     await assertPerm(context.supabase, context.userId, "questions", data.qbank_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { analyzeImportItems } = await import("./importer-matching");
+    const { analyzeImportItems, extractMediaRefs } = await import("./importer-matching");
 
     const targetSource = data.target_source.trim();
     if (!targetSource) throw new Error("Target source is required (e.g. SA1)");
 
-    // 1. Load existing questions in target_source (paginated)
+    // 1. Load existing questions in target_source (paginated, only needed columns)
     const existingInTargetSource: {
       id: number;
       source: string;
@@ -1057,17 +1059,24 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
       }
     }
 
-    // 3. Load stored media filenames for this qbank (paginated)
+    // 3. Look up ONLY the media filenames actually referenced by incoming items (stays well under Cloudflare 50-subrequest limit)
+    const neededMedia = new Set<string>();
+    for (const item of data.items) {
+      const refs = item.pre_extracted_media ?? extractMediaRefs(item);
+      for (const ref of refs) {
+        neededMedia.add(ref);
+        neededMedia.add(`highresdefault_${ref}`);
+      }
+    }
     const storedMediaNames = new Set<string>();
-    for (let from = 0; from < 50000; from += 1000) {
+    const neededArr = Array.from(neededMedia);
+    for (let i = 0; i < neededArr.length; i += 400) {
       const { data: mRows } = await supabaseAdmin
         .from("qbank_media")
         .select("name")
         .eq("qbank_id", data.qbank_id)
-        .range(from, from + 999);
-      if (!mRows?.length) break;
-      for (const r of mRows) storedMediaNames.add(r.name as string);
-      if (mRows.length < 1000) break;
+        .in("name", neededArr.slice(i, i + 400));
+      for (const r of mRows ?? []) storedMediaNames.add(r.name as string);
     }
 
     return analyzeImportItems({

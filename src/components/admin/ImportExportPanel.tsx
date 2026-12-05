@@ -19,7 +19,7 @@ import {
   type ImportItem,
   type MediaCompareRow,
 } from "@/lib/admin-content.functions";
-import type { ImportAnalysisReport } from "@/lib/importer-matching";
+import { extractMediaRefs, normalizeStem, type ImportAnalysisReport } from "@/lib/importer-matching";
 import { parsePlainSqliteQuestions } from "@/lib/sqlite-plain-reader";
 import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
@@ -186,14 +186,17 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
           uploaded_media_names: stagedMedia ? stagedMedia.rows.map((r) => r.name) : [],
           items: items.map((i) => ({
             id: i.id,
-            question: i.question,
-            explanation: i.explanation,
+            // Send compact normalized previews (~300 chars) + pre-extracted media refs so payload stays tiny
+            question: normalizeStem(i.question),
+            explanation: i.explanation ? normalizeStem(i.explanation) : null,
             correct_answer: i.correct_answer,
-            media_name: i.media_name,
-            other_medias: i.other_medias,
             ppl_taken: i.ppl_taken,
             corr_taken: i.corr_taken,
-            answers: i.answers,
+            has_choices: (i.answers?.length ?? 0) > 0,
+            has_peer_stats:
+              (typeof i.ppl_taken === "number" && i.ppl_taken > 0) ||
+              (i.answers ?? []).some((a) => typeof a.correct_percentage === "number" && a.correct_percentage > 0),
+            pre_extracted_media: extractMediaRefs(i),
           })),
         },
       });

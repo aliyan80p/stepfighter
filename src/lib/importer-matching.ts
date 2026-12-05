@@ -21,6 +21,9 @@ export type IncomingQuestion = {
   system_id?: number | null;
   ppl_taken?: number | null;
   corr_taken?: number | null;
+  has_choices?: boolean;
+  has_peer_stats?: boolean;
+  pre_extracted_media?: string[];
   answers?: { answer_index: number; answer_text: string; correct_percentage?: number | null }[];
 };
 
@@ -237,10 +240,11 @@ export function analyzeImportItems(params: {
   const rows: MatchedImportRow[] = [];
 
   for (const item of deduped) {
-    if ((item.answers?.length ?? 0) > 0) diffSummary.withChoices++;
+    if (item.has_choices || (item.answers?.length ?? 0) > 0) diffSummary.withChoices++;
     if (item.correct_answer === null || item.correct_answer === undefined) diffSummary.missingCorrectAnswer++;
     if (!item.explanation || !item.explanation.trim()) diffSummary.missingExplanation++;
     const hasPeer =
+      Boolean(item.has_peer_stats) ||
       (typeof item.ppl_taken === "number" && item.ppl_taken > 0) ||
       (item.answers ?? []).some((a) => typeof a.correct_percentage === "number" && a.correct_percentage > 0);
     if (hasPeer) diffSummary.withPeerStats++;
@@ -295,7 +299,7 @@ export function analyzeImportItems(params: {
       });
     }
 
-    const mediaRefs = extractMediaRefs(item);
+    const mediaRefs = item.pre_extracted_media ?? extractMediaRefs(item);
     const missingMedia: string[] = [];
     for (const ref of mediaRefs) {
       totalMediaRefs++;
