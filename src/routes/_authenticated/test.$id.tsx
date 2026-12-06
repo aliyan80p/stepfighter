@@ -857,7 +857,7 @@ function TestRunner() {
 
   const selectAnswer = (choiceIdx: number) => {
     setSelected(choiceIdx);
-    if (!question || isReview || tutorMode) return;
+    if (!question || isReview) return;
     const secs = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
     const isCorrect = question.correct_answer === choiceIdx;
     setSubmitted(true);
