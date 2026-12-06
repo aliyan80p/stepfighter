@@ -324,7 +324,8 @@ function NewTest() {
   const [quizType, setQuizType] = useState<"standard" | "custom">("standard");
   const [customTestId, setCustomTestId] = useState("");
   const [customIds, setCustomIds] = useState("");
-  const [customSource, setCustomSource] = useState<"qbanks" | "uworld" | "amboss" | "amboss_hy" | "all">("qbanks");
+  const [customSource, setCustomSource] = useState<"uworld" | "amboss" | "amboss_hy" | "cms" | "nbme" | "uwsa" | "all">("uworld");
+  const [customExactSource, setCustomExactSource] = useState<string>("");
   const [retrieving, setRetrieving] = useState(false);
 
   const [subjectSearch, setSubjectSearch] = useState("");
@@ -486,6 +487,7 @@ function NewTest() {
       if (!r.ids.length) return toast.error("That test has no questions");
       setCustomIds(r.ids.join(","));
       if (r.sourceFilter) setCustomSource(r.sourceFilter);
+      setCustomExactSource(r.exactSource ?? "");
       toast.success(`Retrieved ${r.ids.length} question IDs`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to retrieve");
@@ -503,6 +505,7 @@ function NewTest() {
             qbankId: selectedQbankId,
             questionIds: ids,
             sourceFilter: customSource,
+            exactSource: customExactSource || undefined,
             mode,
             timed,
             name: quizName.trim() || undefined,
@@ -1101,22 +1104,26 @@ function NewTest() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-8">
             <Card>
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <h2 className="font-semibold">Question IDs</h2>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(
                     [
-                      { id: "qbanks", label: "UWorld & AMBOSS" },
-                      { id: "uworld", label: "UWorld only" },
-                      { id: "amboss", label: "AMBOSS only" },
+                      { id: "uworld", label: "UWorld" },
+                      { id: "amboss", label: "AMBOSS" },
                       ...(selectedQbankId !== 3 ? [{ id: "amboss_hy", label: "AMBOSS HY" }] : []),
-                      { id: "all", label: "All (incl. NBME / UWSA)" },
+                      ...(selectedQbankId === 1 ? [{ id: "cms", label: "CMS Forms" }] : []),
+                      ...(selectedQbankId !== 3 ? [{ id: "nbme", label: "NBME" }] : []),
+                      { id: "uwsa", label: "UWSA" },
                     ] as const
                   ).map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setCustomSource(opt.id as any)}
+                      onClick={() => {
+                        setCustomSource(opt.id as any);
+                        setCustomExactSource("");
+                      }}
                       className={cn(
                         "px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors",
                         customSource === opt.id
@@ -1129,11 +1136,31 @@ function NewTest() {
                   ))}
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground mb-4 -mt-2">
-                {customSource === "all"
-                  ? "Searching across all sources including NBME, UWSA, and CMS."
-                  : "NBME, UWSA, and CMS self-assessments are excluded so you don't accidentally spoil them."}
-              </p>
+              {(customSource === "nbme" || customSource === "cms" || customSource === "uwsa") && (() => {
+                const prefix = customSource === "nbme" ? "NBME" : customSource === "cms" ? "CMS_" : "SA";
+                const countsMap = sourceCountsQ.data ?? {};
+                const formOptions = Object.keys(countsMap)
+                  .filter((k) => k.startsWith(`${selectedQbankId}:${prefix}`))
+                  .map((k) => k.slice(`${selectedQbankId}:`.length))
+                  .filter((src) => (countsMap[`${selectedQbankId}:${src}`] ?? 0) > 0)
+                  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+                if (!formOptions.length) return null;
+                return (
+                  <div className="flex flex-wrap items-center gap-2 mb-4">
+                    <label className="text-xs font-medium text-muted-foreground">Specific form (optional):</label>
+                    <select
+                      value={customExactSource}
+                      onChange={(e) => setCustomExactSource(e.target.value)}
+                      className="h-8 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    >
+                      <option value="">All {customSource === "nbme" ? "NBME" : customSource === "cms" ? "CMS" : "UWSA"} forms</option>
+                      {formOptions.map((src) => (
+                        <option key={src} value={src}>{src}</option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
               <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-4 items-start">
                 <div>
                   <label className="text-xs font-medium text-muted-foreground mb-1.5 block">Retrieve from a Test ID</label>
