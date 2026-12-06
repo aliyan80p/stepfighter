@@ -204,7 +204,7 @@ function TestResults() {
       </div>
 
       {tab === "analysis" ? (
-        <TestAnalysisPane testId={Number(id)} />
+        <TestAnalysisPane testId={Number(id)} embedded />
       ) : (
       <>
       {/* Workspace toolbar */}

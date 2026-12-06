@@ -1,15 +1,14 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { listTests, getTest } from "@/lib/qbank.functions";
-import { getAiTestAnalysis } from "@/lib/performance.functions";
 import { QBANKS, useActiveQbankId } from "@/lib/active-qbank";
 import {
-  Loader2, FileText, ChevronRight, ArrowUpDown, HelpCircle,
-  XCircle, CheckCircle2, Ban, Search,
+  FileText, ChevronRight, ArrowUpDown, Search, CheckCircle2, XCircle,
+  Clock, Target, TrendingUp, TrendingDown, AlertTriangle, ArrowRightLeft,
+  RefreshCw, Repeat, ExternalLink, BarChart3, Layers,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/performance/ai-test-analysis")({
@@ -50,7 +49,7 @@ function AiTestAnalysisPage() {
   return (
     <div className="min-h-screen bg-muted/20">
       <div className="sf-fluid-page space-y-5">
-        {/* Clinical Studio Header */}
+        {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-1 border-b border-border">
           <div>
             <div className="flex items-center gap-2">
@@ -60,7 +59,7 @@ function AiTestAnalysisPage() {
               </span>
             </div>
             <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              Per-test performance breakdown by subject, system, and answer changes
+              Clear breakdown of your score, weak areas, difficulty, and pacing for any completed test
             </p>
           </div>
           <span className="text-xs font-medium text-muted-foreground tabular-nums">
@@ -68,7 +67,7 @@ function AiTestAnalysisPage() {
           </span>
         </div>
 
-        <div className="grid gap-5 lg:grid-cols-[300px_1fr]">
+        <div className="grid gap-5 lg:grid-cols-[290px_1fr]">
           {/* Left test selector */}
           <div className="rounded-xl bg-card border border-border overflow-hidden flex flex-col max-h-[78vh]">
             <div className="p-3 border-b border-border bg-muted/30">
@@ -96,6 +95,7 @@ function AiTestAnalysisPage() {
                     return (
                       <button
                         key={t.id}
+                        type="button"
                         onClick={() => setSelected(t.id)}
                         className={cn(
                           "w-full text-left rounded-lg px-3 py-2.5 border transition-colors",
@@ -144,362 +144,682 @@ function AiTestAnalysisPage() {
   );
 }
 
-export function TestAnalysisPane({ testId }: { testId: number }) {
-  const [tab, setTab] = useState<"results" | "analysis">("analysis");
+type GroupRow = {
+  key: string;
+  name: string;
+  total: number;
+  correct: number;
+  incorrect: number;
+  omitted: number;
+  accuracy: number;
+  children: {
+    key: string;
+    name: string;
+    total: number;
+    correct: number;
+    incorrect: number;
+    omitted: number;
+    accuracy: number;
+  }[];
+};
+
+function formatSeconds(sec: number): string {
+  if (!sec || sec <= 0) return "—";
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  if (m === 0) return `${s}s`;
+  return `${m}m ${s}s`;
+}
+
+function accBadgeClass(pct: number): string {
+  if (pct >= 70) return "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400";
+  if (pct >= 50) return "bg-amber-500/12 text-amber-600 dark:text-amber-400";
+  return "bg-rose-500/12 text-rose-600 dark:text-rose-400";
+}
+
+function accBarClass(pct: number): string {
+  if (pct >= 70) return "bg-emerald-500";
+  if (pct >= 50) return "bg-amber-500";
+  return "bg-rose-500";
+}
+
+function buildGrouped(
+  questions: any[],
+  attemptsByQ: Record<number, any>,
+  subjectMap: Record<number, string>,
+  systemMap: Record<number, string>,
+  mode: "system" | "subject",
+): GroupRow[] {
+  const primaryField = mode === "subject" ? "subject_id" : "system_id";
+  const primaryMap = mode === "subject" ? subjectMap : systemMap;
+  const childField = mode === "subject" ? "system_id" : "subject_id";
+  const childMap = mode === "subject" ? systemMap : subjectMap;
+
+  const resolveLabel = (id: any, map: Record<number, string>) => {
+    if (id == null || !map[id]) return { key: "__unassigned__", name: "Unassigned" };
+    return { key: String(id), name: map[id] };
+  };
+
+  const buckets = new Map<string, { name: string; qs: any[]; children: Map<string, { name: string; qs: any[] }> }>();
+
+  for (const q of questions) {
+    const p = resolveLabel(q[primaryField], primaryMap);
+    let b = buckets.get(p.key);
+    if (!b) {
+      b = { name: p.name, qs: [], children: new Map() };
+      buckets.set(p.key, b);
+    }
+    b.qs.push(q);
+
+    const c = resolveLabel(q[childField], childMap);
+    let cb = b.children.get(c.key);
+    if (!cb) {
+      cb = { name: c.name, qs: [] };
+      b.children.set(c.key, cb);
+    }
+    cb.qs.push(q);
+  }
+
+  const calc = (qs: any[]) => {
+    let correct = 0, incorrect = 0, omitted = 0;
+    for (const q of qs) {
+      const a = attemptsByQ[q.id];
+      if (!a || a.selected_answer == null) omitted++;
+      else if (a.is_correct) correct++;
+      else incorrect++;
+    }
+    const total = qs.length;
+    const accuracy = total ? Math.round((correct / total) * 100) : 0;
+    return { total, correct, incorrect, omitted, accuracy };
+  };
+
+  return Array.from(buckets.entries()).map(([key, b]) => ({
+    key,
+    name: b.name,
+    ...calc(b.qs),
+    children: Array.from(b.children.entries())
+      .map(([ckey, cb]) => ({ key: ckey, name: cb.name, ...calc(cb.qs) }))
+      .sort((x, y) => x.accuracy - y.accuracy || x.name.localeCompare(y.name)),
+  }));
+}
+
+export function TestAnalysisPane({ testId, embedded = false }: { testId: number; embedded?: boolean }) {
+  const [breakdownView, setBreakdownView] = useState<"system" | "subject">("system");
+  const [sortBy, setSortBy] = useState<"weakest" | "strongest" | "most" | "name">("weakest");
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
   const getFn = useServerFn(getTest);
   const { data, isLoading } = useQuery({
     queryKey: ["test-analysis", testId],
     queryFn: () => getFn({ data: { id: testId } }),
   });
 
-  if (isLoading || !data) {
-    return <div className="rounded-xl bg-card border border-border p-10 text-center text-xs text-muted-foreground">Loading analysis…</div>;
+  // Reset expanded rows when switching test or breakdown mode
+  useEffect(() => {
+    setExpanded(new Set());
+  }, [testId, breakdownView]);
+
+  const computed = useMemo(() => {
+    if (!data) return null;
+    const questions = (data.questions ?? []) as any[];
+    const attemptsByQ = (data.attemptsByQ ?? {}) as Record<number, any>;
+    const subjectMap = (data.subjectMap ?? {}) as Record<number, string>;
+    const systemMap = (data.systemMap ?? {}) as Record<number, string>;
+    const ac = (data.answerChanges ?? {}) as any;
+
+    let correct = 0, incorrect = 0, omitted = 0;
+    let totalTime = 0, timedCount = 0;
+    let peerSum = 0, peerCount = 0;
+
+    const diffBuckets = {
+      easy: { label: "Easy", range: "≥ 75% peers right", total: 0, correct: 0, incorrect: 0, omitted: 0 },
+      medium: { label: "Medium", range: "50–74% peers right", total: 0, correct: 0, incorrect: 0, omitted: 0 },
+      hard: { label: "Hard", range: "< 50% peers right", total: 0, correct: 0, incorrect: 0, omitted: 0 },
+    };
+
+    for (const q of questions) {
+      const a = attemptsByQ[q.id];
+      const isOmitted = !a || a.selected_answer == null;
+      const isCorrect = !isOmitted && Boolean(a.is_correct);
+      if (isOmitted) omitted++;
+      else if (isCorrect) correct++;
+      else incorrect++;
+
+      const t = Number(a?.time_seconds ?? 0);
+      if (t > 0) {
+        totalTime += t;
+        timedCount++;
+      }
+
+      const ppl = Number(q.ppl_taken ?? 0);
+      const corr = Number(q.corr_taken ?? 0);
+      const isPlaceholder = ppl === 100 && corr <= 1;
+      if (!isPlaceholder && ppl > 0) {
+        const pct = (corr / ppl) * 100;
+        peerSum += pct;
+        peerCount++;
+        const bucket = pct >= 75 ? diffBuckets.easy : pct >= 50 ? diffBuckets.medium : diffBuckets.hard;
+        bucket.total++;
+        if (isOmitted) bucket.omitted++;
+        else if (isCorrect) bucket.correct++;
+        else bucket.incorrect++;
+      }
+    }
+
+    const total = questions.length;
+    const scorePct = total ? Math.round((correct / total) * 1000) / 10 : 0;
+    const peerAvg = peerCount > 0 ? Math.round((peerSum / peerCount) * 10) / 10 : null;
+    const avgTime = timedCount > 0 ? Math.round(totalTime / timedCount) : 0;
+
+    const bySystem = buildGrouped(questions, attemptsByQ, subjectMap, systemMap, "system");
+    const bySubject = buildGrouped(questions, attemptsByQ, subjectMap, systemMap, "subject");
+
+    const weakSystems = [...bySystem]
+      .filter((r) => r.key !== "__unassigned__" && r.accuracy < 65 && (r.incorrect + r.omitted) > 0)
+      .sort((a, b) => a.accuracy - b.accuracy || (b.incorrect + b.omitted) - (a.incorrect + a.omitted))
+      .slice(0, 4);
+
+    const strongSystems = [...bySystem]
+      .filter((r) => r.key !== "__unassigned__" && r.accuracy >= 70 && r.correct > 0)
+      .sort((a, b) => b.accuracy - a.accuracy || b.total - a.total)
+      .slice(0, 4);
+
+    const ci = Number(ac.correctToIncorrect ?? 0);
+    const ic = Number(ac.incorrectToCorrect ?? 0);
+    const ii = Number(ac.incorrectToIncorrect ?? 0);
+    const totalRetakeChanges = ci + ic + ii;
+
+    return {
+      total, correct, incorrect, omitted, scorePct, peerAvg,
+      totalTime, avgTime,
+      diffBuckets: [diffBuckets.easy, diffBuckets.medium, diffBuckets.hard],
+      hasPeerData: peerCount > 0,
+      bySystem, bySubject, weakSystems, strongSystems,
+      retake: { ci, ic, ii, total: totalRetakeChanges },
+    };
+  }, [data]);
+
+  if (isLoading || !data || !computed) {
+    return (
+      <div className="rounded-xl bg-card border border-border p-10 text-center text-xs text-muted-foreground">
+        Loading analysis…
+      </div>
+    );
   }
 
   const test = data.test as any;
-  const questions = data.questions as any[];
-  const attemptsByQ = data.attemptsByQ as Record<number, any>;
-  const subjectMap = data.subjectMap as Record<number, string>;
-  const systemMap = data.systemMap as Record<number, string>;
-  const ac = data.answerChanges as any;
+  const activeRows = breakdownView === "system" ? computed.bySystem : computed.bySubject;
+  const sortedRows = [...activeRows].sort((a, b) => {
+    if (a.key === "__unassigned__" && b.key !== "__unassigned__") return 1;
+    if (b.key === "__unassigned__" && a.key !== "__unassigned__") return -1;
+    if (sortBy === "weakest") return a.accuracy - b.accuracy || (b.incorrect + b.omitted) - (a.incorrect + a.omitted);
+    if (sortBy === "strongest") return b.accuracy - a.accuracy || b.correct - a.correct;
+    if (sortBy === "most") return b.total - a.total || a.accuracy - b.accuracy;
+    return a.name.localeCompare(b.name);
+  });
 
-  let correct = 0, incorrect = 0, omitted = 0;
-  for (const q of questions) {
-    const a = attemptsByQ[q.id];
-    if (!a || a.selected_answer == null) omitted++;
-    else if (a.is_correct) correct++;
-    else incorrect++;
-  }
-  const total = questions.length;
-  const scorePct = total ? Math.round((correct / total) * 1000) / 10 : 0;
-
-  const cc = Math.max(0, correct - (ac.incorrectToCorrect ?? 0));
-  const changes = {
-    cc, ci: ac.correctToIncorrect ?? 0, ic: ac.incorrectToCorrect ?? 0, ii: ac.incorrectToIncorrect ?? 0,
-  };
-  const totalChanges = changes.cc + changes.ci + changes.ic + changes.ii;
+  const peerDiff = computed.peerAvg != null ? Math.round((computed.scorePct - computed.peerAvg) * 10) / 10 : null;
+  const topFocus = computed.weakSystems[0];
 
   return (
     <div className="space-y-4">
-      {/* Header bar */}
-      <div className="rounded-xl bg-card border border-border p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex bg-muted/60 rounded-lg p-1">
-          {(["results", "analysis"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={cn(
-                "px-3.5 py-1 text-xs font-semibold rounded-md capitalize transition-colors",
-                tab === t ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-              )}
+      {/* Standalone header (hidden when already embedded inside /test-results/$id) */}
+      {!embedded && (
+        <div className="rounded-xl bg-card border border-border px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm sm:text-base font-semibold truncate">
+                {test.name || `Test #${test.id}`}
+              </h2>
+              <span className="font-mono text-[11px] bg-muted px-2 py-0.5 rounded text-muted-foreground">
+                #{test.id}
+              </span>
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">
+              {new Date(test.created_at).toLocaleString()} · {computed.total} questions
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Link
+              to="/test-results/$id"
+              params={{ id: String(test.id) }}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium transition-colors"
             >
-              Test {t}
-            </button>
-          ))}
+              <ExternalLink className="h-3.5 w-3.5" />
+              Full Results
+            </Link>
+            <Link
+              to="/test/$id"
+              params={{ id: String(test.id) }}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-primary text-primary-foreground hover:opacity-90 text-xs font-semibold transition-opacity"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Review Test
+            </Link>
+          </div>
         </div>
-        <div className="text-xs text-muted-foreground flex items-center gap-3">
-          <span>
-            Test: <span className="font-semibold text-foreground">{test.name || `Test #${test.id}`}</span>
-          </span>
-          <span className="font-mono text-[11px] bg-muted px-2 py-0.5 rounded">#{test.id}</span>
+      )}
+
+      {/* 1. Compact At-a-Glance Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <KpiCard
+          icon={<Target className="h-4 w-4 text-primary" />}
+          label="Your Score"
+          value={`${computed.scorePct}%`}
+          sub={`${computed.correct} right · ${computed.incorrect} wrong${computed.omitted ? ` · ${computed.omitted} omitted` : ""}`}
+        />
+        <KpiCard
+          icon={<BarChart3 className="h-4 w-4 text-blue-500" />}
+          label="vs Peer Average"
+          value={computed.peerAvg != null ? `${computed.peerAvg}%` : "—"}
+          sub={
+            peerDiff == null
+              ? "No peer data for this source"
+              : peerDiff >= 0
+                ? `+${peerDiff}% above peers`
+                : `${Math.abs(peerDiff)}% below peers`
+          }
+          subTone={peerDiff == null ? "muted" : peerDiff >= 0 ? "good" : "warn"}
+        />
+        <KpiCard
+          icon={<Clock className="h-4 w-4 text-amber-500" />}
+          label="Avg Time / Question"
+          value={computed.avgTime > 0 ? formatSeconds(computed.avgTime) : "—"}
+          sub={computed.totalTime > 0 ? `Total: ${formatSeconds(computed.totalTime)}` : "No timing recorded"}
+        />
+        <KpiCard
+          icon={topFocus ? <AlertTriangle className="h-4 w-4 text-rose-500" /> : <TrendingUp className="h-4 w-4 text-emerald-500" />}
+          label={topFocus ? "Top Focus Area" : "Overall Standing"}
+          value={topFocus ? `${topFocus.accuracy}%` : "Solid"}
+          sub={topFocus ? `${topFocus.name} (${topFocus.correct}/${topFocus.total})` : "No weak systems below 65%"}
+          subTone={topFocus ? "bad" : "good"}
+        />
+      </div>
+
+      {/* 2. Clear Takeaway: Weakest vs Strongest Systems */}
+      {(computed.weakSystems.length > 0 || computed.strongSystems.length > 0) && (
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="rounded-xl bg-card border border-border p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="h-7 w-7 rounded-lg bg-rose-500/12 text-rose-600 dark:text-rose-400 grid place-items-center">
+                  <TrendingDown className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold">Needs Review First</div>
+                  <div className="text-[11px] text-muted-foreground">Systems under 65% in this block</div>
+                </div>
+              </div>
+            </div>
+            {computed.weakSystems.length === 0 ? (
+              <div className="text-xs text-muted-foreground py-2">
+                Great job — no systems scored under 65% in this test.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {computed.weakSystems.map((s) => (
+                  <div key={s.key} className="flex items-center gap-3 text-xs">
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium truncate">{s.name}</div>
+                      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden mt-1">
+                        <div className="h-full rounded-full bg-rose-500" style={{ width: `${Math.max(4, s.accuracy)}%` }} />
+                      </div>
+                    </div>
+                    <span className="text-muted-foreground tabular-nums shrink-0">{s.correct}/{s.total}</span>
+                    <span className={cn("px-2 py-0.5 rounded font-semibold tabular-nums shrink-0", accBadgeClass(s.accuracy))}>
+                      {s.accuracy}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl bg-card border border-border p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="h-7 w-7 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 grid place-items-center">
+                  <TrendingUp className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold">Strongest Areas</div>
+                  <div className="text-[11px] text-muted-foreground">Systems at 70% or higher</div>
+                </div>
+              </div>
+            </div>
+            {computed.strongSystems.length === 0 ? (
+              <div className="text-xs text-muted-foreground py-2">
+                No systems reached 70% yet in this block.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {computed.strongSystems.map((s) => (
+                  <div key={s.key} className="flex items-center gap-3 text-xs">
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium truncate">{s.name}</div>
+                      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden mt-1">
+                        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.max(4, s.accuracy)}%` }} />
+                      </div>
+                    </div>
+                    <span className="text-muted-foreground tabular-nums shrink-0">{s.correct}/{s.total}</span>
+                    <span className={cn("px-2 py-0.5 rounded font-semibold tabular-nums shrink-0", accBadgeClass(s.accuracy))}>
+                      {s.accuracy}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 3. Question Difficulty Breakdown (only shown when peer data exists) */}
+      {computed.hasPeerData && (
+        <div className="rounded-xl bg-card border border-border p-4 space-y-3">
+          <div>
+            <div className="text-sm font-semibold">Performance by Question Difficulty</div>
+            <div className="text-[11px] text-muted-foreground">
+              Based on how often other students answer each question correctly — helps spot missed easy/high-yield questions
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {computed.diffBuckets.map((b) => {
+              const pct = b.total ? Math.round((b.correct / b.total) * 100) : 0;
+              return (
+                <div key={b.label} className="rounded-lg border border-border bg-muted/20 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold">{b.label}</div>
+                      <div className="text-[10px] text-muted-foreground">{b.range}</div>
+                    </div>
+                    <span className={cn(
+                      "px-2 py-0.5 rounded text-xs font-bold tabular-nums",
+                      b.total ? accBadgeClass(pct) : "bg-muted text-muted-foreground",
+                    )}>
+                      {b.total ? `${pct}%` : "—"}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                    <div
+                      className={cn("h-full rounded-full transition-all", b.total ? accBarClass(pct) : "bg-transparent")}
+                      style={{ width: `${b.total ? Math.max(4, pct) : 0}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+                    <span>{b.correct}/{b.total} correct</span>
+                    {b.incorrect > 0 && <span className="text-rose-500 font-medium">{b.incorrect} missed</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 4. Unified Performance Breakdown (System / Subject switch + expandable cross-view) */}
+      <div className="rounded-xl bg-card border border-border overflow-hidden">
+        <div className="px-4 py-3 border-b border-border bg-muted/30 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Layers className="h-4 w-4 text-primary shrink-0" />
+            <div>
+              <div className="text-sm font-semibold">
+                Breakdown by {breakdownView === "system" ? "System" : "Subject"}
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                Click any row to see its {breakdownView === "system" ? "subjects" : "systems"} inside
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* System / Subject toggle */}
+            <div className="inline-flex bg-background border border-border rounded-lg p-0.5">
+              {(["system", "subject"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setBreakdownView(mode)}
+                  className={cn(
+                    "px-3 py-1 text-xs font-semibold rounded-md transition-colors",
+                    breakdownView === mode
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {mode === "system" ? "By System" : "By Subject"}
+                </button>
+              ))}
+            </div>
+
+            {/* Sort control */}
+            <div className="inline-flex items-center gap-1 text-xs">
+              <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as any)}
+                className="h-7 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+              >
+                <option value="weakest">Weakest first</option>
+                <option value="strongest">Strongest first</option>
+                <option value="most">Most questions</option>
+                <option value="name">A → Z</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div className="divide-y divide-border">
+          {sortedRows.length === 0 ? (
+            <div className="text-center text-muted-foreground py-8 text-xs">No questions in this test.</div>
+          ) : (
+            sortedRows.map((r) => {
+              const isOpen = expanded.has(r.key);
+              const hasChildren = r.children.length > 0;
+              return (
+                <div key={r.key}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!hasChildren) return;
+                      setExpanded((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(r.key)) next.delete(r.key);
+                        else next.add(r.key);
+                        return next;
+                      });
+                    }}
+                    className="w-full px-4 py-3 hover:bg-muted/30 transition-colors text-left flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"
+                  >
+                    <div className="flex items-center gap-2 min-w-0 sm:w-[240px] shrink-0">
+                      <ChevronRight
+                        className={cn(
+                          "h-3.5 w-3.5 text-muted-foreground transition-transform shrink-0",
+                          isOpen && "rotate-90",
+                          !hasChildren && "opacity-0",
+                        )}
+                      />
+                      <span className={cn(
+                        "text-xs sm:text-sm font-medium truncate",
+                        r.key === "__unassigned__" && "italic text-muted-foreground",
+                      )}>
+                        {r.name}
+                      </span>
+                    </div>
+
+                    {/* Visual accuracy bar */}
+                    <div className="flex-1 flex items-center gap-3 pl-5 sm:pl-0">
+                      <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={cn("h-full rounded-full transition-all", accBarClass(r.accuracy))}
+                          style={{ width: `${Math.max(r.accuracy > 0 ? 4 : 0, r.accuracy)}%` }}
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-2 text-xs tabular-nums shrink-0">
+                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold" title="Correct">
+                          {r.correct}✓
+                        </span>
+                        <span className="text-rose-600 dark:text-rose-400 font-semibold" title="Incorrect">
+                          {r.incorrect}✕
+                        </span>
+                        {r.omitted > 0 && (
+                          <span className="text-muted-foreground" title="Omitted">
+                            {r.omitted}–
+                          </span>
+                        )}
+                        <span className="text-muted-foreground text-[11px] w-10 text-right">
+                          ({r.total}Q)
+                        </span>
+                        <span className={cn(
+                          "inline-flex justify-center w-12 rounded-md px-2 py-0.5 text-[11px] font-bold",
+                          accBadgeClass(r.accuracy),
+                        )}>
+                          {r.accuracy}%
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+
+                  {isOpen && hasChildren && (
+                    <div className="bg-muted/20 border-t border-border/60 divide-y divide-border/50">
+                      {r.children.map((c) => (
+                        <div
+                          key={c.key}
+                          className="px-4 py-2 pl-10 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4 text-xs"
+                        >
+                          <div className={cn(
+                            "sm:w-[216px] shrink-0 truncate text-muted-foreground",
+                            c.key === "__unassigned__" && "italic",
+                          )}>
+                            {c.name}
+                          </div>
+                          <div className="flex-1 flex items-center gap-3">
+                            <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
+                              <div
+                                className={cn("h-full rounded-full opacity-80", accBarClass(c.accuracy))}
+                                style={{ width: `${Math.max(c.accuracy > 0 ? 4 : 0, c.accuracy)}%` }}
+                              />
+                            </div>
+                            <div className="flex items-center gap-2 tabular-nums shrink-0 text-muted-foreground">
+                              <span className="text-emerald-600 dark:text-emerald-400">{c.correct}✓</span>
+                              <span className="text-rose-600 dark:text-rose-400">{c.incorrect}✕</span>
+                              {c.omitted > 0 && <span>{c.omitted}–</span>}
+                              <span className="text-[11px] w-10 text-right">({c.total}Q)</span>
+                              <span className="w-12 text-right font-semibold text-foreground">{c.accuracy}%</span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
 
-      {tab === "results" ? (
-        <ResultsBlock scorePct={scorePct} correct={correct} incorrect={incorrect} omitted={omitted} total={total} changes={changes} totalChanges={totalChanges} />
-      ) : (
-        <>
-          <ResultsBlock scorePct={scorePct} correct={correct} incorrect={incorrect} omitted={omitted} total={total} changes={changes} totalChanges={totalChanges} />
-          <CrossTable
-            primaryKey="subject"
-            questions={questions}
-            attemptsByQ={attemptsByQ}
-            subjectMap={subjectMap}
-            systemMap={systemMap}
-          />
-          <CrossTable
-            primaryKey="system"
-            questions={questions}
-            attemptsByQ={attemptsByQ}
-            subjectMap={subjectMap}
-            systemMap={systemMap}
-          />
-        </>
+      {/* 5. Retake Answer Changes (only shown when the user has prior attempts on these questions) */}
+      {computed.retake.total > 0 && (
+        <div className="rounded-xl bg-card border border-border p-4 space-y-3">
+          <div>
+            <div className="text-sm font-semibold">Retake Answer Changes</div>
+            <div className="text-[11px] text-muted-foreground">
+              How your answers on repeated questions changed compared to your previous attempt
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <RetakeStat
+              icon={<ArrowRightLeft className="h-4 w-4" />}
+              tone="rose"
+              label="Correct → Incorrect"
+              value={computed.retake.ci}
+              hint="Second-guessed a previously right answer"
+            />
+            <RetakeStat
+              icon={<RefreshCw className="h-4 w-4" />}
+              tone="emerald"
+              label="Incorrect → Correct"
+              value={computed.retake.ic}
+              hint="Improved from a past mistake"
+            />
+            <RetakeStat
+              icon={<Repeat className="h-4 w-4" />}
+              tone="amber"
+              label="Incorrect → Incorrect"
+              value={computed.retake.ii}
+              hint="Missed again — high priority to review"
+            />
+          </div>
+        </div>
       )}
     </div>
   );
 }
 
-function ResultsBlock({ scorePct, correct, incorrect, omitted, total, changes, totalChanges }: any) {
-  const scoreSlices = [
-    { value: correct, color: "hsl(142 71% 45%)" },
-    { value: incorrect, color: "hsl(0 84% 60%)" },
-    { value: omitted, color: "hsl(220 15% 55%)" },
-  ];
-  const changeSlices = totalChanges === 0
-    ? [{ value: 1, color: "hsl(var(--muted))" }]
-    : [
-        { value: changes.cc, color: "hsl(142 71% 45%)" },
-        { value: changes.ci, color: "hsl(0 84% 60%)" },
-        { value: changes.ic, color: "hsl(217 91% 55%)" },
-        { value: changes.ii, color: "hsl(25 95% 55%)" },
-      ];
-
-  return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <Card title="Your Score" subtitle="Snapshot of your performance">
-        <div className="flex flex-col sm:flex-row items-center gap-5 p-4">
-          <Donut slices={scoreSlices} label={`${scorePct}%`} sub="Correct" />
-          <div className="flex-1 w-full space-y-2 text-xs">
-            <Row icon={<HelpCircle className="h-3.5 w-3.5" />} tone="blue" label="Total Questions" value={total} />
-            <Row icon={<CheckCircle2 className="h-3.5 w-3.5" />} tone="emerald" label="Correct" value={correct} />
-            <Row icon={<XCircle className="h-3.5 w-3.5" />} tone="rose" label="Incorrect" value={incorrect} />
-            <Row icon={<Ban className="h-3.5 w-3.5" />} tone="slate" label="Omitted" value={omitted} />
-          </div>
-        </div>
-      </Card>
-      <Card title="Answer Changes" subtitle="Impact of changes on your score">
-        <div className="flex flex-col sm:flex-row items-center gap-5 p-4">
-          <Donut slices={changeSlices} label={String(totalChanges)} sub="Tracked" />
-          <div className="flex-1 w-full space-y-2 text-xs">
-            <Row icon={<CheckCircle2 className="h-3.5 w-3.5" />} tone="emerald" label="Correct → Correct" value={changes.cc} />
-            <Row icon={<XCircle className="h-3.5 w-3.5" />} tone="rose" label="Correct → Incorrect" value={changes.ci} />
-            <Row icon={<CheckCircle2 className="h-3.5 w-3.5" />} tone="blue" label="Incorrect → Correct" value={changes.ic} />
-            <Row icon={<XCircle className="h-3.5 w-3.5" />} tone="orange" label="Incorrect → Incorrect" value={changes.ii} />
-          </div>
-        </div>
-      </Card>
-    </div>
-  );
-}
-
-function Card({ title, subtitle, children }: any) {
-  return (
-    <div className="rounded-xl bg-card border border-border overflow-hidden">
-      <div className="px-4 py-3 border-b border-border bg-muted/30">
-        <div className="text-sm font-semibold">{title}</div>
-        <div className="text-xs text-muted-foreground">{subtitle}</div>
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function Donut({ slices, label, sub }: { slices: { value: number; color: string }[]; label: string; sub: string }) {
-  const total = slices.reduce((s, x) => s + x.value, 0) || 1;
-  const R = 42, C = 2 * Math.PI * R;
-  let offset = 0;
-  return (
-    <div className="relative h-32 w-32 shrink-0">
-      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
-        <circle cx={50} cy={50} r={R} fill="none" stroke="hsl(var(--muted))" strokeWidth={13} />
-        {slices.map((s, i) => {
-          const frac = s.value / total;
-          const dash = frac * C;
-          const el = (
-            <circle
-              key={i}
-              cx={50} cy={50} r={R}
-              fill="none" stroke={s.color} strokeWidth={13}
-              strokeDasharray={`${dash} ${C - dash}`}
-              strokeDashoffset={-offset}
-            />
-          );
-          offset += dash;
-          return el;
-        })}
-      </svg>
-      <div className="absolute inset-0 grid place-items-center text-center">
-        <div>
-          <div className="text-lg font-bold leading-none tabular-nums">{label}</div>
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground mt-0.5">{sub}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Row({ icon, tone, label, value }: any) {
-  const softs: Record<string, string> = {
-    emerald: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400",
-    rose:    "bg-rose-500/12 text-rose-600 dark:text-rose-400",
-    blue:    "bg-blue-500/12 text-blue-600 dark:text-blue-400",
-    slate:   "bg-muted text-muted-foreground",
-    orange:  "bg-amber-500/12 text-amber-600 dark:text-amber-400",
-  };
-  return (
-    <div className="flex items-center gap-2.5">
-      <div className={cn("h-7 w-7 rounded-md grid place-items-center shrink-0", softs[tone])}>{icon}</div>
-      <div className="flex-1 truncate font-medium">{label}</div>
-      <div className={cn("px-2 py-0.5 rounded-md text-xs font-semibold tabular-nums", softs[tone])}>{value}</div>
-    </div>
-  );
-}
-
-type SortKey = "name" | "total" | "correct" | "incorrect" | "omitted";
-
-function CrossTable({
-  primaryKey, questions, attemptsByQ, subjectMap, systemMap,
+function KpiCard({
+  icon,
+  label,
+  value,
+  sub,
+  subTone = "muted",
 }: {
-  primaryKey: "subject" | "system";
-  questions: any[];
-  attemptsByQ: Record<number, any>;
-  subjectMap: Record<number, string>;
-  systemMap: Record<number, string>;
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  sub: string;
+  subTone?: "muted" | "good" | "warn" | "bad";
 }) {
-  const primaryLabel = primaryKey === "subject" ? "Subjects" : "Systems";
-  const primaryField = primaryKey === "subject" ? "subject_id" : "system_id";
-  const primaryNames = primaryKey === "subject" ? subjectMap : systemMap;
-
-  const childKeyOf = (q: any): string => {
-    if (primaryKey === "subject") {
-      return q.system_id != null ? `s:${q.system_id}` : "s:none";
-    }
-    const t = (q.title ?? "").toString().trim();
-    return t ? `t:${t.toLowerCase()}` : "t:none";
-  };
-  const childNameOf = (key: string, sampleQ: any): string => {
-    if (primaryKey === "subject") {
-      if (key === "s:none") return "—";
-      const id = Number(key.slice(2));
-      return systemMap[id] ?? `#${id}`;
-    }
-    if (key === "t:none") return "—";
-    return (sampleQ.title ?? "—").toString();
-  };
-
-  const grouped = useMemo(() => {
-    const out = new Map<number, { children: Map<string, any[]>; all: any[] }>();
-    for (const q of questions) {
-      const p = q[primaryField];
-      if (p == null) continue;
-      let g = out.get(p);
-      if (!g) { g = { children: new Map(), all: [] }; out.set(p, g); }
-      g.all.push(q);
-      const c = childKeyOf(q);
-      if (!g.children.has(c)) g.children.set(c, []);
-      g.children.get(c)!.push(q);
-    }
-    return out;
-  }, [questions, primaryField, primaryKey]);
-
-  const stats = (qs: any[]) => {
-    let c = 0, i = 0, o = 0;
-    for (const q of qs) {
-      const a = attemptsByQ[q.id];
-      if (!a || a.selected_answer == null) o++;
-      else if (a.is_correct) c++;
-      else i++;
-    }
-    return { correct: c, incorrect: i, omitted: o, total: qs.length };
-  };
-
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
-  const toggle = (k: SortKey) => setSort((s) => ({ key: k, dir: s.key === k ? (s.dir === 1 ? -1 : 1) : 1 }));
-
-  const rows = useMemo(() => {
-    const arr = Array.from(grouped.entries()).map(([id, g]) => {
-      const s = stats(g.all);
-      return { id, name: primaryNames[id] ?? `#${id}`, ...s, children: g.children };
-    });
-    arr.sort((a, b) => {
-      if (sort.key === "name") return a.name.localeCompare(b.name) * sort.dir;
-      return ((a as any)[sort.key] - (b as any)[sort.key]) * sort.dir;
-    });
-    return arr;
-  }, [grouped, primaryNames, sort]);
-
-  const [expanded, setExpanded] = useState<Set<number>>(new Set());
-
   return (
-    <div className="rounded-xl bg-card border border-border overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs sm:text-sm">
-          <thead>
-            <tr className="bg-muted/40 border-b border-border text-muted-foreground">
-              {(["name", "total", "correct", "incorrect", "omitted"] as SortKey[]).map((k) => (
-                <th
-                  key={k}
-                  onClick={() => toggle(k)}
-                  className="text-left font-semibold uppercase tracking-wide text-[11px] px-4 py-2.5 cursor-pointer select-none hover:text-foreground transition-colors"
-                >
-                  <span className="inline-flex items-center gap-1">
-                    {k === "name" ? primaryLabel : k === "total" ? "Total Q" : k}
-                    <ArrowUpDown className="h-3 w-3 opacity-60" />
-                  </span>
-                </th>
-              ))}
-              <th className="text-right font-semibold uppercase tracking-wide text-[11px] px-4 py-2.5">Accuracy</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {rows.length === 0 ? (
-              <tr><td colSpan={6} className="text-center text-muted-foreground py-8 text-xs">No data</td></tr>
-            ) : rows.map((r) => {
-              const open = expanded.has(r.id);
-              const childRows = Array.from(r.children.entries()).map(([cid, qs]) => ({ id: cid, name: childNameOf(cid, qs[0]), ...stats(qs) }))
-                .sort((a, b) => a.name.localeCompare(b.name));
-              return (
-                <FragmentRows
-                  key={r.id}
-                  row={r}
-                  open={open}
-                  childRows={childRows}
-                  onToggle={() => setExpanded((s) => { const n = new Set(s); n.has(r.id) ? n.delete(r.id) : n.add(r.id); return n; })}
-                />
-              );
-            })}
-          </tbody>
-        </table>
+    <div className="rounded-xl bg-card border border-border p-3.5 space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
+        {icon}
+      </div>
+      <div className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums">{value}</div>
+      <div className={cn(
+        "text-[11px] truncate",
+        subTone === "good" && "text-emerald-600 dark:text-emerald-400 font-medium",
+        subTone === "warn" && "text-amber-600 dark:text-amber-400 font-medium",
+        subTone === "bad" && "text-rose-600 dark:text-rose-400 font-medium",
+        subTone === "muted" && "text-muted-foreground",
+      )}>
+        {sub}
       </div>
     </div>
   );
 }
 
-function FragmentRows({ row: r, open, childRows, onToggle }: any) {
-  const pct = r.total ? Math.round((r.correct / r.total) * 100) : 0;
+function RetakeStat({
+  icon,
+  tone,
+  label,
+  value,
+  hint,
+}: {
+  icon: React.ReactNode;
+  tone: "emerald" | "rose" | "amber";
+  label: string;
+  value: number;
+  hint: string;
+}) {
+  const toneClass =
+    tone === "emerald"
+      ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+      : tone === "rose"
+        ? "bg-rose-500/12 text-rose-600 dark:text-rose-400"
+        : "bg-amber-500/12 text-amber-600 dark:text-amber-400";
   return (
-    <>
-      <tr className="hover:bg-muted/30 transition-colors">
-        <td className="px-4 py-2.5">
-          <button onClick={onToggle} className="inline-flex items-center gap-1.5 text-foreground font-medium hover:text-primary transition-colors text-left">
-            <ChevronRight className={cn("h-3.5 w-3.5 text-muted-foreground transition-transform shrink-0", open && "rotate-90")} />
-            <span>{r.name}</span>
-          </button>
-        </td>
-        <td className="px-4 py-2.5 tabular-nums">{r.total}</td>
-        <td className="px-4 py-2.5 text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">{r.correct}</td>
-        <td className="px-4 py-2.5 text-rose-600 dark:text-rose-400 font-semibold tabular-nums">{r.incorrect}</td>
-        <td className="px-4 py-2.5 text-muted-foreground tabular-nums">{r.omitted}</td>
-        <td className="px-4 py-2.5 text-right tabular-nums">
-          <span className={cn(
-            "inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold",
-            pct >= 70
-              ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
-              : pct >= 50
-                ? "bg-amber-500/12 text-amber-600 dark:text-amber-400"
-                : "bg-rose-500/12 text-rose-600 dark:text-rose-400",
-          )}>
-            {pct}%
-          </span>
-        </td>
-      </tr>
-      {open && childRows.map((c: any) => {
-        const cpct = c.total ? Math.round((c.correct / c.total) * 100) : 0;
-        return (
-          <tr key={c.id} className="bg-muted/20">
-            <td className="px-4 py-2 pl-10 text-muted-foreground">{c.name}</td>
-            <td className="px-4 py-2 tabular-nums text-muted-foreground">{c.total}</td>
-            <td className="px-4 py-2 text-emerald-600 dark:text-emerald-400 tabular-nums">{c.correct}</td>
-            <td className="px-4 py-2 text-rose-600 dark:text-rose-400 tabular-nums">{c.incorrect}</td>
-            <td className="px-4 py-2 text-muted-foreground tabular-nums">{c.omitted}</td>
-            <td className="px-4 py-2 text-right tabular-nums text-xs text-muted-foreground">{cpct}%</td>
-          </tr>
-        );
-      })}
-    </>
+    <div className="rounded-lg border border-border bg-muted/20 p-3 flex items-start gap-3">
+      <div className={cn("h-8 w-8 rounded-lg grid place-items-center shrink-0", toneClass)}>{icon}</div>
+      <div className="min-w-0">
+        <div className="text-xs font-medium text-muted-foreground">{label}</div>
+        <div className="text-lg font-bold tabular-nums leading-tight mt-0.5">{value}</div>
+        <div className="text-[11px] text-muted-foreground mt-0.5">{hint}</div>
+      </div>
+    </div>
   );
 }
 
-// keep import used
-void Loader2; void getAiTestAnalysis; void Button; void useMutation;
+// keep unused XCircle icon referenced cleanly if needed
+void XCircle;
