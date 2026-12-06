@@ -219,6 +219,10 @@ function AssessmentsPage() {
         for (const qid of idsToClear) {
           try { window.localStorage.removeItem(`qbank-hl-${qid}`); } catch {}
         }
+        // Truncate any stale Forward history pointing at the just-deleted assessment blocks
+        try {
+          window.history.pushState(window.history.state, "", window.location.href);
+        } catch {}
       }
       if (assessmentId) unlockAssessmentFull(assessmentId);
       toast.success("Assessment reset");

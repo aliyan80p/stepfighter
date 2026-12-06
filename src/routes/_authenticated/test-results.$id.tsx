@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -138,24 +138,7 @@ function TestResults() {
   };
 
   if (error) {
-    return (
-      <div className="min-h-[75vh] w-full flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 text-center space-y-3 shadow-sm">
-          <div className="text-base font-semibold text-foreground">Test results not found</div>
-          <p className="text-xs text-muted-foreground">
-            This test may have been reset or deleted.
-          </p>
-          <div className="flex items-center justify-center gap-2 pt-2">
-            <Button size="sm" onClick={() => navigate({ to: "/self-assessments/assessments", replace: true })}>
-              Self-Assessments
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => navigate({ to: "/tests", replace: true })}>
-              Previous Tests
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
+    return <Navigate to="/tests" replace />;
   }
   if (isLoading || !data) {
     return (
