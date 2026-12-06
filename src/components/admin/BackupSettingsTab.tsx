@@ -263,15 +263,11 @@ export function BackupSettingsTab() {
           data: {
             targetUserId,
             qbankId: 1,
-            items: slice.map((t) => {
-              const iso = parseTimestamp(t.completed_at, t.test_name);
-              const parsedDate = parseCustomQuizNameDate(t.test_name, t.completed_at) ?? new Date(iso);
-              return {
-                name: formatCustomQuizName(parsedDate, t.test_name),
-                created_at: iso,
-                question_ids: t.question_ids ?? [],
-              };
-            }),
+            items: slice.map((t) => ({
+              name: t.test_name,
+              created_at: parseTimestamp(t.completed_at, t.test_name),
+              question_ids: t.question_ids ?? [],
+            })),
           },
         });
         totalUpdated += res.updated;
