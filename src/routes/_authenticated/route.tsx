@@ -495,7 +495,7 @@ function AuthedLayout() {
       </aside>
       )}
 
-      <main className={cn("sf-main-canvas flex-1 min-w-0 flex flex-col", hideSidebar ? "h-dvh overflow-hidden" : "overflow-auto", !hideSidebar && !sidebarOpen && "md:pl-12")}>
+      <main className={cn("flex-1 min-w-0 flex flex-col", hideSidebar ? "h-dvh overflow-hidden" : "sf-main-canvas overflow-auto", !hideSidebar && !sidebarOpen && "md:pl-12")}>
         {!hideSidebar && !sidebarOpen && (
           <button
             type="button"

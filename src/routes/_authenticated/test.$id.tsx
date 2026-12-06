@@ -163,6 +163,72 @@ function HighlightableHtml({
 }
 
 
+function BlockTimerText({
+  timedMode,
+  timedBase,
+  blockStartedAt,
+  total,
+  stopTimerOnBlur,
+  compactExam,
+  isWebFred,
+}: {
+  timedMode: boolean;
+  timedBase: { startedAt: number; allowed: number } | null;
+  blockStartedAt: number;
+  total: number;
+  stopTimerOnBlur?: boolean;
+  compactExam?: boolean;
+  isWebFred?: boolean;
+}) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (stopTimerOnBlur && typeof document !== "undefined" && document.hidden) return;
+      setTick((n) => n + 1);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [stopTimerOnBlur]);
+
+  const now = Date.now();
+  const blockSec = timedMode
+    ? timedBase
+      ? Math.max(0, timedBase.allowed - Math.round((now - timedBase.startedAt) / 1000))
+      : total * 90
+    : Math.max(0, Math.round((now - blockStartedAt) / 1000));
+  const bh = String(Math.floor(blockSec / 3600)).padStart(2, "0");
+  const bm = String(Math.floor((blockSec % 3600) / 60)).padStart(2, "0");
+  const bs = String(blockSec % 60).padStart(2, "0");
+
+  if (compactExam) {
+    const mmss = bh !== "00" ? `${bh}:${bm}:${bs}` : `${bm}:${bs}`;
+    return (
+      <div
+        className="px-2 sm:px-2.5 py-1.5 leading-tight tabular-nums shrink-0"
+        style={{ border: "1px solid #6b93b8" }}
+      >
+        <div className="text-[11.5px] sm:text-[12.5px] font-medium">
+          <span className="hidden sm:inline">Block Time Remaining:</span>
+          <span className="sm:hidden">Time:</span> <span className="ml-1">{mmss}</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="rounded-[2px] px-2 sm:px-2.5 py-1 text-[11px] font-semibold tracking-wide tabular-nums whitespace-nowrap"
+      style={{ border: isWebFred ? "1px outset #5872c4" : "1px solid rgba(255,255,255,0.55)" }}
+    >
+      <span className="hidden sm:inline">
+        {timedMode ? `Block Time Remaining: ${bh}:${bm}:${bs}` : `Block Time Elapsed: ${bh}:${bm}:${bs}`}
+      </span>
+      <span className="sm:hidden">
+        {bh}:{bm}:{bs}
+      </span>
+    </div>
+  );
+}
+
 // Official UWorld ocean-navy palette
 const NAV_BG = "#004a77";
 const NAV_ACCENT = "#005f99";
@@ -411,7 +477,6 @@ function TestRunner() {
   const [struck, setStruck] = useState<Set<number>>(new Set());
   const [submitted, setSubmitted] = useState(false);
   const [startedAt, setStartedAt] = useState(Date.now());
-  const [elapsed, setElapsed] = useState(0);
   // Frozen seconds captured at submit — used for the "Time Taken" display so it
   // never falls back to 0 if the query cache is briefly missing time_seconds.
   const [submittedSecs, setSubmittedSecs] = useState<number | null>(null);
@@ -425,7 +490,6 @@ function TestRunner() {
     window.localStorage.setItem(key, String(now));
     return now;
   });
-  const [blockElapsed, setBlockElapsed] = useState(0);
   const [showCalc, setShowCalc] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showFlashcards, setShowFlashcards] = useState(false);
@@ -660,26 +724,8 @@ function TestRunner() {
       else window.localStorage.setItem(key, String(start));
     }
     setStartedAt(start);
-    setElapsed(Math.max(0, Math.round((Date.now() - start) / 1000)));
     setSubmittedSecs(typeof (priorAttempt as any)?.time_seconds === "number" ? (priorAttempt as any).time_seconds : null);
   }, [idx, question?.id, priorAttempt?.selected_answer, id]);
-
-  useEffect(() => {
-    if (submitted) return;
-    const t = setInterval(() => {
-      if (userSettings.stopTimerOnBlur && typeof document !== "undefined" && document.hidden) return;
-      setElapsed(Math.round((Date.now() - startedAt) / 1000));
-    }, 1000);
-    return () => clearInterval(t);
-  }, [submitted, startedAt, userSettings.stopTimerOnBlur]);
-
-  useEffect(() => {
-    const t = setInterval(() => {
-      if (userSettings.stopTimerOnBlur && typeof document !== "undefined" && document.hidden) return;
-      setBlockElapsed(Math.round((Date.now() - blockStartedAt) / 1000));
-    }, 1000);
-    return () => clearInterval(t);
-  }, [blockStartedAt, userSettings.stopTimerOnBlur]);
 
   // Initialize / persist timedBase whenever timedMode turns on without one.
   // Base is anchored to blockStartedAt with the full allotment on first setup,
@@ -1049,11 +1095,6 @@ function TestRunner() {
   };
 
 
-  // Timed-mode remaining seconds, based on the persisted timedBase.
-  const timedRemaining = timedBase
-    ? Math.max(0, timedBase.allowed - Math.round((Date.now() - timedBase.startedAt) / 1000))
-    : total * 90;
-
   // Auto-end the block when timed countdown hits zero — applies to real exam
   // mode AND to practice/tutor blocks running with the Timed toggle on (e.g.
   // pseudo-exam). The user shouldn't have to click Submit manually.
@@ -1141,9 +1182,6 @@ function TestRunner() {
   getEmbeddedMediaKeys(question.explanation).forEach((key) => embeddedMediaKeys.add(key));
   getEmbeddedMediaKeys(correctText).forEach((key) => embeddedMediaKeys.add(key));
   const mediaItems = allMediaItems.filter((m) => !isEmbeddedMedia(m, embeddedMediaKeys));
-  const mins = Math.floor(elapsed / 60);
-  const secs = elapsed % 60;
-  const timeLabel = `${mins}min: ${secs}sec`;
 
   // Real peer % from Supabase `questions.corr_taken / ppl_taken` and `answers.correct_percentage`
   // (NBME/CMS placeholder rows have ppl_taken=100, corr_taken=1 and answer counts summing to 0 — treat those as unavailable.)
@@ -1466,7 +1504,7 @@ function TestRunner() {
   return (
     <div
       ref={rootRef}
-      className={isWebFred ? "fixed inset-0 flex flex-row h-dvh w-full overflow-hidden" : "fixed inset-0 flex flex-col h-dvh w-full overflow-hidden"}
+      className={isWebFred ? "fixed inset-0 flex flex-row w-full overflow-hidden" : "fixed inset-0 flex flex-col w-full overflow-hidden"}
       style={{ background: themeStyles.pageBg, color: themeStyles.text }}
     >
       {hlBar && userSettings.smartContextMenu !== false && (
@@ -1569,7 +1607,7 @@ function TestRunner() {
           )}
           <aside
             aria-label="Question Status"
-            className={`w-[88px] shrink-0 h-dvh overflow-y-auto border-r select-none flex flex-col transition-transform duration-200 md:relative md:translate-x-0 ${
+            className={`w-[88px] shrink-0 h-full overflow-y-auto border-r select-none flex flex-col transition-transform duration-200 md:relative md:translate-x-0 ${
               sidebarOpen
                 ? "fixed inset-y-0 left-0 z-40 translate-x-0 shadow-2xl"
                 : "fixed inset-y-0 left-0 z-40 -translate-x-full pointer-events-none md:pointer-events-auto"
@@ -1649,7 +1687,7 @@ function TestRunner() {
         </>
       )}
 
-      <div className={isWebFred ? "flex-1 flex flex-col min-w-0 h-dvh overflow-hidden" : "contents"}>
+      <div className={isWebFred ? "flex-1 flex flex-col min-w-0 h-full overflow-hidden" : "contents"}>
       {/* Top nav — NBME Self-Assessment / Official UWorld */}
       {isWebFred ? (
         <div
@@ -2254,7 +2292,7 @@ function TestRunner() {
                   <div className="leading-tight">
                     <div className="text-xs font-bold tabular-nums">{(() => {
                       const t = (priorAttempt as any)?.time_seconds;
-                      const s = typeof t === "number" ? t : (submittedSecs ?? elapsed);
+                      const s = typeof t === "number" ? t : (submittedSecs ?? Math.max(0, Math.round((Date.now() - startedAt) / 1000)));
                       return s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${String(s).padStart(2, "0")} secs`;
                     })()}</div>
                     <div className="text-[11px] opacity-65">Time Spent</div>
@@ -2479,27 +2517,20 @@ function TestRunner() {
 
       {/* Bottom nav */}
       {(() => {
-        const blockSec = timedMode ? timedRemaining : blockElapsed;
-        const bh = String(Math.floor(blockSec / 3600)).padStart(2, "0");
-        const bm = String(Math.floor((blockSec % 3600) / 60)).padStart(2, "0");
-        const bs = String(blockSec % 60).padStart(2, "0");
-
         if (isExamUI) {
-          const mmss = bh !== "00" ? `${bh}:${bm}:${bs}` : `${bm}:${bs}`;
           return (
             <div
               className="qbank-nav-scroll qbank-safe-bottom shrink-0 flex items-center justify-between gap-2 px-2.5 py-1 min-h-[46px] text-[#fcfcfc] text-xs"
               style={{ background: navBg }}
             >
-              <div
-                className="px-2 sm:px-2.5 py-1.5 leading-tight tabular-nums shrink-0"
-                style={{ border: "1px solid #6b93b8" }}
-              >
-                <div className="text-[11.5px] sm:text-[12.5px] font-medium">
-                  <span className="hidden sm:inline">Block Time Remaining:</span>
-                  <span className="sm:hidden">Time:</span> <span className="ml-1">{mmss}</span>
-                </div>
-              </div>
+              <BlockTimerText
+                timedMode={timedMode}
+                timedBase={timedBase}
+                blockStartedAt={blockStartedAt}
+                total={total}
+                stopTimerOnBlur={userSettings.stopTimerOnBlur}
+                compactExam
+              />
               <button
                 type="button"
                 onClick={() => setBreakModal("suspend")}
@@ -2531,17 +2562,14 @@ function TestRunner() {
           <div className="qbank-nav-scroll qbank-safe-bottom shrink-0 flex flex-nowrap sm:flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 sm:px-3 py-1 min-h-[46px] text-white text-xs leading-tight" style={{ background: navBg }}>
             <div className="shrink-0">
               {!isReview && userSettings.showTimer && (
-                <div
-                  className="rounded-[2px] px-2 sm:px-2.5 py-1 text-[11px] font-semibold tracking-wide tabular-nums whitespace-nowrap"
-                  style={{ border: isWebFred ? "1px outset #5872c4" : "1px solid rgba(255,255,255,0.55)" }}
-                >
-                  <span className="hidden sm:inline">
-                    {timedMode ? `Block Time Remaining: ${bh}:${bm}:${bs}` : `Block Time Elapsed: ${bh}:${bm}:${bs}`}
-                  </span>
-                  <span className="sm:hidden">
-                    {timedMode ? `${bh}:${bm}:${bs}` : `${bh}:${bm}:${bs}`}
-                  </span>
-                </div>
+                <BlockTimerText
+                  timedMode={timedMode}
+                  timedBase={timedBase}
+                  blockStartedAt={blockStartedAt}
+                  total={total}
+                  stopTimerOnBlur={userSettings.stopTimerOnBlur}
+                  isWebFred={isWebFred}
+                />
               )}
             </div>
             <div className="flex flex-nowrap sm:flex-wrap items-center gap-x-1 sm:gap-x-1.5 gap-y-1 shrink-0">
