@@ -335,7 +335,7 @@ function TestsList() {
 
                 {/* Date */}
                 <div className="text-xs leading-tight">
-                  <div className="font-medium text-foreground">{d.toLocaleDateString()}</div>
+                  <div className="font-medium text-foreground">{d.toLocaleDateString("en-GB")}</div>
                   <div className="text-muted-foreground mt-0.5">
                     {d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                   </div>
