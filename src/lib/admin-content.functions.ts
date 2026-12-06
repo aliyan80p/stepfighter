@@ -1050,12 +1050,30 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
     const targetSource = data.target_source.trim();
     if (!targetSource) throw new Error("Target source is required (e.g. SA1)");
 
-    // 1. Check how many questions exist in target_source first so we stay fast & low-memory
-    const { count: targetCount, error: cntErr } = await supabaseAdmin
-      .from("questions")
-      .select("id", { count: "exact", head: true })
-      .eq("qbank_id", data.qbank_id)
-      .eq("source", targetSource);
+    // 1. Check how many questions exist in target_source (+ missing subject/system counts)
+    const [
+      { count: targetCount, error: cntErr },
+      { count: missingSubjCount },
+      { count: missingSysCount },
+    ] = await Promise.all([
+      supabaseAdmin
+        .from("questions")
+        .select("id", { count: "exact", head: true })
+        .eq("qbank_id", data.qbank_id)
+        .eq("source", targetSource),
+      supabaseAdmin
+        .from("questions")
+        .select("id", { count: "exact", head: true })
+        .eq("qbank_id", data.qbank_id)
+        .eq("source", targetSource)
+        .is("subject_id", null),
+      supabaseAdmin
+        .from("questions")
+        .select("id", { count: "exact", head: true })
+        .eq("qbank_id", data.qbank_id)
+        .eq("source", targetSource)
+        .is("system_id", null),
+    ]);
     if (cntErr) throw internalError(cntErr);
     const totalTarget = targetCount ?? 0;
     const existingInTargetSource: {
@@ -1230,7 +1248,7 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
       }
     }
 
-    return analyzeImportItems({
+    const report = analyzeImportItems({
       targetSource,
       incoming: data.items,
       existingInTargetSource,
@@ -1240,6 +1258,11 @@ export const analyzeQuestionImport = createServerFn({ method: "POST" })
       explicitOffset: resolvedExplicitOffset,
       compareFullText: true,
     });
+    return {
+      ...report,
+      dbMissingSubject: missingSubjCount ?? 0,
+      dbMissingSystem: missingSysCount ?? 0,
+    };
   });
 
 /** Export a complete backup snapshot of a single source (questions + answers) for pre-import backup / rollback. */

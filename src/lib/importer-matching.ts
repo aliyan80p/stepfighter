@@ -86,6 +86,8 @@ export type ImportAnalysisReport = {
   missingMediaRefs: { questionId: number; filename: string }[];
   diffSummary: ImportDiffSummary;
   rows: MatchedImportRow[];
+  dbMissingSubject?: number;
+  dbMissingSystem?: number;
 };
 
 /** Normalize HTML into lowercase alphanumeric-only text matching Postgres get_source_content_fingerprints. */

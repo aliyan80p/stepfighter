@@ -323,6 +323,13 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     setStatus(null);
     try {
       const snap = await snapshotFn({ data: { qbank_id: qbankId, source: sourceName } });
+      if (!snap || typeof snap.count !== "number") {
+        setStatus({
+          kind: "err",
+          text: `Backup snapshot timed out (source too large for a single JSON download). Use "Swap Directly (Skip Backup)" — your existing questions are upserted safely in place.`,
+        });
+        return false;
+      }
       downloadJson(
         `backup-${qbankName.replace(/\s+/g, "-").toLowerCase()}-${sourceName}-${new Date().toISOString().slice(0, 10)}.json`,
         snap,
@@ -447,7 +454,7 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     }
   };
 
-  const runCompleteSwap = async () => {
+  const runCompleteSwap = async (skipBackup = false) => {
     if (!staged) return;
     if (staged.analysis.crossSourceConflicts.length > 0) {
       setStatus({
@@ -457,9 +464,11 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
       return;
     }
 
-    // Automatic pre-swap backup of target source
-    const backedUp = await doSourceBackup(staged.analysis.targetSource);
-    if (!backedUp) return;
+    if (!skipBackup) {
+      // Automatic pre-swap backup of target source
+      const backedUp = await doSourceBackup(staged.analysis.targetSource);
+      if (!backedUp) return;
+    }
 
     const resolvedByIncoming = new Map<number, { resolvedId: number; matchKind: string }>();
     for (const r of staged.analysis.rows) {
@@ -1445,9 +1454,43 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                         value={staged.detectedSchema.withTopic}
                         warn={staged.detectedSchema.withTopic === 0}
                       />
+                      {typeof staged.analysis.dbMissingSubject === "number" && (
+                        <StatBox
+                          label="Missing Subject in DB"
+                          value={staged.analysis.dbMissingSubject}
+                          warn={staged.analysis.dbMissingSubject > 0}
+                        />
+                      )}
+                      {typeof staged.analysis.dbMissingSystem === "number" && (
+                        <StatBox
+                          label="Missing System in DB"
+                          value={staged.analysis.dbMissingSystem}
+                          warn={staged.analysis.dbMissingSystem > 0}
+                        />
+                      )}
                     </>
                   )}
                 </div>
+                {staged.detectedSchema &&
+                  ((staged.analysis.dbMissingSubject ?? 0) > 0 && staged.detectedSchema.withSubject > 0 ||
+                    (staged.analysis.dbMissingSystem ?? 0) > 0 && staged.detectedSchema.withSystem > 0) && (
+                    <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded p-2">
+                      Swapping this file will fill missing metadata in Supabase:
+                      {(staged.analysis.dbMissingSubject ?? 0) > 0 && staged.detectedSchema.withSubject > 0
+                        ? ` up to ${staged.analysis.dbMissingSubject!.toLocaleString()} missing subjects`
+                        : ""}
+                      {(staged.analysis.dbMissingSubject ?? 0) > 0 &&
+                      staged.detectedSchema.withSubject > 0 &&
+                      (staged.analysis.dbMissingSystem ?? 0) > 0 &&
+                      staged.detectedSchema.withSystem > 0
+                        ? " and"
+                        : ""}
+                      {(staged.analysis.dbMissingSystem ?? 0) > 0 && staged.detectedSchema.withSystem > 0
+                        ? ` up to ${staged.analysis.dbMissingSystem!.toLocaleString()} missing systems`
+                        : ""}
+                      .
+                    </div>
+                  )}
                 {staged.detectedSchema &&
                   (staged.detectedSchema.withSubject < staged.items.length ||
                     staged.detectedSchema.withSystem < staged.items.length) &&
@@ -1527,13 +1570,22 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
             <div className="flex flex-wrap gap-2 pt-1">
               <Button
                 size="sm"
-                onClick={runCompleteSwap}
+                onClick={() => runCompleteSwap(false)}
                 disabled={questionBusy !== null || staged.analysis.uniqueIncoming === 0 || staged.analysis.crossSourceConflicts.length > 0}
               >
                 Backup &amp; Complete Swap ({staged.analysis.uniqueIncoming} in file
                 {(staged.analysis.obsoleteIds?.length ?? 0) > 0
                   ? `, remove ${staged.analysis.obsoleteIds.length} old`
                   : ""})
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => runCompleteSwap(true)}
+                disabled={questionBusy !== null || staged.analysis.uniqueIncoming === 0 || staged.analysis.crossSourceConflicts.length > 0}
+                title="Recommended for large banks (>1,000 Qs) where single-file JSON backup times out"
+              >
+                Swap Directly (Skip Backup)
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setStaged(null)} disabled={questionBusy !== null}>
                 Cancel
