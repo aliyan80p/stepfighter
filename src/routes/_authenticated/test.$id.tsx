@@ -584,6 +584,7 @@ function TestRunner() {
   const savedTextRef = useRef("");
   const selectionTimerRef = useRef<number | null>(null);
   const handleSelectionRef = useRef<(opts?: { isTouch?: boolean; target?: EventTarget | null; keepEmpty?: boolean; suppressToolbar?: boolean }) => void>(() => {});
+  const persistHighlightsRef = useRef<() => void>(() => {});
 
   // Cross-device selection: native-only, one code path.
   // Desktop uses pointerup + selectionchange. iOS/iPadOS/Android long-press
@@ -842,12 +843,34 @@ function TestRunner() {
       setExhibitSrc(img.currentSrc || img.src);
       setExhibitZoom(1);
     };
+    const onDblClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const mark = target?.closest?.("mark.qbank-hl") as HTMLElement | null;
+      if (!mark || !root.contains(mark)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const parent = mark.parentNode;
+      if (parent) {
+        while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+        parent.removeChild(mark);
+        parent.normalize();
+      }
+      if (selectionTimerRef.current != null) window.clearTimeout(selectionTimerRef.current);
+      window.getSelection()?.removeAllRanges();
+      savedRangeRef.current = null;
+      savedSelectionRef.current = null;
+      savedTextRef.current = "";
+      setHlBar(null);
+      persistHighlightsRef.current();
+    };
     root.addEventListener("click", onClick);
+    root.addEventListener("dblclick", onDblClick);
     const detachAnchors = attachMediaAnchorHandlers(root, (hit) => {
       setAnchorExhibit({ kind: hit.kind, src: hit.src });
     });
     return () => {
       root.removeEventListener("click", onClick);
+      root.removeEventListener("dblclick", onDblClick);
       detachAnchors();
     };
   }, [question?.id, submitted]);
@@ -1221,6 +1244,7 @@ function TestRunner() {
     // (causing an image blink) and would also fight ongoing highlight actions.
     // State is re-hydrated from localStorage on question change.
   };
+  persistHighlightsRef.current = persistHighlights;
 
   const htmlFor = (key: string, html: string, deferMedia = false) => rewriteMedia(savedHighlights[key] ?? html, { deferMedia, qbankId: data?.qbankId ?? 1, mediaToken });
   const answerHtmlFor = (key: string, letter: string, html: string) => (
