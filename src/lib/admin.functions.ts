@@ -1049,6 +1049,7 @@ export const syncImportedTestTimestamps = createServerFn({ method: "POST" })
 
     const byExact = new Map<string, number[]>();
     const bySorted = new Map<string, number[]>();
+    const existingSets: { id: number; set: Set<number> }[] = [];
     for (const row of existing ?? []) {
       const qids = (row.question_ids as number[]) ?? [];
       if (!qids.length) continue;
@@ -1060,17 +1061,39 @@ export const syncImportedTestTimestamps = createServerFn({ method: "POST" })
       const list2 = bySorted.get(sortedKey) ?? [];
       list2.push(row.id as number);
       bySorted.set(sortedKey, list2);
+      existingSets.push({ id: row.id as number, set: new Set(qids) });
     }
 
     const updatedIds = new Set<number>();
     const updates: { id: number; name: string; created_at: string }[] = [];
     for (const item of data.items) {
-      const filteredQids = (item.question_ids ?? []).filter((id) => validIds.has(id));
-      if (!filteredQids.length) continue;
-      const exactKey = filteredQids.join(",");
-      const sortedKey = [...filteredQids].sort((a, b) => a - b).join(",");
+      const rawQids = item.question_ids ?? [];
+      const filteredQids = rawQids.filter((id) => validIds.has(id));
+      const useQids = filteredQids.length ? filteredQids : rawQids;
+      if (!useQids.length) continue;
+      const exactKey = useQids.join(",");
+      const sortedKey = [...useQids].sort((a, b) => a - b).join(",");
       const candidates = byExact.get(exactKey) ?? bySorted.get(sortedKey) ?? [];
-      const matchId = candidates.find((id) => !updatedIds.has(id));
+      let matchId = candidates.find((id) => !updatedIds.has(id));
+
+      // Fuzzy overlap fallback (>= 75% shared question IDs) for tests where 1-2 QIDs changed after QBank swap
+      if (matchId == null) {
+        let bestId: number | undefined;
+        let bestRatio = 0;
+        for (const ex of existingSets) {
+          if (updatedIds.has(ex.id)) continue;
+          let common = 0;
+          for (const qid of rawQids) if (ex.set.has(qid)) common++;
+          const denom = Math.max(rawQids.length, ex.set.size, 1);
+          const ratio = common / denom;
+          if (ratio >= 0.75 && ratio > bestRatio) {
+            bestRatio = ratio;
+            bestId = ex.id;
+          }
+        }
+        matchId = bestId;
+      }
+
       if (matchId == null) continue;
       updatedIds.add(matchId);
       updates.push({ id: matchId, name: item.name, created_at: item.created_at });

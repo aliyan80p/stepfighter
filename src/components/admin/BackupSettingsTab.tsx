@@ -56,27 +56,50 @@ function optionLetterToIndex(opt: string | null | undefined): number | null {
   return code >= 1 && code <= 26 ? code : null;
 }
 
-function parseCustomQuizNameDate(testName: string | undefined): string | null {
+function parseCustomQuizNameDate(testName: string | undefined): Date | null {
   if (!testName) return null;
-  // Matches e.g. "Custom Quiz 12/3/2026, 7:57:58 PM" or "Custom Quiz 12/3/2026, 7:57 PM"
-  const m = testName.match(/(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)/i);
+  // Matches "12/3/2026, 7:57:58 PM", "29/12/2025, 16:28:40", "12/27/2025, 16:29:28"
+  const m = testName.match(/(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?/i);
   if (!m) return null;
-  const month = Number(m[1]);
-  const day = Number(m[2]);
+  const p1 = Number(m[1]);
+  const p2 = Number(m[2]);
   const year = Number(m[3]);
   let hour = Number(m[4]);
   const minute = Number(m[5]);
   const second = m[6] ? Number(m[6]) : 0;
-  const ampm = m[7].toUpperCase();
+  const ampm = m[7]?.toUpperCase();
   if (ampm === "PM" && hour < 12) hour += 12;
   if (ampm === "AM" && hour === 12) hour = 0;
+
+  // Detect DD/MM/YYYY vs MM/DD/YYYY: if p1 > 12 it's definitely DD/MM; if p2 > 12 it's definitely MM/DD;
+  // for 24-hour timestamps (no AM/PM) default to DD/MM, for 12-hour AM/PM default to MM/DD.
+  let month: number;
+  let day: number;
+  if (p1 > 12) { day = p1; month = p2; }
+  else if (p2 > 12) { month = p1; day = p2; }
+  else if (!ampm) { day = p1; month = p2; }
+  else { month = p1; day = p2; }
+
   const d = new Date(year, month - 1, day, hour, minute, second);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function formatCustomQuizName(d: Date, origName: string): string {
+  if (!/^Custom Quiz\b/i.test(origName.trim())) return origName;
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  const h24 = d.getHours();
+  const ampm = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 || 12;
+  const min = String(d.getMinutes()).padStart(2, "0");
+  const sec = String(d.getSeconds()).padStart(2, "0");
+  return `Custom Quiz ${dd}/${mm}/${yyyy}, ${h12}:${min}:${sec} ${ampm}`;
 }
 
 function parseTimestamp(raw: string | undefined, testName?: string): string {
   const fromName = parseCustomQuizNameDate(testName);
-  if (fromName) return fromName;
+  if (fromName) return fromName.toISOString();
   if (!raw) return new Date().toISOString();
   // Interpret naive "YYYY-MM-DD HH:MM" timestamps in the user's local timezone (do NOT append Z)
   const normalized = raw.includes("T") ? raw : raw.replace(" ", "T") + (raw.length <= 16 ? ":00" : "");
@@ -226,11 +249,15 @@ export function BackupSettingsTab() {
           data: {
             targetUserId,
             qbankId: 1,
-            items: slice.map((t) => ({
-              name: t.test_name,
-              created_at: parseTimestamp(t.completed_at, t.test_name),
-              question_ids: t.question_ids ?? [],
-            })),
+            items: slice.map((t) => {
+              const iso = parseTimestamp(t.completed_at, t.test_name);
+              const parsedDate = parseCustomQuizNameDate(t.test_name) ?? new Date(iso);
+              return {
+                name: formatCustomQuizName(parsedDate, t.test_name),
+                created_at: iso,
+                question_ids: t.question_ids ?? [],
+              };
+            }),
           },
         });
         totalUpdated += res.updated;
