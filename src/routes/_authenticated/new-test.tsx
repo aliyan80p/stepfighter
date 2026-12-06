@@ -324,6 +324,21 @@ function NewTest() {
   const [quizType, setQuizType] = useState<"standard" | "custom">("standard");
   const [customTestId, setCustomTestId] = useState("");
   const [customIds, setCustomIds] = useState("");
+  const [incorrectCooldownDays, setIncorrectCooldownDays] = useState<number>(() => {
+    if (typeof window === "undefined") return 3;
+    try {
+      const saved = window.localStorage.getItem("sf:incorrect-cooldown-days");
+      if (saved != null) {
+        const n = Number(saved);
+        if ([0, 2, 3, 7, 14].includes(n)) return n;
+      }
+    } catch {}
+    return 3;
+  });
+  const updateCooldownDays = (days: number) => {
+    setIncorrectCooldownDays(days);
+    try { window.localStorage.setItem("sf:incorrect-cooldown-days", String(days)); } catch {}
+  };
   const [customSource, setCustomSource] = useState<"uworld" | "amboss" | "amboss_hy" | "cms" | "nbme" | "uwsa" | "all">("uworld");
   const [customExactSource, setCustomExactSource] = useState<string>("");
   const [retrieving, setRetrieving] = useState(false);
@@ -445,11 +460,21 @@ function NewTest() {
     return () => window.clearTimeout(timer);
   }, [qc, selectedQbankId, getFn]);
 
+  const effectiveCooldown = scope === "incorrect" ? incorrectCooldownDays : 0;
   const { data: pool, isFetching: poolFetching } = useQuery({
-    queryKey: ["pool", selectedQbankId, selectedSources, subjectIds, systemIds, topicNames, scope, difficulty],
+    queryKey: ["pool", selectedQbankId, selectedSources, subjectIds, systemIds, topicNames, scope, difficulty, effectiveCooldown],
     queryFn: () =>
       poolFn({
-        data: { qbankId: selectedQbankId, sources: selectedSources, subjectIds, systemIds, topicNames, scope, difficulty },
+        data: {
+          qbankId: selectedQbankId,
+          sources: selectedSources,
+          subjectIds,
+          systemIds,
+          topicNames,
+          scope,
+          difficulty,
+          cooldownDays: effectiveCooldown,
+        },
       }),
     enabled: selectedSources.length > 0,
     staleTime: 30 * 1000,
@@ -536,6 +561,7 @@ function NewTest() {
           timed,
           scope,
           difficulty,
+          cooldownDays: effectiveCooldown,
           name: quizName.trim() || undefined,
         },
       });
@@ -1231,6 +1257,38 @@ function NewTest() {
                     Question Mode
                   </div>
                   {scopePills}
+                  {scope === "incorrect" && (
+                    <div className="mt-3 pt-3 border-t border-border/70">
+                      <div className="text-[11px] font-semibold text-muted-foreground mb-1.5">
+                        Cooldown <span className="font-normal opacity-80">(skip recently missed so you don&apos;t see today&apos;s questions right away)</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { d: 0, label: "Off" },
+                            { d: 2, label: "2 days" },
+                            { d: 3, label: "3 days" },
+                            { d: 7, label: "7 days" },
+                            { d: 14, label: "14 days" },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.d}
+                            type="button"
+                            onClick={() => updateCooldownDays(opt.d)}
+                            className={cn(
+                              "px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors",
+                              incorrectCooldownDays === opt.d
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-accent/50",
+                            )}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2.5">

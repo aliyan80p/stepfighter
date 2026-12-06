@@ -258,8 +258,36 @@ const CreateTestInput = z.object({
   scope: z.enum(["all", "unused", "incorrect", "correct", "omitted", "marked"]).default("all"),
   difficulty: DifficultySchema,
   mediaOnly: z.boolean().default(false),
+  cooldownDays: z.number().int().min(0).max(30).default(0),
   name: z.string().trim().max(120).optional(),
 });
+
+async function excludeRecentlyAttempted(
+  supabase: any,
+  userId: string,
+  qbankId: number,
+  ids: number[],
+  cooldownDays: number,
+): Promise<number[]> {
+  if (cooldownDays <= 0 || !ids.length) return ids;
+  const cutoffIso = new Date(Date.now() - cooldownDays * 86_400_000).toISOString();
+  const recentSet = new Set<number>();
+  const PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    const { data: rows, error } = await supabase
+      .from("attempts")
+      .select("question_id")
+      .eq("user_id", userId)
+      .eq("qbank_id", qbankId)
+      .gte("created_at", cutoffIso)
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    const batch = rows ?? [];
+    for (const r of batch) recentSet.add(r.question_id as number);
+    if (batch.length < PAGE) break;
+  }
+  return ids.filter((id) => !recentSet.has(id));
+}
 
 async function filterIdsByCriteria(
   supabase: any,
@@ -412,7 +440,8 @@ export const createTest = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await assertQbankAccess(supabase, userId, data.qbankId);
-    const needsExtraFilter = data.difficulty !== "all" || data.mediaOnly;
+    const hasCooldown = data.scope === "incorrect" && data.cooldownDays > 0;
+    const needsExtraFilter = data.difficulty !== "all" || data.mediaOnly || hasCooldown;
     const { data: picked, error: pickErr } = await supabase.rpc("pick_question_ids", {
       p_qbank_id: data.qbankId,
       p_sources: data.sources.length ? data.sources : undefined,
@@ -424,6 +453,9 @@ export const createTest = createServerFn({ method: "POST" })
     });
     if (pickErr) throw pickErr;
     let ids = (picked as number[] | null) ?? [];
+    if (hasCooldown) {
+      ids = await excludeRecentlyAttempted(supabase, userId, data.qbankId, ids, data.cooldownDays);
+    }
     if (needsExtraFilter) {
       ids = shuffle(await filterIdsByCriteria(supabase, data.qbankId, ids, data.difficulty, data.mediaOnly)).slice(0, data.count);
     }
@@ -567,11 +599,13 @@ export const getPoolCount = createServerFn({ method: "POST" })
     scope: z.enum(["all", "unused", "incorrect", "correct", "omitted", "marked"]).default("all"),
     difficulty: DifficultySchema,
     mediaOnly: z.boolean().default(false),
+    cooldownDays: z.number().int().min(0).max(30).default(0),
   }).parse(d))
 
   .handler(async ({ data, context }) => {
-    const { supabase } = context;
-    if (data.difficulty === "all" && !data.mediaOnly) {
+    const { supabase, userId } = context;
+    const hasCooldown = data.scope === "incorrect" && data.cooldownDays > 0;
+    if (data.difficulty === "all" && !data.mediaOnly && !hasCooldown) {
       const { data: count, error } = await supabase.rpc("pool_count", {
         p_qbank_id: data.qbankId,
         p_sources: data.sources.length ? data.sources : undefined,
@@ -593,7 +627,11 @@ export const getPoolCount = createServerFn({ method: "POST" })
       p_count: 10000,
     });
     if (error) throw error;
-    const filtered = await filterIdsByCriteria(supabase, data.qbankId, (picked as number[] | null) ?? [], data.difficulty, data.mediaOnly);
+    let ids = (picked as number[] | null) ?? [];
+    if (hasCooldown) {
+      ids = await excludeRecentlyAttempted(supabase, userId, data.qbankId, ids, data.cooldownDays);
+    }
+    const filtered = await filterIdsByCriteria(supabase, data.qbankId, ids, data.difficulty, data.mediaOnly);
     return { count: filtered.length };
   });
 

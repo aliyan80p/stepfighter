@@ -83,6 +83,21 @@ function OverallPerformance() {
   const weaknessFn = useServerFn(getWeaknessDrills);
   const createDrillFn = useServerFn(createWeaknessDrillTest);
   const [launchingDrill, setLaunchingDrill] = useState<WeaknessDrillType | null>(null);
+  const [cooldownDays, setCooldownDays] = useState<number>(() => {
+    if (typeof window === "undefined") return 3;
+    try {
+      const saved = window.localStorage.getItem("sf:incorrect-cooldown-days");
+      if (saved != null) {
+        const n = Number(saved);
+        if ([0, 2, 3, 7, 14].includes(n)) return n;
+      }
+    } catch {}
+    return 3;
+  });
+  const updateCooldown = (d: number) => {
+    setCooldownDays(d);
+    try { window.localStorage.setItem("sf:incorrect-cooldown-days", String(d)); } catch {}
+  };
   const activeQbankId = useActiveQbankId();
   const activeQbank = QBANKS.find((q) => q.id === activeQbankId) ?? QBANKS[0];
   const activeSlug = activeQbank.slug ?? "step2";
@@ -121,8 +136,8 @@ function OverallPerformance() {
   });
 
   const { data: drills } = useQuery({
-    queryKey: ["weakness-drills", opt.qbankId, opt.sources?.join(",") ?? "all"],
-    queryFn: () => weaknessFn({ data: { qbankId: opt.qbankId, sources: opt.sources } }),
+    queryKey: ["weakness-drills", opt.qbankId, opt.sources?.join(",") ?? "all", cooldownDays],
+    queryFn: () => weaknessFn({ data: { qbankId: opt.qbankId, sources: opt.sources, cooldownDays } }),
     placeholderData: (prev) => prev,
     staleTime: 60_000,
   });
@@ -136,6 +151,7 @@ function OverallPerformance() {
           qbankId: opt.qbankId,
           drillType,
           sources: opt.sources,
+          cooldownDays,
           count: Math.min(20, available),
           mode: "practice",
           timed: false,
@@ -408,7 +424,7 @@ function OverallPerformance() {
               <div className="grid gap-4 lg:grid-cols-12">
                 {/* Smart "Fix My Weaknesses" Drills */}
                 <div className="lg:col-span-7 rounded-xl bg-card border border-border p-5 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary grid place-items-center shrink-0">
                         <Target className="h-4 w-4" />
@@ -419,6 +435,31 @@ function OverallPerformance() {
                           1-click targeted Tutor quizzes (up to 20 Qs) built from your mistakes in {opt.label}
                         </div>
                       </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className="text-[11px] text-muted-foreground mr-1">Skip recent:</span>
+                      {(
+                        [
+                          { d: 0, label: "Off" },
+                          { d: 2, label: "2d" },
+                          { d: 3, label: "3d" },
+                          { d: 7, label: "7d" },
+                        ] as const
+                      ).map((c) => (
+                        <button
+                          key={c.d}
+                          type="button"
+                          onClick={() => updateCooldown(c.d)}
+                          className={cn(
+                            "px-2 py-0.5 rounded text-[11px] font-semibold border transition-colors cursor-pointer",
+                            cooldownDays === c.d
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-background border-border text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {c.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
 

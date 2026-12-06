@@ -1458,6 +1458,7 @@ async function computeWeaknessPools(
   userId: string,
   qbankId: number,
   sources?: string[],
+  cooldownDays = 0,
 ) {
   let sourceQIdSet: Set<number> | null = null;
   if (sources && sources.length > 0) {
@@ -1488,8 +1489,10 @@ async function computeWeaknessPools(
     latestCorrect: boolean;
     latestTimeSec: number;
     maxWrongTimeSec: number;
+    latestAttemptMs: number;
     latestReason: string | null;
   };
+  const cutoffMs = cooldownDays > 0 ? Date.now() - cooldownDays * 86_400_000 : 0;
   const byQ = new Map<number, QState>();
   const reasonCounts: Record<string, number> = {
     knowledge_gap: 0,
@@ -1508,9 +1511,10 @@ async function computeWeaknessPools(
     const qid = a.question_id;
     const isCorrect = a.selected_answer != null && a.is_correct === true;
     const t = Number(a.time_seconds ?? 0);
+    const tsMs = Date.parse(a.created_at) || 0;
     let st = byQ.get(qid);
     if (!st) {
-      st = { wrongCount: 0, latestCorrect: false, latestTimeSec: 0, maxWrongTimeSec: 0, latestReason: null };
+      st = { wrongCount: 0, latestCorrect: false, latestTimeSec: 0, maxWrongTimeSec: 0, latestAttemptMs: 0, latestReason: null };
       byQ.set(qid, st);
     }
     if (!isCorrect) {
@@ -1519,6 +1523,7 @@ async function computeWeaknessPools(
     }
     st.latestCorrect = isCorrect;
     st.latestTimeSec = t;
+    if (tsMs > st.latestAttemptMs) st.latestAttemptMs = tsMs;
     if (a.mistake_reason && a.mistake_reason in reasonCounts) {
       st.latestReason = a.mistake_reason;
       reasonCounts[a.mistake_reason]++;
@@ -1526,21 +1531,23 @@ async function computeWeaknessPools(
     }
   }
 
+  const passesCooldown = (st: QState) => cutoffMs <= 0 || st.latestAttemptMs < cutoffMs;
+
   // Repeat misses: missed 2+ times (prioritize still-wrong and highest wrongCount)
   const repeatMisses = Array.from(byQ.entries())
-    .filter(([, st]) => st.wrongCount >= 2)
+    .filter(([, st]) => st.wrongCount >= 2 && passesCooldown(st))
     .sort((a, b) => Number(a[1].latestCorrect) - Number(b[1].latestCorrect) || b[1].wrongCount - a[1].wrongCount)
     .map(([qid]) => qid);
 
   // Time traps: latest attempt wrong/omitted AND took >= 90 seconds
   const timeTraps = Array.from(byQ.entries())
-    .filter(([, st]) => !st.latestCorrect && st.maxWrongTimeSec >= 90)
+    .filter(([, st]) => !st.latestCorrect && st.maxWrongTimeSec >= 90 && passesCooldown(st))
     .sort((a, b) => b[1].maxWrongTimeSec - a[1].maxWrongTimeSec)
     .map(([qid]) => qid);
 
   // Fetch peer stats (ppl_taken, corr_taken) for currently-wrong questions to compute High-Yield Missed (>= 65% peers right)
   const currentlyWrongIds = Array.from(byQ.entries())
-    .filter(([, st]) => !st.latestCorrect)
+    .filter(([, st]) => !st.latestCorrect && passesCooldown(st))
     .map(([qid]) => qid);
 
   const highYieldPairs: { qid: number; peerPct: number }[] = [];
@@ -1581,10 +1588,14 @@ async function computeWeaknessPools(
 export const getWeaknessDrills = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ qbankId: qb(), sources: z.array(z.string()).optional() }).parse(d),
+    z.object({
+      qbankId: qb(),
+      sources: z.array(z.string()).optional(),
+      cooldownDays: z.number().int().min(0).max(30).default(0),
+    }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const pools = await computeWeaknessPools(context.supabase, context.userId, data.qbankId, data.sources);
+    const pools = await computeWeaknessPools(context.supabase, context.userId, data.qbankId, data.sources, data.cooldownDays);
     const totalTagged =
       pools.reasonCounts.knowledge_gap +
       pools.reasonCounts.misread +
@@ -1622,6 +1633,7 @@ export const createWeaknessDrillTest = createServerFn({ method: "POST" })
         "mistake_time_pressure",
       ]),
       sources: z.array(z.string()).optional(),
+      cooldownDays: z.number().int().min(0).max(30).default(0),
       count: z.number().int().min(1).max(40).default(20),
       mode: z.enum(["practice", "test"]).default("practice"),
       timed: z.boolean().default(false),
@@ -1629,7 +1641,7 @@ export const createWeaknessDrillTest = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const pools = await computeWeaknessPools(supabase, userId, data.qbankId, data.sources);
+    const pools = await computeWeaknessPools(supabase, userId, data.qbankId, data.sources, data.cooldownDays);
     const labelMap: Record<WeaknessDrillType, string> = {
       repeat_misses: "Weakness Drill: Repeat Misses (2+×)",
       high_yield_missed: "Weakness Drill: High-Yield Missed",
