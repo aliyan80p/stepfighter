@@ -460,7 +460,7 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
                 {computed.weakSystems.map((s) => (
                   <div key={s.key} className="flex items-center gap-3 text-xs">
                     <div className="flex-1 min-w-0">
-                      <div className="font-medium truncate">{s.name}</div>
+                      <div className="font-medium leading-snug">{s.name}</div>
                       <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden mt-1">
                         <div className="h-full rounded-full bg-rose-500" style={{ width: `${Math.max(4, s.accuracy)}%` }} />
                       </div>
@@ -496,7 +496,7 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
                 {computed.strongSystems.map((s) => (
                   <div key={s.key} className="flex items-center gap-3 text-xs">
                     <div className="flex-1 min-w-0">
-                      <div className="font-medium truncate">{s.name}</div>
+                      <div className="font-medium leading-snug">{s.name}</div>
                       <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden mt-1">
                         <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.max(4, s.accuracy)}%` }} />
                       </div>
@@ -630,7 +630,7 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
                     }}
                     className="w-full px-4 py-3 hover:bg-muted/30 transition-colors text-left flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"
                   >
-                    <div className="flex items-center gap-2 min-w-0 sm:w-[240px] shrink-0">
+                    <div className="flex items-center gap-2 min-w-0 sm:w-[320px] shrink-0">
                       <ChevronRight
                         className={cn(
                           "h-3.5 w-3.5 text-muted-foreground transition-transform shrink-0",
@@ -639,7 +639,7 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
                         )}
                       />
                       <span className={cn(
-                        "text-xs sm:text-sm font-medium truncate",
+                        "text-xs sm:text-sm font-medium leading-snug",
                         r.key === "__unassigned__" && "italic text-muted-foreground",
                       )}>
                         {r.name}
@@ -688,7 +688,7 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
                           className="px-4 py-2 pl-10 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4 text-xs"
                         >
                           <div className={cn(
-                            "sm:w-[216px] shrink-0 truncate text-muted-foreground",
+                            "sm:w-[296px] shrink-0 leading-snug text-muted-foreground",
                             c.key === "__unassigned__" && "italic",
                           )}>
                             {c.name}
@@ -778,7 +778,7 @@ function KpiCard({
       </div>
       <div className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums">{value}</div>
       <div className={cn(
-        "text-[11px] truncate",
+        "text-[11px] leading-snug",
         subTone === "good" && "text-emerald-600 dark:text-emerald-400 font-medium",
         subTone === "warn" && "text-amber-600 dark:text-amber-400 font-medium",
         subTone === "bad" && "text-rose-600 dark:text-rose-400 font-medium",
