@@ -129,7 +129,7 @@ const QBANK_OPTIONS: QbankOption[] = ALL_QBANKS.flatMap((q) => {
   if (q.slug === "step3") {
     return [
       { id: "step3:main", qbankId: q.id, name: `UWorld ${q.name}`, source: "main", count: 2142, group: "uworld" as const },
-      { id: "step3:AMB_main", qbankId: q.id, name: "AMBOSS Step 3 — Main QBank", source: "AMB_main", count: 0, group: "amboss" as const, subgroup: "Main QBank" },
+      { id: "step3:AMB_main", qbankId: q.id, name: "AMBOSS Step 3 — Main QBank", source: "AMB_main", count: 2250, group: "amboss" as const, subgroup: "Main QBank" },
       { id: "step3:SA1", qbankId: q.id, name: "UWorld Self Assessment 1", source: "SA1", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
       { id: "step3:SA2", qbankId: q.id, name: "UWorld Self Assessment 2", source: "SA2", count: 160, group: "self-assessments" as const, subgroup: "UWorld Self-Assessments" },
     ];
