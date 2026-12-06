@@ -229,6 +229,15 @@ function TestsList() {
             const d = new Date(r.created_at);
             const scoreColor =
               r.scorePct >= 70 ? "bg-emerald-500" : r.scorePct >= 50 ? "bg-amber-500" : "bg-rose-500";
+            const saMatch = /^(SA\d+|NBME\d+)\s+Block\s+#\d+$/i.exec(r.name ?? "");
+            const qbankSlug = qbankId === 2 ? "step1" : qbankId === 3 ? "step3" : "step2";
+            let hideSaScore = false;
+            if (saMatch && typeof window !== "undefined") {
+              try {
+                hideSaScore =
+                  window.localStorage.getItem(`sf:sa:locked-full:${qbankSlug}:${saMatch[1].toUpperCase()}`) === "1";
+              } catch {}
+            }
             return (
               <div
                 key={r.id}
@@ -246,15 +255,21 @@ function TestsList() {
 
                 {/* Score */}
                 <div>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-sm font-bold tabular-nums">{r.scorePct}%</span>
-                    <span className="text-[10.5px] text-muted-foreground tabular-nums">
-                      {r.right_count}/{r.total}
-                    </span>
-                  </div>
-                  <div className="mt-1 h-1.5 rounded-full bg-muted overflow-hidden">
-                    <div className={cn("h-full rounded-full", scoreColor)} style={{ width: `${r.scorePct}%` }} />
-                  </div>
+                  {hideSaScore ? (
+                    <span className="text-[11px] font-medium text-muted-foreground">Hidden (Full Report Mode)</span>
+                  ) : (
+                    <>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-sm font-bold tabular-nums">{r.scorePct}%</span>
+                        <span className="text-[10.5px] text-muted-foreground tabular-nums">
+                          {r.right_count}/{r.total}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1.5 rounded-full bg-muted overflow-hidden">
+                        <div className={cn("h-full rounded-full", scoreColor)} style={{ width: `${r.scorePct}%` }} />
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {/* Date */}
@@ -307,7 +322,7 @@ function TestsList() {
                       <Rocket className="h-3.5 w-3.5" /> Start
                     </Button>
                   )}
-                  {r.status === "completed" && (
+                  {r.status === "completed" && !hideSaScore && (
                     <Button
                       size="sm"
                       variant="default"
@@ -317,7 +332,7 @@ function TestsList() {
                       <Eye className="h-3.5 w-3.5" /> Review
                     </Button>
                   )}
-                  {r.answered > 0 && (
+                  {r.answered > 0 && !hideSaScore && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -338,13 +353,15 @@ function TestsList() {
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          navigate({ to: "/test-results/$id", params: { id: String(r.id) }, search: { tab: "analysis" } as any })
-                        }
-                      >
-                        <BarChart3 className="h-3.5 w-3.5 mr-2" /> Analysis
-                      </DropdownMenuItem>
+                      {!hideSaScore && (
+                        <DropdownMenuItem
+                          onSelect={() =>
+                            navigate({ to: "/test-results/$id", params: { id: String(r.id) }, search: { tab: "analysis" } as any })
+                          }
+                        >
+                          <BarChart3 className="h-3.5 w-3.5 mr-2" /> Analysis
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem onSelect={() => setRenaming({ id: r.id, name: r.name })}>
                         <Pencil className="h-3.5 w-3.5 mr-2" /> Rename quiz
                       </DropdownMenuItem>

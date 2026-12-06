@@ -730,12 +730,6 @@ function SettingsPage() {
               onChange={(v) => set({ hidePercentages: v })}
             />
             <ToggleRow
-              label="Show unsubmitted question indicator"
-              hint="Show an indicator when you select an answer without clicking Submit."
-              value={s.showUnsubmittedIndicator !== false}
-              onChange={(v) => set({ showUnsubmittedIndicator: v })}
-            />
-            <ToggleRow
               label="Smart Context Menu"
               hint="Show the floating quick-highlight and copy toolbar when selecting text."
               value={s.smartContextMenu !== false}

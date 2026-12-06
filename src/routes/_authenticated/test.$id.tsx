@@ -1090,7 +1090,7 @@ function TestRunner() {
 
   const correctIdx = question.correct_answer;
   const answered = submitted || selected != null;
-  const showAnswers = isReview || (submitted && isPractice && tutorMode);
+  const showAnswers = isReview || (submitted && tutorMode);
   const isBookmarked = data.bookmarkedIds.has(question.id);
   const isCorrect = answered && selected === correctIdx;
   const correctLetter = correctIdx != null ? String.fromCharCode(65 + correctIdx) : "";
@@ -2036,6 +2036,7 @@ function TestRunner() {
                 const isSelected = selected === i;
                 const isStruck = struck.has(i);
                 const toggleStruck = () => {
+                  if (selected === i && submitted) return;
                   setStruck(prev => {
                     const next = new Set(prev);
                     if (next.has(i)) next.delete(i); else next.add(i);
@@ -2145,13 +2146,20 @@ function TestRunner() {
                   >
                     {idx === total - 1 ? "End Block" : "Proceed to Next Item"}
                   </button>
-                ) : !submitted ? (
+                ) : submitted ? (
                   <button
-                    onClick={submit}
-                    className="px-6 py-2 rounded text-white text-sm font-semibold uppercase tracking-wide hover:brightness-95 transition"
+                    onClick={async () => {
+                      if (idx === total - 1) {
+                        const ok = await confirmEndBlock();
+                        if (ok) await finish();
+                      } else {
+                        goToQuestion(idx + 1);
+                      }
+                    }}
+                    className="px-5 py-1.5 rounded text-white text-sm font-semibold hover:brightness-95 transition"
                     style={{ background: navBg }}
                   >
-                    Submit
+                    {idx === total - 1 ? "End Block" : "Next Question"}
                   </button>
                 ) : null}
               </div>
@@ -3361,9 +3369,6 @@ export function SettingsPanel(props: any) {
         <div className="text-xs uppercase tracking-wide text-muted-foreground mb-2">More Features</div>
         <Row label="Smart Context Menu">
           <Toggle on={us.smartContextMenu !== false} onChange={(v) => setUserSettings({ smartContextMenu: v })} />
-        </Row>
-        <Row label="Unsubmitted Question Indicator">
-          <Toggle on={us.showUnsubmittedIndicator !== false} onChange={(v) => setUserSettings({ showUnsubmittedIndicator: v })} />
         </Row>
         <Row label="Confirm Answer Omission">
           <Toggle on={us.confirmOmission} onChange={(v) => setUserSettings({ confirmOmission: v })} />

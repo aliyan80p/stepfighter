@@ -166,6 +166,12 @@ function AssessmentsPage() {
   const effectiveScoreMode: "individual" | "full_after_all" = fullModeLocked ? "full_after_all" : scoreDisplayMode;
 
   useEffect(() => {
+    if (allAssessmentBlocksDone && assessmentId && isAssessmentLockedFull(assessmentId)) {
+      unlockAssessmentFull(assessmentId);
+    }
+  }, [allAssessmentBlocksDone, assessmentId]);
+
+  useEffect(() => {
     if (fullModeLocked && scoreDisplayMode !== "full_after_all") {
       setScoreMode("full_after_all");
     }
