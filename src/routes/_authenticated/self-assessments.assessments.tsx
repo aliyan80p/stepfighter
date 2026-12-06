@@ -278,7 +278,7 @@ function AssessmentsPage() {
               <button
                 type="button"
                 disabled={fullModeLocked}
-                title={fullModeLocked ? "Locked in Full Report Only mode until all blocks are finished" : undefined}
+                title={fullModeLocked ? "Locked in Full Report Mode until all blocks are finished" : undefined}
                 onClick={() => {
                   if (fullModeLocked) return;
                   setScoreMode("individual");
@@ -293,7 +293,7 @@ function AssessmentsPage() {
                 )}
               >
                 {fullModeLocked && <Lock className="h-3 w-3" />}
-                Block Scores
+                Block Score Mode
               </button>
               <button
                 type="button"
@@ -305,7 +305,7 @@ function AssessmentsPage() {
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                Full Report Only
+                Full Report Mode
               </button>
             </div>
 
@@ -381,7 +381,15 @@ function AssessmentsPage() {
               </div>
             );
           }
-          return null;
+
+          return (
+            <div className="rounded-xl border border-border bg-muted/40 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>
+                <strong className="text-foreground">Block Score Mode active:</strong> Individual block scores &amp; results are shown right after each block, plus your Full Assessment Report once all{" "}
+                <strong>{blocks.length}</strong> blocks are completed ({completedBlocks.size} / {blocks.length} done).
+              </span>
+            </div>
+          );
         })()}
 
         {/* Blocks Table */}
