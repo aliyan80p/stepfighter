@@ -730,7 +730,10 @@ export const submitAnswer = createServerFn({ method: "POST" })
   }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { data: t } = await supabase.from("tests").select("qbank_id").eq("id", data.testId).eq("user_id", userId).single();
+    const { data: t } = await supabase.from("tests").select("qbank_id,done").eq("id", data.testId).eq("user_id", userId).single();
+    if ((t as any)?.done) {
+      throw new Error("This block has already been submitted and cannot be modified.");
+    }
     const qbankId = ((t?.qbank_id ?? 1) as number);
     // Fetch correct answer and clear any prior attempt for this question in parallel
     const [{ data: q }] = await Promise.all([

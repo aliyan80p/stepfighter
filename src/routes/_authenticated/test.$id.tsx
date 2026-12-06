@@ -452,6 +452,7 @@ function TestRunner() {
     queryKey: ["test", testId],
     queryFn: () => getFn({ data: { id: testId } }),
     staleTime: 60_000,
+    refetchOnMount: "always",
     retry: false,
   });
 
@@ -1100,21 +1101,21 @@ function TestRunner() {
         toast.error(e instanceof Error ? e.message : "Failed to save test completion");
       }
       toast.success("Block submitted! Complete all blocks to unlock your Full Assessment Report.");
-      nav({ to: "/self-assessments/assessments" });
+      nav({ to: "/self-assessments/assessments", replace: true });
       return;
     }
 
-    // Fire finishTest in the background and navigate immediately
-    finFn({ data: { testId } })
-      .then(() => {
-        qc.invalidateQueries({ queryKey: ["tests"] });
-        qc.invalidateQueries({ queryKey: ["dashboard"] });
-        qc.invalidateQueries({ queryKey: ["pool"] });
-        qc.invalidateQueries({ queryKey: ["filters"] });
-        qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
-      })
-      .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to save test completion"));
-    nav({ to: "/test-results/$id", params: { id } });
+    try {
+      await finFn({ data: { testId } });
+      qc.invalidateQueries({ queryKey: ["tests"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["pool"] });
+      qc.invalidateQueries({ queryKey: ["filters"] });
+      qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to save test completion");
+    }
+    nav({ to: "/test-results/$id", params: { id }, replace: true });
   };
 
 
@@ -1187,6 +1188,7 @@ function TestRunner() {
   };
 
   if (isLoading || !data || !question) return <div className="min-h-screen w-full flex items-center justify-center p-8 bg-background"><Loader label="Loading question" /></div>;
+  if (data.test.done && isFullReportHiddenBlock()) return <Navigate to="/self-assessments/assessments" replace />;
   if (data.test.done && !isReview) return <Navigate to="/test-results/$id" params={{ id }} replace />;
 
   const correctIdx = question.correct_answer;
