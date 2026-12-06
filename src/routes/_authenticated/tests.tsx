@@ -78,7 +78,8 @@ function TestsList() {
         (r) =>
           r.name.toLowerCase().includes(q) ||
           String(r.id).includes(q) ||
-          r.subjectNames.join(" ").toLowerCase().includes(q),
+          r.subjectNames.join(" ").toLowerCase().includes(q) ||
+          ((r as any).sources ?? []).join(" ").toLowerCase().includes(q),
       );
     }
     out = [...out].sort((a, b) => {
@@ -247,8 +248,29 @@ function TestsList() {
               >
                 {/* Name & ID */}
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-semibold text-sm truncate" title={r.name}>{r.name}</span>
+                    {(((r as any).sources ?? []) as string[]).map((src) => (
+                      <span
+                        key={src}
+                        className={cn(
+                          "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-tight shrink-0",
+                          src === "UWorld"
+                            ? "bg-blue-500/12 text-blue-700 dark:text-blue-300"
+                            : src.startsWith("AMBOSS")
+                              ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                              : src === "NBME"
+                                ? "bg-indigo-500/12 text-indigo-700 dark:text-indigo-300"
+                                : src === "UWSA"
+                                  ? "bg-violet-500/12 text-violet-700 dark:text-violet-300"
+                                  : src === "CMS"
+                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                    : "bg-muted text-muted-foreground",
+                        )}
+                      >
+                        {src}
+                      </span>
+                    ))}
                   </div>
                   <div className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
                     ID #{r.id} · {r.answered}/{r.total} answered

@@ -825,10 +825,10 @@ export const listTests = createServerFn({ method: "GET" })
         idChunks.map((chunk) =>
           context.supabase
             .from("questions")
-            .select("id,subject_id")
+            .select("id,subject_id,source")
             .eq("qbank_id", qbankId)
             .in("id", chunk)
-            .then((r) => (r.data ?? []) as { id: number; subject_id: number | null }[]),
+            .then((r) => (r.data ?? []) as { id: number; subject_id: number | null; source?: string | null }[]),
         ),
       ),
       context.supabase.from("subjects").select("id,name").eq("qbank_id", qbankId),
@@ -836,15 +836,29 @@ export const listTests = createServerFn({ method: "GET" })
     const qsFlat = qsChunks.flat();
     const subjMap = new Map<number, string>(((subjRes.data ?? []) as { id: number; name: string }[]).map((s) => [s.id, s.name]));
     const qSubj = new Map<number, number | null>(qsFlat.map((q) => [q.id, q.subject_id]));
+    const qSource = new Map<number, string>(qsFlat.map((q) => [q.id, (q.source ?? "main") as string]));
+    const formatSource = (src: string) => {
+      if (!src || src === "main") return "UWorld";
+      if (src === "AMB_main") return "AMBOSS";
+      if (src.startsWith("AMB_HY")) return "AMBOSS HY";
+      if (src.startsWith("NBME")) return "NBME";
+      if (/^SA\d+$/i.test(src)) return "UWSA";
+      if (src.startsWith("CMS_")) return "CMS";
+      return src;
+    };
     return (tests ?? []).map((t) => {
       const ids = t.question_ids as number[];
       const subjIds = new Set<number>();
+      const sourceLabels = new Set<string>();
       for (const id of ids) {
         const s = qSubj.get(id);
         if (s != null) subjIds.add(s);
+        const src = qSource.get(id);
+        if (src) sourceLabels.add(formatSource(src));
       }
       const subjectNames = Array.from(subjIds).map((id) => subjMap.get(id) ?? "").filter(Boolean);
-      return { ...t, total: ids.length, subjectNames };
+      const sources = Array.from(sourceLabels);
+      return { ...t, total: ids.length, subjectNames, sources };
     });
   });
 
