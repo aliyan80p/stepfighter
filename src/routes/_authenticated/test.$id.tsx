@@ -881,7 +881,7 @@ function TestRunner() {
 
   const selectAnswer = (choiceIdx: number) => {
     setSelected(choiceIdx);
-    if (!question || isReview) return;
+    if (!question || isReview || tutorMode) return;
     const secs = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
     const isCorrect = question.correct_answer === choiceIdx;
     setSubmitted(true);
@@ -2172,7 +2172,15 @@ function TestRunner() {
                   >
                     {idx === total - 1 ? "End Block" : "Proceed to Next Item"}
                   </button>
-                ) : submitted ? (
+                ) : !submitted ? (
+                  <button
+                    onClick={submit}
+                    className="px-6 py-2 rounded text-white text-sm font-semibold uppercase tracking-wide hover:brightness-95 transition"
+                    style={{ background: navBg }}
+                  >
+                    Submit
+                  </button>
+                ) : (
                   <button
                     onClick={async () => {
                       if (idx === total - 1) {
@@ -2187,7 +2195,7 @@ function TestRunner() {
                   >
                     {idx === total - 1 ? "End Block" : "Next Question"}
                   </button>
-                ) : null}
+                )}
               </div>
             )}
 
