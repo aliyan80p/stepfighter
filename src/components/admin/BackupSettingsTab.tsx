@@ -105,7 +105,7 @@ function formatCustomQuizName(d: Date, origName: string): string {
   const yyyy = d.getFullYear();
   const h24 = d.getHours();
   const ampm = h24 >= 12 ? "PM" : "AM";
-  const h12 = h24 % 12 || 12;
+  const h12 = String(h24 % 12 || 12).padStart(2, "0");
   const min = String(d.getMinutes()).padStart(2, "0");
   const sec = String(d.getSeconds()).padStart(2, "0");
   return `Custom Quiz ${dd}/${mm}/${yyyy}, ${h12}:${min}:${sec} ${ampm}`;
