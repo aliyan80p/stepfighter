@@ -195,29 +195,35 @@ function buildGrouped(
   const childField = mode === "subject" ? "system_id" : "subject_id";
   const childMap = mode === "subject" ? systemMap : subjectMap;
 
-  const resolveLabel = (id: any, map: Record<number, string>) => {
-    if (id == null || !map[id]) return { key: "__unassigned__", name: "Unassigned" };
-    return { key: String(id), name: map[id] };
-  };
-
   const buckets = new Map<string, { name: string; qs: any[]; children: Map<string, { name: string; qs: any[] }> }>();
 
   for (const q of questions) {
-    const p = resolveLabel(q[primaryField], primaryMap);
-    let b = buckets.get(p.key);
+    const pId = q[primaryField];
+    const cId = q[childField];
+    const hasPrimary = pId != null && Boolean(primaryMap[pId]);
+    const hasChild = cId != null && Boolean(childMap[cId]);
+
+    // If primary label is missing (e.g. AMBOSS question with no subject), fall back to whichever is available
+    const pKey = hasPrimary ? `p:${pId}` : hasChild ? `fb:${cId}` : "__unassigned__";
+    const pName = hasPrimary ? primaryMap[pId] : hasChild ? childMap[cId] : "Other";
+
+    let b = buckets.get(pKey);
     if (!b) {
-      b = { name: p.name, qs: [], children: new Map() };
-      buckets.set(p.key, b);
+      b = { name: pName, qs: [], children: new Map() };
+      buckets.set(pKey, b);
     }
     b.qs.push(q);
 
-    const c = resolveLabel(q[childField], childMap);
-    let cb = b.children.get(c.key);
-    if (!cb) {
-      cb = { name: c.name, qs: [] };
-      b.children.set(c.key, cb);
+    // Only add a child row when BOTH primary and child are genuinely present (never show "Unassigned" child rows)
+    if (hasPrimary && hasChild) {
+      const cKey = String(cId);
+      let cb = b.children.get(cKey);
+      if (!cb) {
+        cb = { name: childMap[cId], qs: [] };
+        b.children.set(cKey, cb);
+      }
+      cb.qs.push(q);
     }
-    cb.qs.push(q);
   }
 
   const calc = (qs: any[]) => {

@@ -89,13 +89,15 @@ function TestResults() {
     const score = rows.length ? (correct / rows.length) * 100 : 0;
     const peerRows = rows.filter((r): r is typeof r & { others: number } => r.others != null);
     const peer = peerRows.length ? peerRows.reduce((s, r) => s + r.others, 0) / peerRows.length : null;
-    // Best/worst subject by accuracy
+    // Best/worst subject by accuracy (fall back to system if subject is missing)
     const bySub: Record<string, { c: number; t: number; o: number }> = {};
     for (const r of rows) {
-      bySub[r.subject] ??= { c: 0, t: 0, o: 0 };
-      bySub[r.subject].t += 1;
-      if (r.status === "correct") bySub[r.subject].c += 1;
-      if (r.status === "omitted") bySub[r.subject].o += 1;
+      const label = r.subject !== "—" ? r.subject : r.system !== "—" ? r.system : null;
+      if (!label) continue;
+      bySub[label] ??= { c: 0, t: 0, o: 0 };
+      bySub[label].t += 1;
+      if (r.status === "correct") bySub[label].c += 1;
+      if (r.status === "omitted") bySub[label].o += 1;
     }
     const subjectStats = Object.entries(bySub).map(([name, v]) => ({
       name, accuracy: v.t ? (v.c / v.t) * 100 : 0, total: v.t, omitted: v.o,
@@ -504,8 +506,11 @@ function TestResults() {
                   </div>
                 </div>
                 <div className="text-xs text-muted-foreground leading-snug">
-                  <span className="text-foreground font-medium">{r.subject}</span>
-                  {r.system && <span> · {r.system}</span>}
+                  {r.subject !== "—" && <span className="text-foreground font-medium">{r.subject}</span>}
+                  {r.subject !== "—" && r.system !== "—" && <span> · </span>}
+                  {r.system !== "—" && (
+                    <span className={r.subject === "—" ? "text-foreground font-medium" : undefined}>{r.system}</span>
+                  )}
                 </div>
                 {r.topic && r.topic !== "—" && <div className="text-xs text-primary font-medium leading-snug">{r.topic}</div>}
               </div>
