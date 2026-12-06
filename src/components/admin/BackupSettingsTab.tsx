@@ -215,23 +215,30 @@ export function BackupSettingsTab() {
     }
     setImporting(true);
     setStatus(null);
-    setImportProgress("Syncing exact test names & dates…");
     try {
-      const res = await syncTsFn({
-        data: {
-          targetUserId,
-          qbankId: 1,
-          items: tests.map((t) => ({
-            name: t.test_name,
-            created_at: parseTimestamp(t.completed_at, t.test_name),
-            question_ids: t.question_ids ?? [],
-          })),
-        },
-      });
+      const BATCH = 25;
+      const totalBatches = Math.ceil(tests.length / BATCH);
+      let totalUpdated = 0;
+      for (let i = 0; i < totalBatches; i++) {
+        setImportProgress(`Syncing names & dates (${i + 1}/${totalBatches})…`);
+        const slice = tests.slice(i * BATCH, (i + 1) * BATCH);
+        const res = await syncTsFn({
+          data: {
+            targetUserId,
+            qbankId: 1,
+            items: slice.map((t) => ({
+              name: t.test_name,
+              created_at: parseTimestamp(t.completed_at, t.test_name),
+              question_ids: t.question_ids ?? [],
+            })),
+          },
+        });
+        totalUpdated += res.updated;
+      }
       await qc.invalidateQueries({ queryKey: ["tests"] });
       setStatus({
         kind: "ok",
-        text: `Updated exact names & timestamps on ${res.updated} of ${res.total} tests (all other tests & attempts untouched).`,
+        text: `Updated exact names & timestamps on ${totalUpdated} of ${tests.length} tests (all other tests & attempts untouched).`,
       });
     } catch (e) {
       setStatus({ kind: "err", text: `Timestamp sync failed: ${(e as Error).message}` });

@@ -1063,7 +1063,7 @@ export const syncImportedTestTimestamps = createServerFn({ method: "POST" })
     }
 
     const updatedIds = new Set<number>();
-    let updated = 0;
+    const updates: { id: number; name: string; created_at: string }[] = [];
     for (const item of data.items) {
       const filteredQids = (item.question_ids ?? []).filter((id) => validIds.has(id));
       if (!filteredQids.length) continue;
@@ -1073,14 +1073,22 @@ export const syncImportedTestTimestamps = createServerFn({ method: "POST" })
       const matchId = candidates.find((id) => !updatedIds.has(id));
       if (matchId == null) continue;
       updatedIds.add(matchId);
-      const { error: uErr } = await supabaseAdmin
-        .from("tests")
-        .update({ name: item.name, created_at: item.created_at })
-        .eq("id", matchId);
-      if (uErr) throw internalError(uErr);
-      updated++;
+      updates.push({ id: matchId, name: item.name, created_at: item.created_at });
     }
-    return { updated, total: data.items.length };
+    if (updates.length > 0) {
+      const results = await Promise.all(
+        updates.map((u) =>
+          supabaseAdmin
+            .from("tests")
+            .update({ name: u.name, created_at: u.created_at })
+            .eq("id", u.id),
+        ),
+      );
+      for (const r of results) {
+        if (r.error) throw internalError(r.error);
+      }
+    }
+    return { updated: updates.length, total: data.items.length };
   });
 
 const FIGHTER_HL_COLORS: Record<string, string> = {
