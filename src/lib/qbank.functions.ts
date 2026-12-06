@@ -981,7 +981,11 @@ export const listBookmarks = createServerFn({ method: "GET" })
 
 export const searchQuestions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ query: z.string().default(""), qbankId: qb() }).parse(d))
+  .inputValidator((d: unknown) => z.object({
+    query: z.string().default(""),
+    qbankId: qb(),
+    sourceFilter: z.enum(["qbanks", "uworld", "amboss", "amboss_hy"]).default("qbanks"),
+  }).parse(d))
   .handler(async ({ data, context }) => {
     const q = data.query.trim();
     if (!q) return { results: [], total: 0, truncated: false };
@@ -989,20 +993,35 @@ export const searchQuestions = createServerFn({ method: "POST" })
     const qbankId = data.qbankId;
     const LIMIT = 200;
 
+    const applySearchSource = (qbQuery: any) => {
+      switch (data.sourceFilter) {
+        case "uworld":
+          return qbQuery.eq("source", "main");
+        case "amboss":
+          return qbQuery.eq("source", "AMB_main");
+        case "amboss_hy":
+          return qbQuery.like("source", "AMB_HY%");
+        case "qbanks":
+        default:
+          return qbQuery.or("source.eq.main,source.eq.AMB_main,source.like.AMB_HY%");
+      }
+    };
+
     const idTokens = q.split(/[\s,]+/).map((s) => Number(s)).filter((n) => Number.isFinite(n) && n > 0);
     const isPureIds = idTokens.length > 0 && q.split(/[\s,]+/).every((s) => /^\d+$/.test(s.trim()) || s.trim() === "");
 
     let rows: any[] = [];
     if (isPureIds) {
       // ID lookups match BOTH direct numeric `questions.id` AND `title = "Question - <id>"`
-      // (used by Step 1 AMBOSS / NBME / CMS). First try the active qbank; if nothing matches,
-      // fall back across any qbank the user can read via RLS so sibling bank IDs still resolve.
+      // restricted to UWorld & AMBOSS (excludes NBME / UWSA / CMS self-assessments).
       const sliceIds = idTokens.slice(0, LIMIT);
       const qDashTitles = sliceIds.map((n) => `Question - ${n}`);
       const cols = "id,title,question,explanation,correct_answer,subject_id,system_id,qbank_id,source,ppl_taken,corr_taken";
       const [{ data: byId }, { data: byTitle }] = await Promise.all([
-        supabase.from("questions").select(cols).eq("qbank_id", qbankId).in("id", sliceIds),
-        supabase.from("questions").select(cols).eq("qbank_id", qbankId).in("title", qDashTitles),
+        applySearchSource(supabase.from("questions").select(cols).eq("qbank_id", qbankId).in("id", sliceIds)),
+        data.sourceFilter === "uworld"
+          ? Promise.resolve({ data: [] as any[] })
+          : applySearchSource(supabase.from("questions").select(cols).eq("qbank_id", qbankId).in("title", qDashTitles)),
       ]);
       const merged = new Map<string, any>();
       for (const row of [...(byId ?? []), ...(byTitle ?? [])]) {
@@ -1011,8 +1030,10 @@ export const searchQuestions = createServerFn({ method: "POST" })
       rows = Array.from(merged.values());
       if (rows.length === 0) {
         const [{ data: byId2 }, { data: byTitle2 }] = await Promise.all([
-          supabase.from("questions").select(cols).in("id", sliceIds),
-          supabase.from("questions").select(cols).in("title", qDashTitles),
+          applySearchSource(supabase.from("questions").select(cols).in("id", sliceIds)),
+          data.sourceFilter === "uworld"
+            ? Promise.resolve({ data: [] as any[] })
+            : applySearchSource(supabase.from("questions").select(cols).in("title", qDashTitles)),
         ]);
         for (const row of [...(byId2 ?? []), ...(byTitle2 ?? [])]) {
           merged.set(`${row.qbank_id}:${row.id}`, row);
@@ -1024,13 +1045,20 @@ export const searchQuestions = createServerFn({ method: "POST" })
       // Quote the pattern so commas/parens in the query cannot break out of
       // the PostgREST `or=` filter expression and inject extra conditions.
       const quoted = `"${like.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-      const { data: r } = await supabase
+      const base = supabase
         .from("questions")
         .select("id,title,question,explanation,correct_answer,subject_id,system_id,qbank_id,source,ppl_taken,corr_taken")
         .eq("qbank_id", qbankId)
         .or(`title.ilike.${quoted},question.ilike.${quoted}`)
-        .limit(LIMIT + 1);
-      rows = r ?? [];
+        .limit(LIMIT * 2);
+      const { data: r } = await base;
+      rows = (r ?? []).filter((row: any) => {
+        const src = String(row.source ?? "main");
+        if (data.sourceFilter === "uworld") return src === "main";
+        if (data.sourceFilter === "amboss") return src === "AMB_main";
+        if (data.sourceFilter === "amboss_hy") return src.startsWith("AMB_HY");
+        return src === "main" || src === "AMB_main" || src.startsWith("AMB_HY");
+      });
     }
     const truncated = rows.length > LIMIT;
     rows = rows.slice(0, LIMIT);

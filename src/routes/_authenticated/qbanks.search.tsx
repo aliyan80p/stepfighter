@@ -64,30 +64,32 @@ function SearchPage() {
   const qbankId = useActiveQbankId();
   const urlSearch = Route.useSearch();
   const [query, setQuery] = useState(urlSearch.q ?? "");
+  const [sourceFilter, setSourceFilter] = useState<"qbanks" | "uworld" | "amboss" | "amboss_hy">("qbanks");
   const [creatingTest, setCreatingTest] = useState(false);
   const currentBank = QBANKS.find((q) => q.id === qbankId) ?? QBANKS[0];
 
   const mutation = useMutation({
-    mutationFn: async (q: string) => searchFn({ data: { query: q, qbankId } }) as Promise<{ results: SearchResult[]; total: number; truncated: boolean }>,
+    mutationFn: async ({ q, sf }: { q: string; sf: "qbanks" | "uworld" | "amboss" | "amboss_hy" }) =>
+      searchFn({ data: { query: q, qbankId, sourceFilter: sf } }) as Promise<{ results: SearchResult[]; total: number; truncated: boolean }>,
   });
 
   const results = mutation.data?.results ?? [];
   const autoOpenId = urlSearch.open ? Number(urlSearch.open) : null;
 
-  const runSearch = () => {
+  const runSearch = (overrideSf?: "qbanks" | "uworld" | "amboss" | "amboss_hy") => {
     const trimmed = query.trim();
     if (!trimmed) {
       toast.error("Enter a question ID or keyword");
       return;
     }
     nav({ to: "/qbanks/search", search: { q: trimmed, open: "" }, replace: true });
-    mutation.mutate(trimmed);
+    mutation.mutate({ q: trimmed, sf: overrideSf ?? sourceFilter });
   };
 
   // Auto-run search when arriving with ?q=... (e.g. from Notes browser)
   useEffect(() => {
     if (urlSearch.q && urlSearch.q.trim()) {
-      mutation.mutate(urlSearch.q);
+      mutation.mutate({ q: urlSearch.q, sf: sourceFilter });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlSearch.q, qbankId]);
@@ -107,6 +109,7 @@ function SearchPage() {
         data: {
           qbankId,
           questionIds: ids,
+          sourceFilter: "all",
           mode: "practice",
           timed: false,
           name: `Search: ${query.trim().slice(0, 36)}`,
@@ -139,7 +142,39 @@ function SearchPage() {
         </div>
 
         {/* Search Card */}
-        <div className="rounded-xl bg-card border border-border p-4">
+        <div className="rounded-xl bg-card border border-border p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+              Search Scope
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "qbanks", label: "UWorld & AMBOSS" },
+                  { id: "uworld", label: "UWorld" },
+                  { id: "amboss", label: "AMBOSS" },
+                  ...(qbankId !== 3 ? [{ id: "amboss_hy", label: "AMBOSS HY" }] : []),
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    const next = opt.id as "qbanks" | "uworld" | "amboss" | "amboss_hy";
+                    setSourceFilter(next);
+                    if (query.trim()) runSearch(next);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                    sourceFilter === opt.id
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
             <div className="flex-1 min-w-0">
               <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
@@ -157,7 +192,7 @@ function SearchPage() {
               </div>
             </div>
             <button
-              onClick={runSearch}
+              onClick={() => runSearch()}
               disabled={mutation.isPending}
               className="h-10 px-5 rounded-lg bg-primary text-primary-foreground text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-primary/90 disabled:opacity-60 transition-colors shrink-0"
             >
