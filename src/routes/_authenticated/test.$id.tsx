@@ -692,8 +692,14 @@ function TestRunner() {
     try { window.localStorage.setItem(`timedBase:${id}`, JSON.stringify(base)); } catch {}
   }, [timedMode, total, timedBase, blockStartedAt, id]);
 
+  const handleToggleTutor = (next: boolean) => {
+    setTutorMode(next);
+    try { window.localStorage.setItem(`test:${id}:tutorMode`, next ? "1" : "0"); } catch {}
+  };
+
   const handleToggleTimed = (next: boolean) => {
     setTimedMode(next);
+    try { window.localStorage.setItem(`test:${id}:timedMode`, next ? "1" : "0"); } catch {}
     if (!next) return;
     // Turning Timed ON mid-block: recompute remaining as (unsolved * 90s)
     // starting from now, so the countdown reflects work left — not the
@@ -717,14 +723,32 @@ function TestRunner() {
   }, [userSettings.autoNightMode, userSettings.nightStart, userSettings.nightEnd, question?.id]);
 
 
-  // Initialize tutor/exam + timed toggles from the test record once per test
+  // Initialize tutor/exam + timed toggles from saved localStorage preference (if toggled) or the test record once per test
   useEffect(() => {
     if (!data?.test) return;
     if (modeInitFor === data.test.id) return;
-    setTutorMode(data.test.mode === "practice");
-    setTimedMode(data.test.mode === "test" ? true : !!(data.test as { timed?: boolean }).timed);
+    let savedTutor: string | null = null;
+    let savedTimed: string | null = null;
+    if (typeof window !== "undefined") {
+      try {
+        savedTutor = window.localStorage.getItem(`test:${id}:tutorMode`);
+        savedTimed = window.localStorage.getItem(`test:${id}:timedMode`);
+      } catch {}
+    }
+    setTutorMode(
+      savedTutor === "1" ? true : savedTutor === "0" ? false : data.test.mode === "practice",
+    );
+    setTimedMode(
+      savedTimed === "1"
+        ? true
+        : savedTimed === "0"
+          ? false
+          : data.test.mode === "test"
+            ? true
+            : !!(data.test as { timed?: boolean }).timed,
+    );
     setModeInitFor(data.test.id);
-  }, [data?.test?.id, data?.test?.mode, modeInitFor]);
+  }, [data?.test?.id, data?.test?.mode, modeInitFor, id]);
 
 
 
@@ -977,6 +1001,8 @@ function TestRunner() {
     }
     try {
       window.localStorage.removeItem(`test:${id}:idx`);
+      window.localStorage.removeItem(`test:${id}:tutorMode`);
+      window.localStorage.removeItem(`test:${id}:timedMode`);
       window.localStorage.removeItem(`blockStartedAt:${id}`);
       window.localStorage.removeItem(`timedBase:${id}`);
     } catch {}
@@ -2503,7 +2529,7 @@ function TestRunner() {
               {!isReview && (
                 <>
                   <ToggleSwitch label="Timed" checked={timedMode} onChange={handleToggleTimed} />
-                  <ToggleSwitch label="Tutor" rightLabel="Exam" checked={!tutorMode} onChange={(v) => setTutorMode(!v)} />
+                  <ToggleSwitch label="Tutor" rightLabel="Exam" checked={!tutorMode} onChange={(v) => handleToggleTutor(!v)} />
                   <div className="w-px h-6 bg-white/20 mx-1 hidden sm:block" />
                 </>
               )}
