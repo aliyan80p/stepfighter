@@ -6,8 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { z } from "zod";
-import { AlertCircle, CheckCircle2, Eye, EyeOff, LoaderCircle, Lock } from "lucide-react";
-import logoAsset from "@/assets/stepfighter-logo.png.asset.json";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, LoaderCircle, Lock, Stethoscope } from "lucide-react";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
@@ -152,7 +151,9 @@ function AuthPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
       <div className="w-full max-w-md">
         <Link to="/" className="flex flex-col items-center mb-6 gap-2">
-          <img src={logoAsset.url} alt="Medical QBank" className="h-14 w-14 object-contain" />
+          <span className="h-12 w-12 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-sm">
+            <Stethoscope className="h-6 w-6" />
+          </span>
           <span className="text-lg font-bold text-primary">Medical QBank</span>
         </Link>
 

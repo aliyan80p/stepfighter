@@ -5,9 +5,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { AlertCircle, LoaderCircle, MailCheck, ShieldCheck } from "lucide-react";
+import { AlertCircle, LoaderCircle, MailCheck, ShieldCheck, Stethoscope } from "lucide-react";
 import { requestLoginOtp, verifyLoginOtp } from "@/lib/mfa.functions";
-import logoAsset from "@/assets/stepfighter-logo.png.asset.json";
 
 function maskEmailClient(email: string): string {
   const [local, domain] = email.split("@");
@@ -142,7 +141,9 @@ function Verify2FA() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
       <div className="w-full max-w-md">
         <div className="flex flex-col items-center mb-6 gap-2">
-          <img src={logoAsset.url} alt="Medical QBank" className="h-14 w-14 object-contain" />
+          <span className="h-12 w-12 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-sm">
+            <Stethoscope className="h-6 w-6" />
+          </span>
           <span className="text-lg font-bold text-primary">Medical QBank</span>
         </div>
 

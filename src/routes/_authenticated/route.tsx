@@ -43,7 +43,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { isCurrentUserAdmin } from "@/lib/admin.functions";
 import { clearMfaVerification } from "@/lib/mfa.functions";
-import logoAsset from "@/assets/stepfighter-logo.png.asset.json";
 import { getMyEntitlement, QBANK_ID_TO_SLUG } from "@/lib/entitlements.functions";
 import { QBANKS, useActiveQbankId, setActiveQbankId } from "@/lib/active-qbank";
 import { PageLoader } from "@/components/loader";
@@ -332,7 +331,7 @@ function AuthedLayout() {
         <div className="flex items-center justify-between px-4 h-14 border-b border-sidebar-border">
           <Link to="/dashboard" className="flex items-center gap-2.5 group" onClick={closeAfterNav}>
             <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-primary to-sky-400 p-0.5 shadow-sm ring-1 ring-white/20 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
-              <img src={logoAsset.url} alt="Medical QBank" className="h-full w-full object-contain rounded-[6px] bg-white/95 p-0.5" />
+              <Stethoscope className="h-5 w-5 text-white" />
             </div>
             <div className="leading-tight">
               <span className="font-bold tracking-tight block text-sm">Medical QBank</span>

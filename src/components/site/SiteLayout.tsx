@@ -1,8 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import { Menu, X, MessageCircle, Mail } from "lucide-react";
+import { Menu, X, MessageCircle, Mail, Stethoscope } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { NAV_LINKS, SITE, waLink } from "@/lib/site";
-import logoAsset from "@/assets/stepfighter-logo.png.asset.json";
 
 
 export function SiteLayout({ children }: { children: ReactNode }) {
@@ -16,7 +15,9 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       <header className="border-b border-slate-200 bg-white sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2">
-            <img src={logoAsset.url} alt="Medical QBank logo" className="h-10 w-10 object-contain" />
+            <span className="h-9 w-9 rounded-lg bg-[#1a4b7c] text-white flex items-center justify-center shrink-0">
+              <Stethoscope className="h-5 w-5" />
+            </span>
             <div>
               <div className="text-[#1a4b7c] font-bold text-lg leading-none">Medical QBank</div>
             </div>
@@ -59,7 +60,9 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         <div className="max-w-7xl mx-auto px-4 py-14 grid grid-cols-1 md:grid-cols-4 gap-10">
           <div className="md:col-span-2">
             <div className="flex items-center gap-2 mb-4">
-              <img src={logoAsset.url} alt="Medical QBank logo" className="h-10 w-10 object-contain bg-white/95 rounded-md p-0.5" />
+              <span className="h-9 w-9 rounded-lg bg-white/15 text-white flex items-center justify-center shrink-0">
+                <Stethoscope className="h-5 w-5" />
+              </span>
               <span className="text-white font-bold text-lg">Medical QBank</span>
             </div>
             <p className="text-sm text-slate-400 max-w-md leading-relaxed">
