@@ -47,6 +47,27 @@ function pickNum(row: Record<string, any>, keys: string[]): number | null {
   return null;
 }
 
+function pickNumList(row: Record<string, any>, keys: string[]): number[] {
+  const out: number[] = [];
+  for (const k of keys) {
+    const v = row[k];
+    if (v === undefined || v === null || v === "") continue;
+    const direct = Number(v);
+    if (Number.isFinite(direct)) {
+      out.push(direct);
+      return out;
+    }
+    for (const part of String(v).split(/[;,|\s]+/)) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const n = Number(trimmed);
+      if (Number.isFinite(n)) out.push(n);
+    }
+    if (out.length) return out;
+  }
+  return out;
+}
+
 export async function parsePlainSqliteQuestions(
   buffer: ArrayBuffer,
 ): Promise<{ items: ImportItem[]; tables: string[]; questionColumns: string[] }> {
@@ -217,12 +238,16 @@ export async function parsePlainSqliteQuestions(
       const media_name = pickStr(r, ["media_name", "medianame", "media", "image"]);
       const other_medias = pickStr(r, ["other_medias", "othermedias", "extra_media"]);
 
+      const rawSubjectIds = pickNumList(r, ["subject_id", "subjectid", "sub_id", "subid", "subj_id", "subjid", "division_id", "divisionid", "category_id", "categoryid", "cat_id", "catid"]);
       const rawSubjectId =
-        pickNum(r, ["subject_id", "subjectid", "sub_id", "subid", "subj_id", "subjid", "division_id", "divisionid", "category_id", "categoryid", "cat_id", "catid"]) ??
+        rawSubjectIds.find((sid) => subjectLookup.has(sid)) ??
+        rawSubjectIds[0] ??
         qSubjectJoin.get(id)?.id ??
         null;
+      const rawSystemIds = pickNumList(r, ["system_id", "systemid", "sys_id", "sysid", "subdivision_id", "subdivisionid", "subcategory_id", "subcategoryid", "subcat_id", "subcatid"]);
       const rawSystemId =
-        pickNum(r, ["system_id", "systemid", "sys_id", "sysid", "subdivision_id", "subdivisionid", "subcategory_id", "subcategoryid", "subcat_id", "subcatid"]) ??
+        rawSystemIds.find((sid) => systemLookup.has(sid)) ??
+        rawSystemIds[0] ??
         qSystemJoin.get(id)?.id ??
         null;
 
