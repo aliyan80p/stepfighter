@@ -69,6 +69,7 @@ function ResetPage() {
               window.localStorage.removeItem(k);
             }
           }
+          window.history.pushState(window.history.state, "", window.location.href);
         } catch {}
       }
       await qc.invalidateQueries();

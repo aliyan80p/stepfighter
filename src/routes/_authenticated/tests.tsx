@@ -123,6 +123,7 @@ function TestsList() {
     });
     if (!ok) return;
     await delFn({ data: { testId: id } });
+    try { window.history.pushState(window.history.state, "", window.location.href); } catch {}
     toast.success("Test deleted");
     qc.invalidateQueries({ queryKey: ["tests"] });
   };
