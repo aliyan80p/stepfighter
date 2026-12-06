@@ -45,6 +45,7 @@ function TestsList() {
     queryKey: ["tests", qbankId],
     queryFn: () => fn({ data: { qbankId } }),
     staleTime: 30_000,
+    refetchOnMount: "always",
   });
 
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);

@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -42,6 +42,7 @@ function ReportPage() {
   const activeGroup = QBANKS.find((q) => q.id === activeQbankId)?.name ?? "USMLE Step 2 CK";
   const [group, setGroup] = useState(activeGroup);
   const filtered = useMemo(() => OPTIONS.filter((o) => o.group === group), [group]);
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr });
   const [key, setKey] = useState(() => {
     if (typeof window !== "undefined") {
       const sp = new URLSearchParams(window.location.search).get("key");
@@ -50,8 +51,13 @@ function ReportPage() {
     return filtered[0]?.key ?? "";
   });
   useEffect(() => {
-    if (!filtered.some((o) => o.key === key)) setKey(filtered[0]?.key ?? "");
-  }, [filtered, key]);
+    const sp = new URLSearchParams(searchStr).get("key");
+    if (sp && filtered.some((o) => o.key === sp)) {
+      setKey(sp);
+    } else if (!filtered.some((o) => o.key === key)) {
+      setKey(filtered[0]?.key ?? "");
+    }
+  }, [filtered, searchStr]);
   const opt = filtered.find((o) => o.key === key) ?? filtered[0];
 
   const [tab, setTab] = useState<"overall" | "analysis">("overall");
@@ -64,12 +70,14 @@ function ReportPage() {
     enabled: !!opt,
     placeholderData: (prev) => prev,
     staleTime: 60_000,
+    refetchOnMount: "always",
   });
   const blocksQ = useQuery({
     queryKey: ["assessment-report-blocks", opt?.qbankId, opt?.sources?.[0]],
     queryFn: () => blocksFn({ data: { qbankId: opt!.qbankId, source: opt!.sources[0] } }),
     enabled: !!opt && opt.sources.length === 1,
     staleTime: 60_000,
+    refetchOnMount: "always",
   });
 
   const entFn = useServerFn(getMyEntitlement);

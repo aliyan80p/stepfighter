@@ -1,7 +1,7 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getTest } from "@/lib/qbank.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,12 +33,18 @@ function TestResults() {
     queryKey: ["test-results", id],
     queryFn: () => fn({ data: { id: Number(id) } }),
     staleTime: 60_000,
+    refetchOnMount: "always",
   });
 
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr });
   const [tab, setTab] = useState<"results" | "analysis">(() => {
     if (typeof window === "undefined") return "results";
     return new URLSearchParams(window.location.search).get("tab") === "analysis" ? "analysis" : "results";
   });
+  useEffect(() => {
+    const next = new URLSearchParams(searchStr).get("tab") === "analysis" ? "analysis" : "results";
+    setTab(next);
+  }, [id, searchStr]);
   const [pageSize, setPageSize] = useState(40);
   const [statusFilter, setStatusFilter] = useState<"all" | Status>("all");
   const [search, setSearch] = useState("");

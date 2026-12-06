@@ -128,6 +128,7 @@ function AssessmentsPage() {
     queryKey: ["assessment-blocks", current?.qbankId, current?.source],
     queryFn: () => listFn({ data: { qbankId: current!.qbankId, source: current!.source } }),
     enabled: !!current,
+    refetchOnMount: "always",
   });
 
   const filteredBlocks = useMemo(() => {

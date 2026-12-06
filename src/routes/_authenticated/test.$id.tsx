@@ -439,6 +439,10 @@ function ToggleSwitch({
 
 function TestRunner() {
   const { id } = Route.useParams();
+  return <TestRunnerInner key={id} id={id} />;
+}
+
+function TestRunnerInner({ id }: { id: string }) {
   const testId = Number(id);
   const nav = useNavigate();
   const getFn = useServerFn(getTest);
@@ -2639,7 +2643,7 @@ function TestRunner() {
               <TopBtn compact plain={isWebFred} icon={Zap} label="Flashcards" onClick={() => setShowFlashcards(true)} />
               <TopBtn compact plain={isWebFred} icon={MessageSquare} label="Feedback" onClick={() => setShowFeedback(true)} />
               {isReview ? (
-                <TopBtn compact plain={isWebFred} icon={ArrowLeft} label="Go Back" onClick={() => nav({ to: "/test-results/$id", params: { id } })} />
+                <TopBtn compact plain={isWebFred} icon={ArrowLeft} label="Go Back" onClick={() => nav({ to: "/test-results/$id", params: { id }, replace: true })} />
               ) : (
                 <>
                   <TopBtn
@@ -2655,7 +2659,11 @@ function TestRunner() {
                         confirmLabel: "Suspend",
                         tone: "warning",
                       });
-                      if (ok) nav({ to: "/tests" });
+                      if (ok) {
+                        qc.invalidateQueries({ queryKey: ["tests"] });
+                        qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
+                        nav({ to: "/tests", replace: true });
+                      }
                     }}
                   />
                   <TopBtn
@@ -2709,7 +2717,11 @@ function TestRunner() {
                 onClick={() => {
                   const action = breakModal;
                   setBreakModal(null);
-                  if (action === "suspend") nav({ to: "/self-assessments/assessments" });
+                  if (action === "suspend") {
+                    qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
+                    qc.invalidateQueries({ queryKey: ["tests"] });
+                    nav({ to: "/self-assessments/assessments", replace: true });
+                  }
                   else finish();
                 }}
                 className="min-w-[82px] px-5 py-1.5 rounded-[2px] text-white text-[13px] font-medium border border-[#0b4b7a] shadow-xs hover:brightness-105"
