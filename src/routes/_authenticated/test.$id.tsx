@@ -2,7 +2,7 @@ import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useRef, useLayoutEffect, useMemo } from "react";
-import { getTest, submitAnswer, toggleBookmark, finishTest, saveQuestionHighlights } from "@/lib/qbank.functions";
+import { getTest, submitAnswer, toggleBookmark, finishTest, saveQuestionHighlights, setAttemptMistakeReason, type MistakeReason } from "@/lib/qbank.functions";
 import { rewriteMedia, withMediaToken } from "@/lib/media";
 import { useMediaToken } from "@/lib/use-media-token";
 import {
@@ -450,6 +450,8 @@ function TestRunnerInner({ id }: { id: string }) {
   const bmFn = useServerFn(toggleBookmark);
   const finFn = useServerFn(finishTest);
   const saveHlFn = useServerFn(saveQuestionHighlights);
+  const setMistakeFn = useServerFn(setAttemptMistakeReason);
+  const [mistakeReasonsByQ, setMistakeReasonsByQ] = useState<Record<number, MistakeReason | null>>({});
   const qc = useQueryClient();
 
   const { data, isLoading, error } = useQuery({
@@ -2363,6 +2365,72 @@ function TestRunnerInner({ id }: { id: string }) {
                     <div className="text-[11px] opacity-65">Time Spent</div>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {/* 1-Click Mistake-Reason Tagging (shown on wrong or omitted questions in Tutor / Review mode) */}
+            {showAnswers && !isCorrect && (submitted || isReview) && (
+              <div
+                className="mt-2.5 w-full max-w-[560px] rounded-[4px] border px-3.5 py-2.5 flex flex-wrap items-center gap-2"
+                style={{
+                  borderColor: themeStyles.border,
+                  background: themeStyles.isDark ? "rgba(255,255,255,0.03)" : "#fafafa",
+                  color: themeStyles.text,
+                }}
+              >
+                <span className="text-[11px] font-semibold uppercase tracking-wide opacity-70 mr-1">
+                  Why did you miss this?
+                </span>
+                {(
+                  [
+                    { id: "knowledge_gap", label: "Knowledge Gap" },
+                    { id: "misread", label: "Misread Question" },
+                    { id: "second_guessed", label: "Second-Guessed" },
+                    { id: "time_pressure", label: "Time Pressure" },
+                  ] as const
+                ).map((opt) => {
+                  const activeReason =
+                    question.id in mistakeReasonsByQ
+                      ? mistakeReasonsByQ[question.id]
+                      : (((priorAttempt as any)?.mistake_reason as MistakeReason | null | undefined) ?? null);
+                  const isActive = activeReason === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        const next: MistakeReason | null = isActive ? null : opt.id;
+                        setMistakeReasonsByQ((prev) => ({ ...prev, [question.id]: next }));
+                        void setMistakeFn({
+                          data: { testId: Number(id), questionId: question.id, reason: next },
+                        })
+                          .then(() => {
+                            qc.invalidateQueries({ queryKey: ["weakness-drills"] });
+                          })
+                          .catch(() => {
+                            toast.error("Could not save mistake tag");
+                          });
+                      }}
+                      className="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all cursor-pointer"
+                      style={
+                        isActive
+                          ? {
+                              background: "#2563eb",
+                              borderColor: "#2563eb",
+                              color: "#ffffff",
+                            }
+                          : {
+                              background: "transparent",
+                              borderColor: themeStyles.border,
+                              color: themeStyles.text,
+                              opacity: 0.85,
+                            }
+                      }
+                    >
+                      {isActive ? `✓ ${opt.label}` : opt.label}
+                    </button>
+                  );
+                })}
               </div>
             )}
 

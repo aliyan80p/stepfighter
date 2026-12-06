@@ -1442,3 +1442,227 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
       recentMissed,
     };
   });
+
+// ============ Smart Weakness Drills & Mistake-Reason Breakdown ============
+export type WeaknessDrillType =
+  | "repeat_misses"
+  | "high_yield_missed"
+  | "time_traps"
+  | "mistake_knowledge_gap"
+  | "mistake_misread"
+  | "mistake_second_guessed"
+  | "mistake_time_pressure";
+
+async function computeWeaknessPools(
+  supabase: any,
+  userId: string,
+  qbankId: number,
+  sources?: string[],
+) {
+  let sourceQIdSet: Set<number> | null = null;
+  if (sources && sources.length > 0) {
+    const qs = await fetchAllQuestionsBySource<{ id: number }>(supabase, "id", qbankId, sources);
+    sourceQIdSet = new Set(qs.map((r) => r.id));
+  }
+
+  const rawAttempts = await fetchAllAttempts<{
+    question_id: number;
+    is_correct: boolean | null;
+    selected_answer: number | null;
+    time_seconds: number | null;
+    mistake_reason: string | null;
+    created_at: string;
+  }>(
+    supabase,
+    "question_id,is_correct,selected_answer,time_seconds,mistake_reason,created_at",
+    qbankId,
+    { userId, orderAsc: true },
+  );
+
+  const attempts = sourceQIdSet
+    ? rawAttempts.filter((a) => sourceQIdSet!.has(a.question_id))
+    : rawAttempts;
+
+  type QState = {
+    wrongCount: number;
+    latestCorrect: boolean;
+    latestTimeSec: number;
+    maxWrongTimeSec: number;
+    latestReason: string | null;
+  };
+  const byQ = new Map<number, QState>();
+  const reasonCounts: Record<string, number> = {
+    knowledge_gap: 0,
+    misread: 0,
+    second_guessed: 0,
+    time_pressure: 0,
+  };
+  const reasonQIds: Record<string, Set<number>> = {
+    knowledge_gap: new Set(),
+    misread: new Set(),
+    second_guessed: new Set(),
+    time_pressure: new Set(),
+  };
+
+  for (const a of attempts) {
+    const qid = a.question_id;
+    const isCorrect = a.selected_answer != null && a.is_correct === true;
+    const t = Number(a.time_seconds ?? 0);
+    let st = byQ.get(qid);
+    if (!st) {
+      st = { wrongCount: 0, latestCorrect: false, latestTimeSec: 0, maxWrongTimeSec: 0, latestReason: null };
+      byQ.set(qid, st);
+    }
+    if (!isCorrect) {
+      st.wrongCount++;
+      if (t > st.maxWrongTimeSec && t <= 600) st.maxWrongTimeSec = t;
+    }
+    st.latestCorrect = isCorrect;
+    st.latestTimeSec = t;
+    if (a.mistake_reason && a.mistake_reason in reasonCounts) {
+      st.latestReason = a.mistake_reason;
+      reasonCounts[a.mistake_reason]++;
+      reasonQIds[a.mistake_reason].add(qid);
+    }
+  }
+
+  // Repeat misses: missed 2+ times (prioritize still-wrong and highest wrongCount)
+  const repeatMisses = Array.from(byQ.entries())
+    .filter(([, st]) => st.wrongCount >= 2)
+    .sort((a, b) => Number(a[1].latestCorrect) - Number(b[1].latestCorrect) || b[1].wrongCount - a[1].wrongCount)
+    .map(([qid]) => qid);
+
+  // Time traps: latest attempt wrong/omitted AND took >= 90 seconds
+  const timeTraps = Array.from(byQ.entries())
+    .filter(([, st]) => !st.latestCorrect && st.maxWrongTimeSec >= 90)
+    .sort((a, b) => b[1].maxWrongTimeSec - a[1].maxWrongTimeSec)
+    .map(([qid]) => qid);
+
+  // Fetch peer stats (ppl_taken, corr_taken) for currently-wrong questions to compute High-Yield Missed (>= 65% peers right)
+  const currentlyWrongIds = Array.from(byQ.entries())
+    .filter(([, st]) => !st.latestCorrect)
+    .map(([qid]) => qid);
+
+  const highYieldPairs: { qid: number; peerPct: number }[] = [];
+  for (let i = 0; i < currentlyWrongIds.length; i += 500) {
+    const chunk = currentlyWrongIds.slice(i, i + 500);
+    const { data: qRows } = await supabase
+      .from("questions")
+      .select("id,ppl_taken,corr_taken")
+      .eq("qbank_id", qbankId)
+      .in("id", chunk);
+    for (const q of qRows ?? []) {
+      const ppl = Number(q.ppl_taken ?? 0);
+      const corr = Number(q.corr_taken ?? 0);
+      const isPlaceholder = ppl === 100 && corr <= 1;
+      if (!isPlaceholder && ppl > 0) {
+        const pct = (corr / ppl) * 100;
+        if (pct >= 65) highYieldPairs.push({ qid: q.id as number, peerPct: pct });
+      }
+    }
+  }
+  highYieldPairs.sort((a, b) => b.peerPct - a.peerPct);
+  const highYieldMissed = highYieldPairs.map((x) => x.qid);
+
+  return {
+    repeatMisses,
+    highYieldMissed,
+    timeTraps,
+    reasonCounts,
+    reasonQIds: {
+      knowledge_gap: Array.from(reasonQIds.knowledge_gap),
+      misread: Array.from(reasonQIds.misread),
+      second_guessed: Array.from(reasonQIds.second_guessed),
+      time_pressure: Array.from(reasonQIds.time_pressure),
+    },
+  };
+}
+
+export const getWeaknessDrills = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ qbankId: qb(), sources: z.array(z.string()).optional() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const pools = await computeWeaknessPools(context.supabase, context.userId, data.qbankId, data.sources);
+    const totalTagged =
+      pools.reasonCounts.knowledge_gap +
+      pools.reasonCounts.misread +
+      pools.reasonCounts.second_guessed +
+      pools.reasonCounts.time_pressure;
+    return {
+      repeatMissesCount: pools.repeatMisses.length,
+      highYieldMissedCount: pools.highYieldMissed.length,
+      timeTrapsCount: pools.timeTraps.length,
+      mistakeBreakdown: {
+        totalTagged,
+        counts: pools.reasonCounts,
+        uniqueCounts: {
+          knowledge_gap: pools.reasonQIds.knowledge_gap.length,
+          misread: pools.reasonQIds.misread.length,
+          second_guessed: pools.reasonQIds.second_guessed.length,
+          time_pressure: pools.reasonQIds.time_pressure.length,
+        },
+      },
+    };
+  });
+
+export const createWeaknessDrillTest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      qbankId: qb(),
+      drillType: z.enum([
+        "repeat_misses",
+        "high_yield_missed",
+        "time_traps",
+        "mistake_knowledge_gap",
+        "mistake_misread",
+        "mistake_second_guessed",
+        "mistake_time_pressure",
+      ]),
+      sources: z.array(z.string()).optional(),
+      count: z.number().int().min(1).max(40).default(20),
+      mode: z.enum(["practice", "test"]).default("practice"),
+      timed: z.boolean().default(false),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const pools = await computeWeaknessPools(supabase, userId, data.qbankId, data.sources);
+    const labelMap: Record<WeaknessDrillType, string> = {
+      repeat_misses: "Weakness Drill: Repeat Misses (2+×)",
+      high_yield_missed: "Weakness Drill: High-Yield Missed",
+      time_traps: "Weakness Drill: Time Traps (≥90s)",
+      mistake_knowledge_gap: "Mistake Drill: Knowledge Gaps",
+      mistake_misread: "Mistake Drill: Misread Questions",
+      mistake_second_guessed: "Mistake Drill: Second-Guessed",
+      mistake_time_pressure: "Mistake Drill: Time Pressure",
+    };
+    let pool: number[] = [];
+    switch (data.drillType) {
+      case "repeat_misses": pool = pools.repeatMisses; break;
+      case "high_yield_missed": pool = pools.highYieldMissed; break;
+      case "time_traps": pool = pools.timeTraps; break;
+      case "mistake_knowledge_gap": pool = pools.reasonQIds.knowledge_gap; break;
+      case "mistake_misread": pool = pools.reasonQIds.misread; break;
+      case "mistake_second_guessed": pool = pools.reasonQIds.second_guessed; break;
+      case "mistake_time_pressure": pool = pools.reasonQIds.time_pressure; break;
+    }
+    const picked = pool.slice(0, data.count);
+    if (!picked.length) throw new Error("No matching questions available for this drill yet.");
+    const { data: inserted, error } = await supabase
+      .from("tests")
+      .insert({
+        user_id: userId,
+        qbank_id: data.qbankId,
+        name: labelMap[data.drillType],
+        mode: data.mode,
+        timed: data.timed,
+        question_ids: picked,
+      })
+      .select("id")
+      .single();
+    if (error) throw internalError(error);
+    return { id: inserted.id as number, count: picked.length };
+  });

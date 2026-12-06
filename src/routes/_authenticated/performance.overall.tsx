@@ -1,15 +1,22 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { getDashboardStats } from "@/lib/qbank.functions";
-import { getPerformanceGraphs, getFullProgressForClaude } from "@/lib/performance.functions";
+import {
+  getPerformanceGraphs,
+  getFullProgressForClaude,
+  getWeaknessDrills,
+  createWeaknessDrillTest,
+  type WeaknessDrillType,
+} from "@/lib/performance.functions";
 import { QBANKS, useActiveQbankId } from "@/lib/active-qbank";
 import {
   CheckCircle2, XCircle, MinusCircle, HelpCircle, User, ArrowRightLeft,
   RefreshCw, Repeat, FilePlus2, FileCheck2, PauseCircle, ClipboardList,
-  BarChart3, PlusCircle, Clock, AlertTriangle, Sparkles,
+  BarChart3, PlusCircle, Clock, AlertTriangle, Sparkles, Zap, Target, Play, Tag,
 } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { buildFullProgressMarkdown, buildWeaknessProfileMarkdown, copyText, openClaudeTarget } from "@/lib/ai-study-export";
 
@@ -69,9 +76,13 @@ function buildOptions(): Opt[] {
 const OPTIONS = buildOptions();
 
 function OverallPerformance() {
+  const navigate = useNavigate();
   const fn = useServerFn(getDashboardStats);
   const graphsFn = useServerFn(getPerformanceGraphs);
   const fullProgressFn = useServerFn(getFullProgressForClaude);
+  const weaknessFn = useServerFn(getWeaknessDrills);
+  const createDrillFn = useServerFn(createWeaknessDrillTest);
+  const [launchingDrill, setLaunchingDrill] = useState<WeaknessDrillType | null>(null);
   const activeQbankId = useActiveQbankId();
   const activeQbank = QBANKS.find((q) => q.id === activeQbankId) ?? QBANKS[0];
   const activeSlug = activeQbank.slug ?? "step2";
@@ -108,6 +119,35 @@ function OverallPerformance() {
     queryFn: () => fullProgressFn({ data: { qbankId: opt.qbankId, sources: opt.sources } }),
     staleTime: 2 * 60_000,
   });
+
+  const { data: drills } = useQuery({
+    queryKey: ["weakness-drills", opt.qbankId, opt.sources?.join(",") ?? "all"],
+    queryFn: () => weaknessFn({ data: { qbankId: opt.qbankId, sources: opt.sources } }),
+    placeholderData: (prev) => prev,
+    staleTime: 60_000,
+  });
+
+  const launchDrill = async (drillType: WeaknessDrillType, available: number) => {
+    if (available <= 0 || launchingDrill) return;
+    setLaunchingDrill(drillType);
+    try {
+      const res = await createDrillFn({
+        data: {
+          qbankId: opt.qbankId,
+          drillType,
+          sources: opt.sources,
+          count: Math.min(20, available),
+          mode: "practice",
+          timed: false,
+        },
+      });
+      navigate({ to: "/test/$id", params: { id: String(res.id) } });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not launch drill");
+    } finally {
+      setLaunchingDrill(null);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-muted/20">
@@ -359,6 +399,165 @@ function OverallPerformance() {
                     <Row icon={FileCheck2} tone="green" label="Tests Completed" value={data.testCount.completed} />
                     <Row icon={PauseCircle} tone="amber" label="Suspended Tests" value={data.testCount.suspended} />
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* Smart Weakness Drills + Mistake-Reason Breakdown */}
+            {drills && (
+              <div className="grid gap-4 lg:grid-cols-12">
+                {/* Smart "Fix My Weaknesses" Drills */}
+                <div className="lg:col-span-7 rounded-xl bg-card border border-border p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary grid place-items-center shrink-0">
+                        <Target className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <div className="font-semibold text-sm">Smart Weakness Drills</div>
+                        <div className="text-xs text-muted-foreground">
+                          1-click targeted Tutor quizzes (up to 20 Qs) built from your mistakes in {opt.label}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {(
+                      [
+                        {
+                          type: "repeat_misses" as WeaknessDrillType,
+                          icon: Repeat,
+                          tone: "rose" as const,
+                          title: "Repeat Misses (2+× Wrong)",
+                          desc: "Questions you missed more than once — highest priority to fix",
+                          count: drills.repeatMissesCount,
+                        },
+                        {
+                          type: "high_yield_missed" as WeaknessDrillType,
+                          icon: Zap,
+                          tone: "amber" as const,
+                          title: "High-Yield Missed (≥ 65% Peers Right)",
+                          desc: "Easier / high-yield questions you missed — fastest score boost",
+                          count: drills.highYieldMissedCount,
+                        },
+                        {
+                          type: "time_traps" as WeaknessDrillType,
+                          icon: Clock,
+                          tone: "violet" as const,
+                          title: "Time-Trap Misses (≥ 90s & Wrong)",
+                          desc: "Questions where you spent over 90 seconds and still missed",
+                          count: drills.timeTrapsCount,
+                        },
+                      ]
+                    ).map((d) => {
+                      const t = TONES[d.tone];
+                      const Icon = d.icon;
+                      const busy = launchingDrill === d.type;
+                      return (
+                        <div
+                          key={d.type}
+                          className="rounded-lg border border-border bg-muted/20 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className={cn("h-8 w-8 rounded-lg grid place-items-center shrink-0", t.bg, t.text)}>
+                              <Icon className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs sm:text-sm font-semibold leading-snug">{d.title}</div>
+                              <div className="text-[11px] text-muted-foreground leading-snug">{d.desc}</div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={cn("px-2 py-0.5 rounded-md text-xs font-bold tabular-nums", t.pill)}>
+                              {d.count} Q{d.count === 1 ? "" : "s"}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={d.count === 0 || launchingDrill !== null}
+                              onClick={() => launchDrill(d.type, d.count)}
+                              className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 disabled:opacity-40 transition-colors cursor-pointer"
+                            >
+                              <Play className="h-3 w-3" />
+                              {busy ? "Starting…" : "Drill"}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Mistake-Reason Breakdown */}
+                <div className="lg:col-span-5 rounded-xl bg-card border border-border p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className="h-8 w-8 rounded-lg bg-blue-500/12 text-blue-600 dark:text-blue-400 grid place-items-center shrink-0">
+                        <Tag className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <div className="font-semibold text-sm">Why You Missed Questions</div>
+                        <div className="text-xs text-muted-foreground">
+                          {drills.mistakeBreakdown.totalTagged > 0
+                            ? `${drills.mistakeBreakdown.totalTagged} tagged mistakes in ${opt.label}`
+                            : "Tag wrong answers during Tutor or Review mode"}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {drills.mistakeBreakdown.totalTagged === 0 ? (
+                    <div className="rounded-lg border border-dashed border-border bg-muted/20 p-4 text-xs text-muted-foreground leading-relaxed">
+                      Whenever you miss a question in <strong>Tutor</strong> or <strong>Review</strong> mode, click one of the{" "}
+                      <strong>Why did you miss this?</strong> tags (<em>Knowledge Gap</em>, <em>Misread Question</em>,{" "}
+                      <em>Second-Guessed</em>, <em>Time Pressure</em>). Your breakdown and 1-click drills will appear here automatically.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {(
+                        [
+                          { key: "knowledge_gap", drill: "mistake_knowledge_gap" as WeaknessDrillType, label: "Knowledge Gap", bar: "bg-rose-500" },
+                          { key: "misread", drill: "mistake_misread" as WeaknessDrillType, label: "Misread Question", bar: "bg-amber-500" },
+                          { key: "second_guessed", drill: "mistake_second_guessed" as WeaknessDrillType, label: "Second-Guessed", bar: "bg-violet-500" },
+                          { key: "time_pressure", drill: "mistake_time_pressure" as WeaknessDrillType, label: "Time Pressure", bar: "bg-blue-500" },
+                        ] as const
+                      ).map((m) => {
+                        const cnt = drills.mistakeBreakdown.counts[m.key] ?? 0;
+                        const uniq = drills.mistakeBreakdown.uniqueCounts[m.key] ?? 0;
+                        const pct = drills.mistakeBreakdown.totalTagged
+                          ? Math.round((cnt / drills.mistakeBreakdown.totalTagged) * 100)
+                          : 0;
+                        return (
+                          <div key={m.key} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-medium">{m.label}</span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-muted-foreground tabular-nums">
+                                  {cnt} ({pct}%)
+                                </span>
+                                {uniq > 0 && (
+                                  <button
+                                    type="button"
+                                    disabled={launchingDrill !== null}
+                                    onClick={() => launchDrill(m.drill, uniq)}
+                                    className="px-2 py-0.5 rounded border border-border bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary text-[11px] font-semibold transition-colors cursor-pointer"
+                                  >
+                                    {launchingDrill === m.drill ? "…" : "Drill"}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                              <div
+                                className={cn("h-full rounded-full transition-all", m.bar)}
+                                style={{ width: `${cnt > 0 ? Math.max(4, pct) : 0}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

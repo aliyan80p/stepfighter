@@ -688,7 +688,7 @@ export const getTest = createServerFn({ method: "GET" })
         .order("answer_index"),
       supabase
         .from("attempts")
-        .select("question_id,selected_answer,is_correct,time_seconds")
+        .select("question_id,selected_answer,is_correct,time_seconds,mistake_reason")
         .eq("user_id", userId)
         .eq("test_id", data.id),
       supabase
@@ -871,6 +871,59 @@ export const toggleBookmark = createServerFn({ method: "POST" })
     }
     await supabase.from("bookmarks").insert({ user_id: userId, question_id: data.questionId, qbank_id: data.qbankId });
     return { bookmarked: true };
+  });
+
+export type MistakeReason = "knowledge_gap" | "misread" | "second_guessed" | "time_pressure";
+
+export const setAttemptMistakeReason = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      testId: z.number().int().positive(),
+      questionId: z.number().int().positive(),
+      reason: z.enum(["knowledge_gap", "misread", "second_guessed", "time_pressure"]).nullable(),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: existing, error: selErr } = await supabase
+      .from("attempts")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("test_id", data.testId)
+      .eq("question_id", data.questionId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (selErr) throw selErr;
+    if (existing?.id) {
+      const { error } = await supabase
+        .from("attempts")
+        .update({ mistake_reason: data.reason })
+        .eq("id", existing.id)
+        .eq("user_id", userId);
+      if (error) throw error;
+    } else {
+      // Omitted question tagged during review — insert a lightweight omitted attempt row so the tag persists
+      const { data: testRow } = await supabase
+        .from("tests")
+        .select("qbank_id")
+        .eq("id", data.testId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!testRow) throw new Error("Test not found");
+      const { error } = await supabase.from("attempts").insert({
+        user_id: userId,
+        test_id: data.testId,
+        question_id: data.questionId,
+        qbank_id: testRow.qbank_id ?? 1,
+        selected_answer: null,
+        is_correct: false,
+        mistake_reason: data.reason,
+      });
+      if (error) throw error;
+    }
+    return { ok: true, reason: data.reason };
   });
 
 export const finishTest = createServerFn({ method: "POST" })

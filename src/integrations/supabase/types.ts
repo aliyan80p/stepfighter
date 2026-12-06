@@ -88,6 +88,7 @@ export type Database = {
           created_at: string
           id: number
           is_correct: boolean | null
+          mistake_reason: string | null
           qbank_id: number
           question_id: number
           selected_answer: number | null
@@ -99,6 +100,7 @@ export type Database = {
           created_at?: string
           id?: number
           is_correct?: boolean | null
+          mistake_reason?: string | null
           qbank_id: number
           question_id: number
           selected_answer?: number | null
@@ -110,6 +112,7 @@ export type Database = {
           created_at?: string
           id?: number
           is_correct?: boolean | null
+          mistake_reason?: string | null
           qbank_id?: number
           question_id?: number
           selected_answer?: number | null
