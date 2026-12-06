@@ -778,6 +778,17 @@ function TestRunner() {
     if (!root) return;
     const onClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
+      const autoLink = target.closest?.("a.autolink, a[ng-click], a[ng-href], a[data-learningcard-id]") as HTMLAnchorElement | null;
+      if (autoLink && root.contains(autoLink)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const term = (autoLink.textContent ?? "").trim();
+        if (term) {
+          setLibraryTarget({ docId: null, search: term });
+          setShowLibrary(true);
+        }
+        return;
+      }
       const img = target.closest?.("img") as HTMLImageElement | null;
       if (!img || !root.contains(img)) return;
       e.preventDefault();

@@ -26,7 +26,8 @@ function buildOptions(): Opt[] {
   const out: Opt[] = [];
   for (const [slug, label] of [["step1", "USMLE Step 1"], ["step2", "USMLE Step 2 CK"], ["step3", "USMLE Step 3"]] as const) {
     const id = qbId(slug);
-    for (const n of [1, 2, 3]) out.push({ key: `${slug}-sa${n}`, label: `Self Assessment ${n}`, group: label, qbankId: id, sources: [`SA${n}`] });
+    const saNums = slug === "step3" ? [1, 2] : [1, 2, 3];
+    for (const n of saNums) out.push({ key: `${slug}-sa${n}`, label: `Self Assessment ${n}`, group: label, qbankId: id, sources: [`SA${n}`] });
   }
   const s1 = qbId("step1");
   for (const n of STEP1_NBMES) out.push({ key: `step1-nbme${n}`, label: `NBME ${n}`, group: "USMLE Step 1", qbankId: s1, sources: [`NBME${n}`] });
@@ -83,6 +84,19 @@ function ReportPage() {
     if (groups.length && !groups.includes(group)) setGroup(groups[0]);
   }, [groups, group]);
 
+  const blocks = blocksQ.data ?? [];
+  const completedCount = blocks.filter((b) => b.test?.done).length;
+  const allBlocksDone = blocks.length > 0 && completedCount === blocks.length;
+  const optSlug = opt ? (QBANK_ID_TO_SLUG[opt.qbankId] ?? "step2") : "step2";
+  const optSource = opt?.sources?.[0] ?? "";
+  let isLockedFullReport = false;
+  if (optSource && !allBlocksDone && typeof window !== "undefined") {
+    try {
+      isLockedFullReport =
+        window.localStorage.getItem(`sf:sa:locked-full:${optSlug}:${optSource.toUpperCase()}`) === "1";
+    } catch {}
+  }
+
   return (
     <div className="min-h-screen bg-muted/20">
       <div className="sf-fluid-page space-y-5">
@@ -102,7 +116,7 @@ function ReportPage() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={!data || !opt || data.totalQuestions === 0}
+              disabled={!data || !opt || data.totalQuestions === 0 || isLockedFullReport}
               onClick={() => {
                 if (!data || !opt) return;
                 void copyText(buildAssessmentReportMarkdown(data, opt.label, activeGroup));
@@ -152,7 +166,24 @@ function ReportPage() {
           </div>
         </div>
 
-        {isLoading || !data ? (
+        {isLockedFullReport ? (
+          <div className="rounded-xl border border-primary/25 bg-card p-8 sm:p-10 text-center space-y-3">
+            <div className="font-semibold text-base text-foreground">Full Report Mode Active</div>
+            <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
+              Your full assessment report and individual block scores stay hidden until all{" "}
+              <strong>{blocks.length || 4}</strong> blocks of <strong>{opt?.label}</strong> are completed
+              {blocks.length > 0 ? ` (${completedCount} / ${blocks.length} done)` : ""}.
+            </p>
+            <div className="pt-1">
+              <Link
+                to="/self-assessments/assessments"
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity"
+              >
+                <ClipboardCheck className="h-3.5 w-3.5" /> Return to Assessment Blocks
+              </Link>
+            </div>
+          </div>
+        ) : isLoading || !data ? (
           <div className="grid gap-3 sm:grid-cols-4">
             {[0, 1, 2, 3].map((i) => <div key={i} className="h-20 rounded-xl bg-card border border-border animate-pulse" />)}
           </div>

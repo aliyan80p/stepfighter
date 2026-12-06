@@ -138,6 +138,37 @@ function TestResults() {
     );
   }
 
+  const saMatch = /^(SA\d+|NBME\d+)\s+Block\s+#\d+$/i.exec(data.test.name ?? "");
+  const qbankSlug = data.qbankId === 2 ? "step1" : data.qbankId === 3 ? "step3" : "step2";
+  let isLockedFullBlock = false;
+  if (saMatch && typeof window !== "undefined") {
+    try {
+      isLockedFullBlock =
+        window.localStorage.getItem(`sf:sa:locked-full:${qbankSlug}:${saMatch[1].toUpperCase()}`) === "1";
+    } catch {}
+  }
+
+  if (isLockedFullBlock) {
+    return (
+      <div className="sf-fluid-page">
+        <div className="rounded-2xl border border-primary/25 bg-card p-8 sm:p-10 text-center space-y-3 max-w-lg mx-auto mt-10">
+          <div className="font-semibold text-base text-foreground">Full Report Mode Active</div>
+          <p className="text-xs sm:text-sm text-muted-foreground">
+            Individual block results for <strong>{data.test.name}</strong> stay hidden until all blocks of this assessment are completed.
+          </p>
+          <div className="pt-1">
+            <Link
+              to="/self-assessments/assessments"
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity"
+            >
+              Return to Assessment Blocks
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const mode = data.test.mode;
   const created = new Date(data.test.created_at);
   const belowPeer = totals.peer != null && totals.score < totals.peer;
