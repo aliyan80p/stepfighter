@@ -1,5 +1,5 @@
 /**
- * Client-side helpers to format USMLE QBank questions, completed blocks, and
+ * Client-side helpers to format Medical QBank questions, completed blocks, and
  * performance profiles into clean Markdown prompts for Claude.ai (or any AI tutor).
  */
 
@@ -362,7 +362,7 @@ export function buildWeaknessProfileMarkdown(
     .sort((a, b) => a.pct - b.pct);
 
   const lines: string[] = [
-    `# USMLE QBank Weakness Profile — ${qbankName} (${filterLabel})`,
+    `# Medical QBank Weakness Profile — ${qbankName} (${filterLabel})`,
     ``,
     `> **Suggested prompt to paste into Claude:**`,
     `> "Here is my current USMLE ${qbankName} performance profile. Diagnose my biggest score-limiting weaknesses, tell me whether my answer-changing habits are helping or hurting me, and build a focused 7-day targeted study plan prioritizing my lowest-performing high-yield systems and subjects."`,

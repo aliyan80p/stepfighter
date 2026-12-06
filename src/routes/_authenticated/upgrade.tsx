@@ -9,7 +9,7 @@ import { Check, Sparkles, MessageCircle, Mail, ShieldCheck, Zap } from "lucide-r
 export const Route = createFileRoute("/_authenticated/upgrade")({
   head: () => ({
     meta: [
-      { title: "Pricing — USMLE QBank" },
+      { title: "Pricing — Medical QBank" },
       { name: "description", content: "Subscribe to a single Step — Step 1, Step 2 CK, or Step 3 — or grab the All-Steps Combo. 6-month and 12-month plans." },
     ],
   }),
@@ -79,7 +79,7 @@ function UpgradePage() {
                   ))}
                 </ul>
                 <a
-                  href={waLink(`Hi, I'd like to subscribe to USMLE QBank — ${c.name}, ${durationLabel[dur]} ($${price}). Please guide me for activation.`)}
+                  href={waLink(`Hi, I'd like to subscribe to Medical QBank — ${c.name}, ${durationLabel[dur]} ($${price}). Please guide me for activation.`)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-5 inline-flex items-center justify-center gap-2 rounded-md bg-foreground text-background px-4 py-2.5 text-sm font-semibold hover:opacity-90 transition-opacity"
@@ -114,7 +114,7 @@ function UpgradePage() {
                   </div>
                 )}
                 <a
-                  href={waLink(`Hi, I'd like the USMLE QBank All-Steps Combo — ${durationLabel[dur]} ($${comboPrice}). Please guide me for activation.`)}
+                  href={waLink(`Hi, I'd like the Medical QBank All-Steps Combo — ${durationLabel[dur]} ($${comboPrice}). Please guide me for activation.`)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-5 inline-flex items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground px-5 py-2.5 text-sm font-semibold hover:bg-primary/90 transition-colors"

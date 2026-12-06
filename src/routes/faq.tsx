@@ -7,10 +7,10 @@ import { ChevronDown, MessageCircle } from "lucide-react";
 export const Route = createFileRoute("/faq")({
   head: () => ({
     meta: [
-      { title: "FAQ — USMLE QBank" },
+      { title: "FAQ — Medical QBank" },
       { name: "description", content: "Answers to common questions about our QBank, subscription plans, payment, activation and refunds." },
-      { property: "og:title", content: "USMLE QBank FAQ" },
-      { property: "og:description", content: "Common questions about USMLE QBank board prep, pricing, activation and refunds." },
+      { property: "og:title", content: "Medical QBank FAQ" },
+      { property: "og:description", content: "Common questions about Medical QBank board prep, pricing, activation and refunds." },
     ],
   }),
   component: FAQ,
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/faq")({
 
 const faqs = [
   {
-    q: "What does USMLE QBank cover?",
+    q: "What does Medical QBank cover?",
     a: "We cover Step 1, Step 2 CK and Step 3 with board-style questions plus NBME-style self-assessments and CMS specialty forms.",
   },
   {
@@ -26,7 +26,7 @@ const faqs = [
     a: "Yes. Every new account gets an 8-day free trial with access to a sample of each QBank.",
   },
   {
-    q: "How much does USMLE QBank cost?",
+    q: "How much does Medical QBank cost?",
     a: "$30 for 6 months, $50 for 12 months, or $60 for the 6-month Combo. One flat price unlocks the QBank, self-assessments and CMS forms for your chosen plan.",
   },
   {
@@ -54,7 +54,7 @@ const faqs = [
     a: "Yes. Content is reviewed against the latest NBME content outline. New CMS forms and NBME-style assessments are added every quarter.",
   },
   {
-    q: "How does USMLE QBank compare to UWorld / Amboss?",
+    q: "How does Medical QBank compare to UWorld / Amboss?",
     a: "Comparable question quality and explanations at roughly 1/10 the price. We include CMS forms and NBME-style self-assessments that most competitors sell separately.",
   },
   {
@@ -107,7 +107,7 @@ function FAQ() {
           <h2 className="text-xl font-bold text-[#0d2b4e] mb-2">Still have questions?</h2>
           <p className="text-slate-600 mb-4">Our team is on WhatsApp 7 days a week.</p>
           <div className="flex flex-wrap justify-center gap-3">
-            <a href={waLink("Hi, I have a question about USMLE QBank.")} target="_blank" rel="noreferrer"
+            <a href={waLink("Hi, I have a question about Medical QBank.")} target="_blank" rel="noreferrer"
                className="px-6 py-3 bg-[#25D366] text-white font-bold rounded-md hover:opacity-90 inline-flex items-center gap-2">
               <MessageCircle className="h-4 w-4" /> WhatsApp Us
             </a>

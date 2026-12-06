@@ -6,9 +6,9 @@ import { MessageCircle, Mail, Clock } from "lucide-react";
 export const Route = createFileRoute("/contact")({
   head: () => ({
     meta: [
-      { title: "Contact USMLE QBank — Support & Sales" },
-      { name: "description", content: "Reach the USMLE QBank team on WhatsApp or email for Step 1, 2 CK & 3 QBank support, activation help and subscription questions." },
-      { property: "og:title", content: "Contact USMLE QBank" },
+      { title: "Contact Medical QBank — Support & Sales" },
+      { name: "description", content: "Reach the Medical QBank team on WhatsApp or email for Step 1, 2 CK & 3 QBank support, activation help and subscription questions." },
+      { property: "og:title", content: "Contact Medical QBank" },
       { property: "og:description", content: "Get in touch with our board prep team — WhatsApp and email support." },
     ],
   }),
@@ -36,7 +36,7 @@ function Contact() {
               </div>
               <div>
                 <div className="font-bold text-[#0d2b4e]">WhatsApp (fastest)</div>
-                <a href={waLink("Hi USMLE QBank team,")} target="_blank" rel="noreferrer"
+                <a href={waLink("Hi Medical QBank team,")} target="_blank" rel="noreferrer"
                    className="text-[#1a4b7c] hover:underline break-all">+{SITE.whatsapp}</a>
                 <div className="text-xs text-slate-500 mt-1">Typical reply: within minutes</div>
               </div>

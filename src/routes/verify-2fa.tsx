@@ -36,7 +36,7 @@ export const Route = createFileRoute("/verify-2fa")({
     }
     return { initialMaskedEmail: user.email ? maskEmailClient(user.email) : null };
   },
-  head: () => ({ meta: [{ title: "Verify sign-in — USMLE QBank" }] }),
+  head: () => ({ meta: [{ title: "Verify sign-in — Medical QBank" }] }),
   component: Verify2FA,
 });
 
@@ -142,8 +142,8 @@ function Verify2FA() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
       <div className="w-full max-w-md">
         <div className="flex flex-col items-center mb-6 gap-2">
-          <img src={logoAsset.url} alt="USMLE QBank" className="h-14 w-14 object-contain" />
-          <span className="text-lg font-bold text-primary">USMLE QBank</span>
+          <img src={logoAsset.url} alt="Medical QBank" className="h-14 w-14 object-contain" />
+          <span className="text-lg font-bold text-primary">Medical QBank</span>
         </div>
 
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">

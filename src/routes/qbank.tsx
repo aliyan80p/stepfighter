@@ -6,9 +6,9 @@ import { BookOpen, ChevronRight, MessageCircle } from "lucide-react";
 export const Route = createFileRoute("/qbank")({
   head: () => ({
     meta: [
-      { title: "QBanks — USMLE Question Banks" },
-      { name: "description", content: "Explore USMLE QBanks: Step 1, Step 2 CK with CMS forms, Step 3, and NBME-style self-assessments. Per-Step subscriptions or bundle all three." },
-      { property: "og:title", content: "USMLE QBanks" },
+      { title: "QBanks — Medical Question Banks" },
+      { name: "description", content: "Explore Medical QBanks: Step 1, Step 2 CK with CMS forms, Step 3, and NBME-style self-assessments. Per-Step subscriptions or bundle all three." },
+      { property: "og:title", content: "Medical QBanks" },
       { property: "og:description", content: "Step 1, Step 2 CK, Step 3, CMS forms and NBME-style self-assessments — subscribe per Step." },
     ],
   }),
@@ -45,7 +45,7 @@ function QBankPage() {
                 <Link to="/auth" search={{ mode: "signup" }} className={`inline-flex items-center gap-1 font-bold text-sm hover:gap-2 transition-all ${c.id === "combo" ? "text-amber-400" : "text-[#1a4b7c]"}`}>
                   Try {c.short} free <ChevronRight className="h-4 w-4" />
                 </Link>
-                <a href={waLink(`Hi, I'd like to subscribe to USMLE QBank — ${c.name}. Please guide me for activation.`)}
+                <a href={waLink(`Hi, I'd like to subscribe to Medical QBank — ${c.name}. Please guide me for activation.`)}
                    target="_blank" rel="noreferrer"
                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#25D366] text-white font-bold text-xs rounded-md hover:opacity-90">
                   <MessageCircle className="h-3 w-3" /> Register on WhatsApp

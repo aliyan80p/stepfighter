@@ -15,13 +15,13 @@ import {
 export const Route = createFileRoute("/about")({
   head: () => ({
     meta: [
-      { title: "About USMLE QBank — Mission, Values & Why We Exist" },
+      { title: "About Medical QBank — Mission, Values & Why We Exist" },
       {
         name: "description",
         content:
-          "USMLE QBank is physician-built board prep for medical students worldwide. Learn why we made premium QBank access per-course, affordable, and free of forced bundles.",
+          "Medical QBank is physician-built board prep for medical students worldwide. Learn why we made premium QBank access per-course, affordable, and free of forced bundles.",
       },
-      { property: "og:title", content: "About USMLE QBank" },
+      { property: "og:title", content: "About Medical QBank" },
       {
         property: "og:description",
         content:
@@ -49,7 +49,7 @@ function About() {
             <span className="text-amber-400">not against the wallet.</span>
           </h1>
           <p className="text-lg md:text-xl text-slate-200 max-w-3xl mx-auto leading-relaxed">
-            USMLE QBank is a physician-built medical board prep platform built to put high-yield,
+            Medical QBank is a physician-built medical board prep platform built to put high-yield,
             board-quality practice in reach of every medical student — no matter the country,
             budget, or exam schedule.
           </p>
@@ -66,17 +66,17 @@ function About() {
         </h2>
         <p className="text-slate-600 leading-relaxed max-w-3xl mx-auto text-lg">
           We believe passing the USMLE should depend on effort and strategy, not on paying inflated
-          prices for content you never open. USMLE QBank gives every student access to a full,
+          prices for content you never open. Medical QBank gives every student access to a full,
           examiner-grade question bank with the tools to track, review, and retain exactly what they
           need — for the exact Step they are preparing for.
         </p>
       </section>
 
-      {/* What makes USMLE QBank different */}
+      {/* What makes Medical QBank different */}
       <section className="max-w-6xl mx-auto px-4 py-20">
         <div className="text-center max-w-2xl mx-auto mb-14">
           <div className="text-xs font-bold uppercase tracking-widest text-amber-500 mb-3">
-            What makes USMLE QBank different
+            What makes Medical QBank different
           </div>
           <h2 className="text-3xl md:text-4xl font-bold text-[#0d2b4e]">
             Designed for real study habits
@@ -140,7 +140,7 @@ function About() {
           Ready to study like it matters?
         </h2>
         <p className="text-slate-600 mb-8 max-w-2xl mx-auto leading-relaxed">
-          Start an 8-day free trial, explore the full QBank, and see how USMLE QBank helps you
+          Start an 8-day free trial, explore the full QBank, and see how Medical QBank helps you
           build real exam-day confidence.
         </p>
         <div className="flex flex-wrap justify-center gap-3">

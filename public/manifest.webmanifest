@@ -1,6 +1,6 @@
 {
-  "name": "USMLE Step 1, 2 & 3 QBank",
-  "short_name": "USMLE QBank",
+  "name": "Medical QBank",
+  "short_name": "Medical QBank",
   "description": "USMLE Step 1, 2 & 3 question bank with practice and test modes.",
   "start_url": "/",
   "scope": "/",

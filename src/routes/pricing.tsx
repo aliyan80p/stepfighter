@@ -21,9 +21,9 @@ import {
 export const Route = createFileRoute("/pricing")({
   head: () => ({
     meta: [
-      { title: "Pricing — Pick Your USMLE Step | USMLE QBank" },
+      { title: "Pricing — Pick Your USMLE Step | Medical QBank" },
       { name: "description", content: "Subscribe to just the Step you're preparing for — Step 1, Step 2 CK or Step 3 — or grab the All-Steps Combo. Simple 6-month and 12-month plans, activated on WhatsApp." },
-      { property: "og:title", content: "USMLE QBank Pricing — per-Step plans" },
+      { property: "og:title", content: "Medical QBank Pricing — per-Step plans" },
       { property: "og:description", content: "Choose one Step or bundle all three. Transparent USD pricing, instant WhatsApp activation." },
     ],
   }),
@@ -98,7 +98,7 @@ function Pricing() {
                 </ul>
 
                 <a
-                  href={waLink(`Hi, I'd like to subscribe to USMLE QBank — ${c.name}, ${durationLabel[dur]} ($${price.usd}). Please guide me for activation.`)}
+                  href={waLink(`Hi, I'd like to subscribe to Medical QBank — ${c.name}, ${durationLabel[dur]} ($${price.usd}). Please guide me for activation.`)}
                   target="_blank"
                   rel="noreferrer"
                   className="block text-center py-3 rounded-md font-bold text-white bg-[#25D366] hover:opacity-90"
@@ -157,14 +157,14 @@ function Pricing() {
                     ))}
                   </ul>
                   <a
-                    href={waLink(`Hi, I'd like the USMLE QBank All-Steps Combo — ${durationLabel[dur]} ($${price.usd}). Please guide me for activation.`)}
+                    href={waLink(`Hi, I'd like the Medical QBank All-Steps Combo — ${durationLabel[dur]} ($${price.usd}). Please guide me for activation.`)}
                     target="_blank"
                     rel="noreferrer"
                     className="block text-center py-3 rounded-md font-black bg-amber-400 text-[#0d2b4e] hover:bg-white"
                   >
                     <MessageCircle className="h-4 w-4 inline mr-2" /> Register Combo on WhatsApp
                   </a>
-                  <a href={`mailto:${SITE.email}?subject=USMLE QBank Combo Subscription`}
+                  <a href={`mailto:${SITE.email}?subject=Medical QBank Combo Subscription`}
                     className="block text-center py-2 mt-2 text-xs text-slate-300 hover:text-white">
                     <Mail className="h-4 w-4 inline mr-1" /> or email us
                   </a>
