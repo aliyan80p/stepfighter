@@ -356,7 +356,7 @@ function TestsList() {
                 {/* Subjects */}
                 <div className="text-xs text-muted-foreground truncate" title={r.subjectNames.join(", ")}>
                   {r.subjectNames.length > 1
-                    ? `${r.subjectNames[0]} +${r.subjectNames.length - 1}`
+                    ? "Multiple"
                     : r.subjectNames[0] ?? "—"}
                 </div>
 
