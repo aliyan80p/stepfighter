@@ -944,6 +944,28 @@ function TestRunner() {
       window.localStorage.removeItem(`blockStartedAt:${id}`);
       window.localStorage.removeItem(`timedBase:${id}`);
     } catch {}
+    const isAssessmentBlock = /^(SA\d+|NBME\d+)\s+Block\s+#\d+$/i.test(data?.test?.name ?? "");
+    const hideBlockResult =
+      isAssessmentBlock &&
+      typeof window !== "undefined" &&
+      window.localStorage.getItem("sf:sa:score-mode:v1") === "full_after_all";
+
+    if (hideBlockResult) {
+      try {
+        await finFn({ data: { testId } });
+        qc.invalidateQueries({ queryKey: ["tests"] });
+        qc.invalidateQueries({ queryKey: ["dashboard"] });
+        qc.invalidateQueries({ queryKey: ["pool"] });
+        qc.invalidateQueries({ queryKey: ["filters"] });
+        qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Failed to save test completion");
+      }
+      toast.success("Block submitted! Complete all blocks to unlock your Full Assessment Report.");
+      nav({ to: "/self-assessments/assessments" });
+      return;
+    }
+
     // Fire finishTest in the background and navigate immediately
     finFn({ data: { testId } })
       .then(() => {
@@ -951,6 +973,7 @@ function TestRunner() {
         qc.invalidateQueries({ queryKey: ["dashboard"] });
         qc.invalidateQueries({ queryKey: ["pool"] });
         qc.invalidateQueries({ queryKey: ["filters"] });
+        qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
       })
       .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to save test completion"));
     nav({ to: "/test-results/$id", params: { id } });
