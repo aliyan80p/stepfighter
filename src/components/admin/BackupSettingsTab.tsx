@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Download, Upload, Sparkles, Lock, Settings2 } from "lucide-react";
-import { exportMyStudyBackup, importSolvedHistoryBatch, importHighlightsBatch, listUsers } from "@/lib/admin.functions";
+import { exportMyStudyBackup, importSolvedHistoryBatch, importHighlightsBatch, syncImportedTestTimestamps, listUsers } from "@/lib/admin.functions";
 import { getClaudeProjectUrl, setClaudeProjectUrl } from "@/lib/ai-study-export";
 import { AdminStatusBanner, type AdminStatus } from "./AdminStatusBanner";
 
@@ -56,9 +56,30 @@ function optionLetterToIndex(opt: string | null | undefined): number | null {
   return code >= 1 && code <= 26 ? code : null;
 }
 
-function parseTimestamp(raw: string | undefined): string {
+function parseCustomQuizNameDate(testName: string | undefined): string | null {
+  if (!testName) return null;
+  // Matches e.g. "Custom Quiz 12/3/2026, 7:57:58 PM" or "Custom Quiz 12/3/2026, 7:57 PM"
+  const m = testName.match(/(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)/i);
+  if (!m) return null;
+  const month = Number(m[1]);
+  const day = Number(m[2]);
+  const year = Number(m[3]);
+  let hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = m[6] ? Number(m[6]) : 0;
+  const ampm = m[7].toUpperCase();
+  if (ampm === "PM" && hour < 12) hour += 12;
+  if (ampm === "AM" && hour === 12) hour = 0;
+  const d = new Date(year, month - 1, day, hour, minute, second);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function parseTimestamp(raw: string | undefined, testName?: string): string {
+  const fromName = parseCustomQuizNameDate(testName);
+  if (fromName) return fromName;
   if (!raw) return new Date().toISOString();
-  const normalized = raw.includes("T") ? raw : raw.replace(" ", "T") + ":00Z";
+  // Interpret naive "YYYY-MM-DD HH:MM" timestamps in the user's local timezone (do NOT append Z)
+  const normalized = raw.includes("T") ? raw : raw.replace(" ", "T") + (raw.length <= 16 ? ":00" : "");
   const d = new Date(normalized);
   return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
 }
@@ -68,6 +89,7 @@ export function BackupSettingsTab() {
   const backupFn = useServerFn(exportMyStudyBackup);
   const importFn = useServerFn(importSolvedHistoryBatch);
   const importHlFn = useServerFn(importHighlightsBatch);
+  const syncTsFn = useServerFn(syncImportedTestTimestamps);
   const listUsersFn = useServerFn(listUsers);
 
   const usersQ = useQuery({
@@ -184,6 +206,41 @@ export function BackupSettingsTab() {
     }
   };
 
+  const runSyncTimestampsOnly = async () => {
+    if (!parsedImport || !targetUserId) return;
+    const tests = parsedImport.tests ?? [];
+    if (!tests.length) {
+      setStatus({ kind: "err", text: "No tests found in this JSON file." });
+      return;
+    }
+    setImporting(true);
+    setStatus(null);
+    setImportProgress("Syncing exact test names & dates…");
+    try {
+      const res = await syncTsFn({
+        data: {
+          targetUserId,
+          qbankId: 1,
+          items: tests.map((t) => ({
+            name: t.test_name,
+            created_at: parseTimestamp(t.completed_at, t.test_name),
+            question_ids: t.question_ids ?? [],
+          })),
+        },
+      });
+      await qc.invalidateQueries({ queryKey: ["tests"] });
+      setStatus({
+        kind: "ok",
+        text: `Updated exact names & timestamps on ${res.updated} of ${res.total} tests (all other tests & attempts untouched).`,
+      });
+    } catch (e) {
+      setStatus({ kind: "err", text: `Timestamp sync failed: ${(e as Error).message}` });
+    } finally {
+      setImporting(false);
+      setImportProgress("");
+    }
+  };
+
   const runImport = async () => {
     if (!parsedImport || !targetUserId) return;
     setImporting(true);
@@ -222,7 +279,7 @@ export function BackupSettingsTab() {
                   question_ids: t.question_ids ?? [],
                   right_count: correct,
                   wrong_count: Math.max(0, total - correct),
-                  created_at: parseTimestamp(t.completed_at),
+                  created_at: parseTimestamp(t.completed_at, t.test_name),
                 };
               }),
             },
@@ -457,6 +514,15 @@ export function BackupSettingsTab() {
                 <Button onClick={runImport} disabled={importing || !targetUserId}>
                   {importing ? importProgress || "Importing…" : "Start Import"}
                 </Button>
+                {previewCounts.tests > 0 && (
+                  <Button
+                    variant="secondary"
+                    onClick={runSyncTimestampsOnly}
+                    disabled={importing || !targetUserId}
+                  >
+                    {importing ? importProgress || "Syncing…" : "Sync Names & Dates Only"}
+                  </Button>
+                )}
                 {previewCounts.highlights > 0 && (
                   <Button
                     variant="secondary"

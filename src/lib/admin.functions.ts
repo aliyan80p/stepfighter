@@ -1007,6 +1007,82 @@ export const importSolvedHistoryBatch = createServerFn({ method: "POST" })
     };
   });
 
+/**
+ * Safely sync ONLY `name` and `created_at` on already-imported tests for a user
+ * by matching each test's `question_ids` sequence — leaves attempts, bookmarks,
+ * notes, and all other tests (like AMBOSS / NBME) completely untouched.
+ */
+export const syncImportedTestTimestamps = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (d: {
+      targetUserId: string;
+      qbankId: number;
+      items: { name: string; created_at: string; question_ids: number[] }[];
+    }) => d,
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // Collect valid question IDs in this qbank so filtered question_ids match original import
+    const candidateIds = new Set<number>();
+    for (const item of data.items) for (const qid of item.question_ids ?? []) candidateIds.add(qid);
+    const validIds = new Set<number>();
+    const candArr = Array.from(candidateIds);
+    for (let i = 0; i < candArr.length; i += 500) {
+      const { data: qRows } = await supabaseAdmin
+        .from("questions")
+        .select("id")
+        .eq("qbank_id", data.qbankId)
+        .in("id", candArr.slice(i, i + 500));
+      for (const r of qRows ?? []) validIds.add(r.id as number);
+    }
+
+    const { data: existing, error } = await supabaseAdmin
+      .from("tests")
+      .select("id, question_ids")
+      .eq("user_id", data.targetUserId)
+      .eq("qbank_id", data.qbankId)
+      .limit(5000);
+    if (error) throw internalError(error);
+
+    const byExact = new Map<string, number[]>();
+    const bySorted = new Map<string, number[]>();
+    for (const row of existing ?? []) {
+      const qids = (row.question_ids as number[]) ?? [];
+      if (!qids.length) continue;
+      const exactKey = qids.join(",");
+      const sortedKey = [...qids].sort((a, b) => a - b).join(",");
+      const list1 = byExact.get(exactKey) ?? [];
+      list1.push(row.id as number);
+      byExact.set(exactKey, list1);
+      const list2 = bySorted.get(sortedKey) ?? [];
+      list2.push(row.id as number);
+      bySorted.set(sortedKey, list2);
+    }
+
+    const updatedIds = new Set<number>();
+    let updated = 0;
+    for (const item of data.items) {
+      const filteredQids = (item.question_ids ?? []).filter((id) => validIds.has(id));
+      if (!filteredQids.length) continue;
+      const exactKey = filteredQids.join(",");
+      const sortedKey = [...filteredQids].sort((a, b) => a - b).join(",");
+      const candidates = byExact.get(exactKey) ?? bySorted.get(sortedKey) ?? [];
+      const matchId = candidates.find((id) => !updatedIds.has(id));
+      if (matchId == null) continue;
+      updatedIds.add(matchId);
+      const { error: uErr } = await supabaseAdmin
+        .from("tests")
+        .update({ name: item.name, created_at: item.created_at })
+        .eq("id", matchId);
+      if (uErr) throw internalError(uErr);
+      updated++;
+    }
+    return { updated, total: data.items.length };
+  });
+
 const FIGHTER_HL_COLORS: Record<string, string> = {
   "1": "#fda4af",
   "2": "#fde047",
