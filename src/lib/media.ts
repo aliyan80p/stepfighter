@@ -71,7 +71,7 @@ type RewriteMediaOptions = {
 };
 
 function renderImage(url: string, alt: string): string {
-  return `<img src="${url}" alt="${escapeAttr(alt)}" class="qbank-inline-media" loading="lazy" decoding="async" />`;
+  return `<img src="${url}" alt="${escapeAttr(alt)}" class="qbank-inline-media" loading="eager" decoding="async" />`;
 }
 
 function withMediaAnchorClass(openTag: string): string {
@@ -222,6 +222,6 @@ export function rewriteMedia(html: string, options: RewriteMediaOptions = {}): s
     out = out.replace(/<!--QBM:\d+-->/g, "");
   }
 
-  out = out.replace(/<img\b(?![^>]*\bloading=)([^>]*)>/gi, '<img loading="lazy" decoding="async"$1>');
+  out = out.replace(/<img\b(?![^>]*\bloading=)([^>]*)>/gi, '<img loading="eager" decoding="async"$1>');
   return out;
 }

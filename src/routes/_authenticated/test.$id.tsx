@@ -1900,7 +1900,7 @@ function TestRunner() {
 
         {/* Content */}
         <div
-          className="sf-test-canvas flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain [overflow-anchor:none]"
+          className="sf-test-canvas flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain"
           ref={contentRef}
           onTouchStart={(e) => {
             if (e.touches.length !== 1) { swipeStartRef.current = null; return; }
@@ -1930,7 +1930,7 @@ function TestRunner() {
         >
           <div
             ref={splitGridRef}
-            className={`w-full mx-0 py-3 qbank-theme-${effectiveTheme} ${largeImages ? "qbank-large-images" : ""} ${(userSettings.splitExplanations && showAnswers && !!question.explanation) ? "qbank-split-mode" : ""} ${isExamUI ? "qbank-exam-stem" : ""}`}
+            className={`w-full mx-0 pt-3 pb-16 qbank-theme-${effectiveTheme} ${largeImages ? "qbank-large-images" : ""} ${(userSettings.splitExplanations && showAnswers && !!question.explanation) ? "qbank-split-mode" : ""} ${isExamUI ? "qbank-exam-stem" : ""}`}
             style={{
               fontSize,
               fontWeight,
@@ -1985,7 +1985,7 @@ function TestRunner() {
                         key={`${item.name}-${mediaIndex}-${mediaToken}`}
                         src={src}
                         alt="Exhibit"
-                        loading="lazy"
+                        loading="eager"
                         decoding="async"
                         onError={(e) => {
                           const img = e.currentTarget;

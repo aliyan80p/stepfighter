@@ -835,9 +835,6 @@ body { overscroll-behavior-y: none; }
      auto + max-width:100%. */
   .qbank-html table { width: auto; max-width: 100%; table-layout: auto; white-space: normal; word-break: normal; overflow-wrap: normal; hyphens: manual; }
   .qbank-html table td, .qbank-html table th { padding: 0.4rem 0.5rem; white-space: normal; word-break: keep-all; overflow-wrap: normal; hyphens: manual; font-size: inherit; }
-  /* Horizontal scroll (the "little slider") only kicks in when a table is
-     genuinely wider than the viewport. */
-  .qbank-html { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   /* Explanation inherits the user's Settings font-size on mobile too */
   .qbank-explanation { font-size: inherit; }
 }
