@@ -303,7 +303,12 @@ function ResultsTable({
                 const absIdx = sorted.findIndex((x) => x.id === r.id);
                 return (
                   <tr key={r.id} className="hover:bg-muted/30 transition-colors">
-                    <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground tabular-nums">#{r.id}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground tabular-nums">
+                      <div>#{r.id}</div>
+                      {r.title && /^Question\s*-\s*\d+$/i.test(r.title.trim()) && (
+                        <div className="text-[10.5px] text-primary/80 font-sans font-medium">{r.title.trim()}</div>
+                      )}
+                    </td>
                     <td className="px-4 py-2.5 font-medium">{r.subject || "—"}</td>
                     <td className="px-4 py-2.5 text-muted-foreground">{r.system || "—"}</td>
                     <td className="px-4 py-2.5 text-muted-foreground">{r.title || "—"}</td>
@@ -581,7 +586,10 @@ function QuestionModal({
               </button>
               <div className={isNbme ? "text-xs sm:text-sm leading-tight" : "px-2.5 py-1 rounded border border-white/25 bg-white/10 text-xs leading-tight"}>
                 <div className="font-semibold">Item {index + 1} of {total}</div>
-                <div className="text-[11px] text-white/80">Question Id: {r.id}</div>
+                <div className="text-[11px] text-white/80">
+                  Question Id: {r.id}
+                  {r.title && /^Question\s*-\s*\d+$/i.test(r.title.trim()) ? ` · ${r.title.trim()}` : ""}
+                </div>
               </div>
               {!isNbme && (
                 <button

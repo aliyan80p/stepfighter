@@ -1764,7 +1764,12 @@ function TestRunnerInner({ id }: { id: string }) {
               <div className="text-[11.5px] sm:text-[12.5px] font-medium">Item: {idx + 1} of {total}</div>
               {isExamUI
                 ? <div className="hidden sm:block text-[11.5px] text-white/90">Block: 1 of 1</div>
-                : <div className="hidden sm:block text-[11px] text-white/85">Question Id: {question.id}</div>}
+                : (
+                  <div className="hidden sm:block text-[11px] text-white/85">
+                    Question Id: {question.id}
+                    {question.title && /^Question\s*-\s*\d+$/i.test(question.title.trim()) ? ` · ${question.title.trim()}` : ""}
+                  </div>
+                )}
             </div>
             {(data?.test as { name?: string | null } | undefined)?.name && (
               <span className="hidden md:inline text-[12px] text-white/90 font-normal truncate max-w-[180px]">
@@ -1822,7 +1827,10 @@ function TestRunnerInner({ id }: { id: string }) {
             </button>
             <div className="border border-white/55 rounded-[2px] px-2.5 py-0.5 text-[11px] sm:text-[12px] leading-tight shrink-0">
               <div className="font-semibold">Item: {idx + 1} of {total}</div>
-              <div className="hidden sm:block text-[10.5px] text-white/85">Question Id: {question.id}</div>
+              <div className="hidden sm:block text-[10.5px] text-white/85">
+                Question Id: {question.id}
+                {question.title && /^Question\s*-\s*\d+$/i.test(question.title.trim()) ? ` · ${question.title.trim()}` : ""}
+              </div>
             </div>
             <button
               type="button"

@@ -915,21 +915,30 @@ export const searchQuestions = createServerFn({ method: "POST" })
 
     let rows: any[] = [];
     if (isPureIds) {
-      // ID lookups first try the active qbank; if nothing matches, fall back
-      // across any qbank the user can read via RLS so IDs from sibling banks
-      // still resolve.
-      const { data: r } = await supabase
-        .from("questions")
-        .select("id,title,question,explanation,correct_answer,subject_id,system_id,qbank_id,ppl_taken,corr_taken")
-        .eq("qbank_id", qbankId)
-        .in("id", idTokens.slice(0, LIMIT));
-      rows = r ?? [];
+      // ID lookups match BOTH direct numeric `questions.id` AND `title = "Question - <id>"`
+      // (used by Step 1 AMBOSS / NBME / CMS). First try the active qbank; if nothing matches,
+      // fall back across any qbank the user can read via RLS so sibling bank IDs still resolve.
+      const sliceIds = idTokens.slice(0, LIMIT);
+      const qDashTitles = sliceIds.map((n) => `Question - ${n}`);
+      const cols = "id,title,question,explanation,correct_answer,subject_id,system_id,qbank_id,ppl_taken,corr_taken";
+      const [{ data: byId }, { data: byTitle }] = await Promise.all([
+        supabase.from("questions").select(cols).eq("qbank_id", qbankId).in("id", sliceIds),
+        supabase.from("questions").select(cols).eq("qbank_id", qbankId).in("title", qDashTitles),
+      ]);
+      const merged = new Map<string, any>();
+      for (const row of [...(byId ?? []), ...(byTitle ?? [])]) {
+        merged.set(`${row.qbank_id}:${row.id}`, row);
+      }
+      rows = Array.from(merged.values());
       if (rows.length === 0) {
-        const { data: r2 } = await supabase
-          .from("questions")
-          .select("id,title,question,explanation,correct_answer,subject_id,system_id,qbank_id,ppl_taken,corr_taken")
-          .in("id", idTokens.slice(0, LIMIT));
-        rows = r2 ?? [];
+        const [{ data: byId2 }, { data: byTitle2 }] = await Promise.all([
+          supabase.from("questions").select(cols).in("id", sliceIds),
+          supabase.from("questions").select(cols).in("title", qDashTitles),
+        ]);
+        for (const row of [...(byId2 ?? []), ...(byTitle2 ?? [])]) {
+          merged.set(`${row.qbank_id}:${row.id}`, row);
+        }
+        rows = Array.from(merged.values());
       }
     } else {
       const like = `%${q.replace(/[%_]/g, (m) => "\\" + m)}%`;
