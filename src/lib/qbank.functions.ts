@@ -449,20 +449,26 @@ export const createCustomTest = createServerFn({ method: "POST" })
     const qDashTitles = uniq.map((n) => `Question - ${n}`);
     const [{ data: foundById, error }, { data: foundByTitle, error: errTitle }] = await Promise.all([
       supabase.from("questions").select("id").eq("qbank_id", data.qbankId).in("id", uniq),
-      supabase.from("questions").select("id,title").eq("qbank_id", data.qbankId).in("title", qDashTitles),
+      supabase.from("questions").select("id,title,source").eq("qbank_id", data.qbankId).in("title", qDashTitles),
     ]);
     if (error) throw error;
     if (errTitle) throw errTitle;
     const directSet = new Set((foundById ?? []).map((r: any) => r.id as number));
-    const titleToDbId = new Map<number, number>();
+    const srcRank = (s: string | null | undefined) =>
+      s === "AMB_main" ? 0 : s?.startsWith("AMB_HY") ? 1 : 2;
+    const titleToDbId = new Map<number, { id: number; rank: number }>();
     for (const r of foundByTitle ?? []) {
       const m = String((r as any).title ?? "").trim().match(/^Question\s*-\s*(\d+)$/i);
-      if (m) titleToDbId.set(Number(m[1]), (r as any).id as number);
+      if (!m) continue;
+      const num = Number(m[1]);
+      const rank = srcRank((r as any).source);
+      const prev = titleToDbId.get(num);
+      if (!prev || rank < prev.rank) titleToDbId.set(num, { id: (r as any).id as number, rank });
     }
     const ordered: number[] = [];
     const seen = new Set<number>();
     for (const inputId of uniq) {
-      const resolved = directSet.has(inputId) ? inputId : titleToDbId.get(inputId);
+      const resolved = directSet.has(inputId) ? inputId : titleToDbId.get(inputId)?.id;
       if (resolved != null && !seen.has(resolved)) {
         seen.add(resolved);
         ordered.push(resolved);
