@@ -71,22 +71,21 @@ function TestsList() {
   }, [data]);
 
   const availableSources = useMemo(() => {
-    const order = ["UWorld", "AMBOSS", "AMBOSS HY", "CMS", "NBME", "UWSA"];
+    const baseOrder =
+      qbankId === 3
+        ? ["UWorld", "UWSA"]
+        : qbankId === 2
+          ? ["UWorld", "AMBOSS", "AMBOSS HY", "NBME", "UWSA"]
+          : ["UWorld", "AMBOSS", "AMBOSS HY", "CMS", "NBME", "UWSA"];
     const counts = new Map<string, number>();
+    for (const s of baseOrder) counts.set(s, 0);
     for (const r of rows) {
       for (const s of (((r as any).sources ?? []) as string[])) {
         counts.set(s, (counts.get(s) ?? 0) + 1);
       }
     }
-    return Array.from(counts.entries()).sort((a, b) => {
-      const ia = order.indexOf(a[0]);
-      const ib = order.indexOf(b[0]);
-      if (ia !== -1 && ib !== -1) return ia - ib;
-      if (ia !== -1) return -1;
-      if (ib !== -1) return 1;
-      return a[0].localeCompare(b[0]);
-    });
-  }, [rows]);
+    return Array.from(counts.entries());
+  }, [rows, qbankId]);
 
   const filtered = useMemo(() => {
     let out = rows;
@@ -213,6 +212,19 @@ function TestsList() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
+          <Select value={sourceFilter} onValueChange={setSourceFilter}>
+            <SelectTrigger className="w-[140px] h-8 text-xs">
+              <SelectValue placeholder="All QBanks" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All QBanks ({rows.length})</SelectItem>
+              {availableSources.map(([src, count]) => (
+                <SelectItem key={src} value={src}>
+                  {src} ({count})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Select value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))}>
             <SelectTrigger className="w-[82px] h-8 text-xs">
               <SelectValue />
@@ -225,42 +237,6 @@ function TestsList() {
           </Select>
         </div>
       </div>
-
-      {/* QBank Source Filter Bar */}
-      {availableSources.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mr-1">
-            QBank:
-          </span>
-          <button
-            type="button"
-            onClick={() => setSourceFilter("all")}
-            className={cn(
-              "px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors",
-              sourceFilter === "all"
-                ? "bg-primary text-primary-foreground border-primary"
-                : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-accent/50",
-            )}
-          >
-            All ({rows.length})
-          </button>
-          {availableSources.map(([src, count]) => (
-            <button
-              key={src}
-              type="button"
-              onClick={() => setSourceFilter((cur) => (cur === src ? "all" : src))}
-              className={cn(
-                "px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors",
-                sourceFilter === src
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-accent/50",
-              )}
-            >
-              {src} ({count})
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Data Table */}
       <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
