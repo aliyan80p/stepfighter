@@ -313,7 +313,7 @@ function buildTopicGrouped(
 }
 
 export function TestAnalysisPane({ testId, embedded = false }: { testId: number; embedded?: boolean }) {
-  const [breakdownView, setBreakdownView] = useState<"system" | "subject" | "topic">("system");
+  const [breakdownView, setBreakdownView] = useState<"subject" | "system" | "topic">("subject");
   const [sortBy, setSortBy] = useState<"weakest" | "strongest" | "most" | "name">("weakest");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
@@ -465,10 +465,10 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
     };
   }, [data]);
 
-  // If switching to a test without topics while on "topic", fall back to "system"
+  // If switching to a test without topics while on "topic", fall back to "subject"
   useEffect(() => {
     if (computed && !computed.hasTopics && breakdownView === "topic") {
-      setBreakdownView("system");
+      setBreakdownView("subject");
     }
   }, [computed, breakdownView]);
 
@@ -838,12 +838,12 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* System / Subject / Topic toggle */}
+            {/* Subject / System / Topic toggle */}
             <div className="inline-flex bg-background border border-border rounded-lg p-0.5">
               {(
                 [
-                  { id: "system", label: "By System" },
                   { id: "subject", label: "By Subject" },
+                  { id: "system", label: "By System" },
                   ...(computed.hasTopics ? [{ id: "topic", label: "By Topic" }] : []),
                 ] as const
               ).map((mode) => (
