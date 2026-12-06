@@ -209,10 +209,22 @@ function AssessmentsPage() {
     });
     if (!ok) return;
     try {
-      await resetFn({ data: { qbankId: current.qbankId, source: current.source } });
+      const res = await resetFn({ data: { qbankId: current.qbankId, source: current.source } });
+      if (typeof window !== "undefined") {
+        const idsToClear = new Set<number>([
+          ...blocks.flatMap((b) => b.questionIds ?? []),
+          ...((res as any)?.questionIds ?? []),
+        ]);
+        for (const qid of idsToClear) {
+          try { window.localStorage.removeItem(`qbank-hl-${qid}`); } catch {}
+        }
+      }
       if (assessmentId) unlockAssessmentFull(assessmentId);
       toast.success("Assessment reset");
       qc.invalidateQueries({ queryKey: ["assessment-blocks", current.qbankId, current.source] });
+      qc.invalidateQueries({ queryKey: ["tests"] });
+      qc.invalidateQueries({ queryKey: ["assessment-report"] });
+      qc.invalidateQueries({ queryKey: ["assessment-report-blocks"] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Reset failed");
     }

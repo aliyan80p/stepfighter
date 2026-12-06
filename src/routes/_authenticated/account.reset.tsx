@@ -59,6 +59,18 @@ function ResetPage() {
     setBusy(true);
     try {
       await resetFn({ data: { qbankId: course.id } });
+      if (typeof window !== "undefined") {
+        const slug = course.id === 2 ? "step1" : course.id === 3 ? "step3" : "step2";
+        try {
+          for (let i = window.localStorage.length - 1; i >= 0; i--) {
+            const k = window.localStorage.key(i);
+            if (!k) continue;
+            if (k.startsWith("qbank-hl-") || k.startsWith(`sf:sa:locked-full:${slug}:`)) {
+              window.localStorage.removeItem(k);
+            }
+          }
+        } catch {}
+      }
       await qc.invalidateQueries();
       toast.success(`${course.name} has been reset`);
     } catch (e) {

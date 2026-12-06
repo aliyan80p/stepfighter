@@ -1056,15 +1056,33 @@ export const resetAssessment = createServerFn({ method: "POST" })
     const { data: tests } = await supabase
       .from("tests").select("id,question_ids")
       .eq("user_id", userId).eq("qbank_id", data.qbankId).like("name", `${namePrefix}%`);
+    const { data: srcQs } = await supabase
+      .from("questions").select("id")
+      .eq("qbank_id", data.qbankId).eq("source", data.source);
     const testIds = (tests ?? []).map((t: any) => t.id);
-    const qIds = Array.from(new Set((tests ?? []).flatMap((t: any) => t.question_ids ?? []))) as number[];
+    const qIds = Array.from(
+      new Set([
+        ...(tests ?? []).flatMap((t: any) => t.question_ids ?? []),
+        ...(srcQs ?? []).map((q: any) => q.id),
+      ]),
+    ) as number[];
     if (qIds.length) {
-      await supabase.from("attempts").delete().eq("user_id", userId).eq("qbank_id", data.qbankId).in("question_id", qIds);
+      await Promise.all([
+        supabase.from("attempts").delete().eq("user_id", userId).eq("qbank_id", data.qbankId).in("question_id", qIds),
+        (supabase as any)
+          .from("question_highlights")
+          .delete()
+          .eq("user_id", userId)
+          .eq("qbank_id", data.qbankId)
+          .in("question_id", qIds)
+          .then(() => null)
+          .catch(() => null),
+      ]);
     }
     if (testIds.length) {
       await supabase.from("tests").delete().in("id", testIds);
     }
-    return { ok: true, deleted: testIds.length };
+    return { ok: true, deleted: testIds.length, questionIds: qIds };
   });
 
 export const RESET_LIMIT_PER_QBANK = 5;
@@ -1120,6 +1138,13 @@ export const resetQbank = createServerFn({ method: "POST" })
       supabase.from("attempts").delete().eq("user_id", userId).eq("qbank_id", qbankId),
       supabase.from("tests").delete().eq("user_id", userId).eq("qbank_id", qbankId),
       supabase.from("bookmarks").delete().eq("user_id", userId).eq("qbank_id", qbankId),
+      (supabase as any)
+        .from("question_highlights")
+        .delete()
+        .eq("user_id", userId)
+        .eq("qbank_id", qbankId)
+        .then(() => null)
+        .catch(() => null),
     ]);
     const err = attempts.error || tests.error || bookmarks.error;
     if (err) throw err;
