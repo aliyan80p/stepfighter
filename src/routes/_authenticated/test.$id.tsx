@@ -644,7 +644,12 @@ function TestRunner() {
   const priorAttempt = question ? data!.attemptsByQ[question.id] : undefined;
   const isPractice = data?.test.mode === "practice";
   const isRealExam = data?.test.mode === "test";
-  const isReview = !!data?.test.done;
+  const locallyFinished =
+    typeof window !== "undefined" &&
+    (() => {
+      try { return window.sessionStorage.getItem(`sf:test-done:${id}`) === "1"; } catch { return false; }
+    })();
+  const isReview = !!data?.test.done || locallyFinished;
   const isSelfAssessment = !isReview && /\bBlock #\d+$/i.test(String((data?.test as { name?: string | null } | undefined)?.name ?? ""));
   const isExamUI = isSelfAssessment;
   const tutorIface: TutorInterfaceStyle = userSettings.tutorInterface === "nbme-fred" ? "nbme-fred" : "uworld";
@@ -701,6 +706,16 @@ function TestRunner() {
       preloaded.length = 0;
     };
   }, [idx, data?.questions, data?.qbankId, mediaToken]);
+
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        qc.invalidateQueries({ queryKey: ["test", testId] });
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [qc, testId]);
 
   // Clamp restored idx once data loads (in case it exceeds range)
   useEffect(() => {
@@ -1081,6 +1096,7 @@ function TestRunner() {
       qc.setQueryData(["test", testId], finishedData);
     }
     try {
+      window.sessionStorage.setItem(`sf:test-done:${id}`, "1");
       window.localStorage.removeItem(`test:${id}:idx`);
       window.localStorage.removeItem(`test:${id}:tutorMode`);
       window.localStorage.removeItem(`test:${id}:timedMode`);
