@@ -1737,8 +1737,8 @@ function TestRunner() {
             </button>
             <button
               type="button"
-              onClick={() => goToQuestion(idx + 1)}
-              disabled={idx >= total - 1}
+              onClick={() => (!isReview && !tutorMode ? proceedExam() : goToQuestion(idx + 1))}
+              disabled={idx >= total - 1 && (isReview || tutorMode)}
               title="Next"
               className="flex flex-col items-center justify-center px-1.5 text-white/95 hover:text-white disabled:opacity-45 leading-tight"
             >
@@ -1809,8 +1809,8 @@ function TestRunner() {
             </span>
             <button
               type="button"
-              onClick={() => goToQuestion(idx + 1)}
-              disabled={idx >= total - 1}
+              onClick={() => (!isReview && !tutorMode ? proceedExam() : goToQuestion(idx + 1))}
+              disabled={idx >= total - 1 && (isReview || tutorMode)}
               title="Next"
               className="flex flex-col items-center justify-center px-1 text-white/95 hover:text-white disabled:opacity-40 leading-tight"
             >
@@ -2128,7 +2128,13 @@ function TestRunner() {
                     key={a.id}
                     onClick={(e) => {
                       if (isReview || (submitted && showAnswers) || selectionInsideAnswer(e.currentTarget)) return;
-                      if (isStruck) { toggleStruck(); return; }
+                      if (isStruck) {
+                        setStruck((prev) => {
+                          const next = new Set(prev);
+                          next.delete(i);
+                          return next;
+                        });
+                      }
                       selectAnswer(i);
                     }}
                     onKeyDown={(e) => {
@@ -2165,6 +2171,12 @@ function TestRunner() {
                         <span
                           data-hlkey={`a${i}`}
                           className="qbank-html qbank-light inline"
+                          onClick={(e) => {
+                            if (isReview || (submitted && showAnswers) || selectionInsideAnswer(e.currentTarget)) return;
+                            e.stopPropagation();
+                            toggleStruck();
+                          }}
+                          title={!showAnswers && !isReview ? (isStruck ? "Click to remove strikethrough" : "Click text to cross out choice") : undefined}
                           style={isStruck && !showAnswers ? { textDecoration: "line-through", textDecorationThickness: "2px", opacity: 0.55 } : undefined}
                           dangerouslySetInnerHTML={{ __html: answerHtmlFor(`a${i}`, letter, a.answer_text) }}
                         />

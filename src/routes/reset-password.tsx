@@ -11,10 +11,10 @@ import logoAsset from "@/assets/stepfighter-logo.png.asset.json";
 export const Route = createFileRoute("/reset-password")({
   head: () => ({
     meta: [
-      { title: "Reset password — StepFighter" },
-      { name: "description", content: "Set a new password for your StepFighter account." },
-      { property: "og:title", content: "Reset password — StepFighter" },
-      { property: "og:description", content: "Set a new password for your StepFighter account." },
+      { title: "Reset password — USMLE QBank" },
+      { name: "description", content: "Set a new password for your USMLE QBank account." },
+      { property: "og:title", content: "Reset password — USMLE QBank" },
+      { property: "og:description", content: "Set a new password for your USMLE QBank account." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -217,8 +217,8 @@ function ResetPasswordPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
       <div className="w-full max-w-md">
         <Link to="/" className="mb-6 flex flex-col items-center gap-2">
-          <img src={logoAsset.url} alt="StepFighter" className="h-14 w-14 object-contain" />
-          <span className="text-lg font-bold text-primary">StepFighter</span>
+          <img src={logoAsset.url} alt="USMLE QBank" className="h-14 w-14 object-contain" />
+          <span className="text-lg font-bold text-primary">USMLE QBank</span>
         </Link>
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           <div className="h-1 bg-primary" />

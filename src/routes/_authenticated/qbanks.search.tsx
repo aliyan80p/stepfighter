@@ -776,7 +776,7 @@ function QuestionModal({
             <div className="font-semibold tracking-wide opacity-80">
               {isNbme ? "NBME Interface" : "UWorld Interface"}
             </div>
-            <div className="font-semibold tracking-wide hidden md:block">StepFighter</div>
+            <div className="font-semibold tracking-wide hidden md:block">USMLE QBank</div>
             <div className="flex items-center gap-2">
               {!isNbme && (
                 <>

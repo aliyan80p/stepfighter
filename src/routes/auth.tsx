@@ -24,8 +24,8 @@ export const Route = createFileRoute("/auth")({
   },
   head: () => ({
     meta: [
-      { title: "Sign in — StepFighter" },
-      { name: "description", content: "Sign in to StepFighter." },
+      { title: "Sign in — USMLE QBank" },
+      { name: "description", content: "Sign in to USMLE QBank." },
     ],
   }),
   validateSearch: z.object({ mode: z.enum(["signin", "signup", "forgot"]).optional() }),
@@ -152,8 +152,8 @@ function AuthPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
       <div className="w-full max-w-md">
         <Link to="/" className="flex flex-col items-center mb-6 gap-2">
-          <img src={logoAsset.url} alt="StepFighter" className="h-14 w-14 object-contain" />
-          <span className="text-lg font-bold text-primary">StepFighter</span>
+          <img src={logoAsset.url} alt="USMLE QBank" className="h-14 w-14 object-contain" />
+          <span className="text-lg font-bold text-primary">USMLE QBank</span>
         </Link>
 
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">

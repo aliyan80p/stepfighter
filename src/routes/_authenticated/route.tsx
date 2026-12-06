@@ -332,10 +332,10 @@ function AuthedLayout() {
         <div className="flex items-center justify-between px-4 h-14 border-b border-sidebar-border">
           <Link to="/dashboard" className="flex items-center gap-2.5 group" onClick={closeAfterNav}>
             <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-primary to-sky-400 p-0.5 shadow-sm ring-1 ring-white/20 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
-              <img src={logoAsset.url} alt="StepFighter" className="h-full w-full object-contain rounded-[6px] bg-white/95 p-0.5" />
+              <img src={logoAsset.url} alt="USMLE QBank" className="h-full w-full object-contain rounded-[6px] bg-white/95 p-0.5" />
             </div>
             <div className="leading-tight">
-              <span className="font-bold tracking-tight block text-sm">StepFighter</span>
+              <span className="font-bold tracking-tight block text-sm">USMLE QBank</span>
               <span className="text-[10px] text-sidebar-foreground/60 font-medium">USMLE QBank</span>
             </div>
           </Link>

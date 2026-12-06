@@ -1,6 +1,6 @@
 // Site-wide brand + course catalog. Update WhatsApp/email + prices here.
 export const SITE = {
-  brand: "StepFighter",
+  brand: "USMLE QBank",
   tagline: "Sharper prep. Sharper score.",
   whatsapp: "19297947081", // intl format, no +
   email: "support@stepfighter.com",
@@ -76,7 +76,7 @@ export const COURSES: Course[] = [
     id: "combo",
     name: "All-Steps Combo",
     short: "Combo",
-    blurb: "Every question, every form, every Step — the full StepFighter library in one subscription.",
+    blurb: "Every question, every form, every Step — the full USMLE QBank library in one subscription.",
     tagline: "Full library",
     extras: ["Step 1 + Step 2 CK + Step 3 — full access", ...PLAN_FEATURES],
     price: { "6mo": { usd: 60 }, "12mo": { usd: 99 } },

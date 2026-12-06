@@ -1,6 +1,6 @@
 {
-  "name": "IMD QBank — USMLE Practice",
-  "short_name": "IMD QBank",
+  "name": "USMLE Step 1, 2 & 3 QBank",
+  "short_name": "USMLE QBank",
   "description": "USMLE Step 1, 2 & 3 question bank with practice and test modes.",
   "start_url": "/",
   "scope": "/",

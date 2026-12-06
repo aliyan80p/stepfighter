@@ -5,10 +5,10 @@ export const Route = createFileRoute("/_authenticated/amboss-library")({
   component: AmbossLibrary,
   head: () => ({
     meta: [
-      { title: "Amboss Library — StepFighter" },
-      { name: "description", content: "Read 7,500+ Amboss medical library articles inside StepFighter." },
-      { property: "og:title", content: "Amboss Library — StepFighter" },
-      { property: "og:description", content: "Read 7,500+ Amboss medical library articles inside StepFighter." },
+      { title: "Amboss Library — USMLE QBank" },
+      { name: "description", content: "Read 7,500+ Amboss medical library articles inside USMLE QBank." },
+      { property: "og:title", content: "Amboss Library — USMLE QBank" },
+      { property: "og:description", content: "Read 7,500+ Amboss medical library articles inside USMLE QBank." },
     ],
   }),
 });

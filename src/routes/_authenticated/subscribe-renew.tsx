@@ -11,8 +11,8 @@ export const Route = createFileRoute("/_authenticated/subscribe-renew")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Subscribe or Renew — StepFighter" },
-      { name: "description", content: "Renew your StepFighter QBank subscription or add access to another USMLE Step." },
+      { title: "Subscribe or Renew — USMLE QBank" },
+      { name: "description", content: "Renew your USMLE QBank subscription or add access to another USMLE Step." },
     ],
   }),
   component: SubscribeRenewPage,
@@ -90,7 +90,7 @@ function SubscribeRenewPage() {
     if (!modal) return "";
     const price = modal.course.price[duration].usd;
     return [
-      `Hello StepFighter — I'd like to ${modal.mode === "renew" ? "renew" : "subscribe to"} the ${modal.course.name} QBank.`,
+      `Hello USMLE QBank — I'd like to ${modal.mode === "renew" ? "renew" : "subscribe to"} the ${modal.course.name} QBank.`,
       "",
       `Plan: ${modal.course.name} — ${durationLabel[duration]} ($${price} USD)`,
       `Name: ${form.name || "—"}`,

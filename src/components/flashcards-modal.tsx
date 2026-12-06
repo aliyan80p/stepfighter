@@ -1,14 +1,58 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, X, Trash2, Maximize2 } from "lucide-react";
+import { Plus, Search, X, Trash2, Maximize2, Minimize2, GripHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { listFlashcards, createFlashcard, deleteFlashcard } from "@/lib/flashcards.functions";
 import { listDecks, createDeck } from "@/lib/decks.functions";
 import { RichEditor } from "@/components/flashcards/rich-editor";
 
 const DEFAULT_DECK_KEY = "flashcards.defaultDeckId";
+const MODAL_RECT_KEY = "sf:flashcards-modal:rect";
 const MAX_CHARS = 3000;
+
+type WindowRect = { x: number; y: number; w: number; h: number };
+
+function clampRect(r: WindowRect): WindowRect {
+  if (typeof window === "undefined") return r;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const minW = Math.min(340, vw - 16);
+  const minH = Math.min(320, vh - 16);
+  const w = Math.max(minW, Math.min(r.w, vw - 16));
+  const h = Math.max(minH, Math.min(r.h, vh - 16));
+  const x = Math.max(8, Math.min(r.x, vw - w - 8));
+  const y = Math.max(8, Math.min(r.y, vh - h - 8));
+  return { x, y, w, h };
+}
+
+function getInitialRect(): WindowRect {
+  if (typeof window === "undefined") return { x: 80, y: 60, w: 720, h: 560 };
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const defW = Math.min(820, vw - 32);
+  const defH = Math.min(Math.round(vh * 0.78), 640);
+  const fallback: WindowRect = {
+    x: Math.round((vw - defW) / 2),
+    y: Math.round((vh - defH) / 2),
+    w: defW,
+    h: defH,
+  };
+  try {
+    const raw = window.localStorage.getItem(MODAL_RECT_KEY);
+    if (!raw) return clampRect(fallback);
+    const parsed = JSON.parse(raw);
+    if (
+      typeof parsed?.x === "number" &&
+      typeof parsed?.y === "number" &&
+      typeof parsed?.w === "number" &&
+      typeof parsed?.h === "number"
+    ) {
+      return clampRect(parsed);
+    }
+  } catch {}
+  return clampRect(fallback);
+}
 
 const stripHtml = (html: string) => {
   if (typeof window === "undefined") return html.replace(/<[^>]+>/g, "");
@@ -40,6 +84,13 @@ export function FlashcardsModal({ open, onClose, qbankId, questionId }: Props) {
   const [tagsInput, setTagsInput] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [maximized, setMaximized] = useState(false);
+  const [rect, setRect] = useState<WindowRect>(() => getInitialRect());
+  const dragRef = useRef<{
+    mode: "move" | "e" | "w" | "s" | "se";
+    startX: number;
+    startY: number;
+    orig: WindowRect;
+  } | null>(null);
   const [deckId, setDeckId] = useState<string>("");
   const [newDeckName, setNewDeckName] = useState("");
   const [showNewDeck, setShowNewDeck] = useState(false);
@@ -64,6 +115,58 @@ export function FlashcardsModal({ open, onClose, qbankId, questionId }: Props) {
     if (saved && decks.some((d: any) => d.id === saved)) setDeckId(saved);
     else if (decks[0]) setDeckId(decks[0].id);
   }, [open, decks.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    setRect((prev) => clampRect(prev));
+    const onWinResize = () => setRect((prev) => clampRect(prev));
+    window.addEventListener("resize", onWinResize);
+    return () => window.removeEventListener("resize", onWinResize);
+  }, [open]);
+
+  const startAdjust = (mode: "move" | "e" | "w" | "s" | "se") => (e: React.PointerEvent) => {
+    if (maximized) return;
+    if ((e.target as HTMLElement).closest("button, input, textarea, select")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragRef.current = { mode, startX: e.clientX, startY: e.clientY, orig: rect };
+    let latest = rect;
+    const onMove = (ev: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const dx = ev.clientX - d.startX;
+      const dy = ev.clientY - d.startY;
+      const next: WindowRect = { ...d.orig };
+      if (d.mode === "move") {
+        next.x = d.orig.x + dx;
+        next.y = d.orig.y + dy;
+      } else {
+        if (d.mode === "e" || d.mode === "se") {
+          next.w = d.orig.w + dx;
+        }
+        if (d.mode === "w") {
+          const vw = window.innerWidth;
+          const minW = Math.min(340, vw - 16);
+          const newW = Math.max(minW, Math.min(d.orig.w - dx, d.orig.x + d.orig.w - 8));
+          next.x = d.orig.x + (d.orig.w - newW);
+          next.w = newW;
+        }
+        if (d.mode === "s" || d.mode === "se") {
+          next.h = d.orig.h + dy;
+        }
+      }
+      latest = clampRect(next);
+      setRect(latest);
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      try { window.localStorage.setItem(MODAL_RECT_KEY, JSON.stringify(latest)); } catch {}
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
 
   if (!open) return null;
 
@@ -112,20 +215,43 @@ export function FlashcardsModal({ open, onClose, qbankId, questionId }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[100] pointer-events-none">
       <div
-        className={`bg-white rounded-lg shadow-xl flex flex-col overflow-hidden ${maximized ? "w-full h-full" : "w-full max-w-5xl max-h-[85vh]"}`}
+        className={`pointer-events-auto relative bg-white border border-slate-300 shadow-2xl flex flex-col overflow-hidden ${
+          maximized ? "fixed inset-2 rounded-lg" : "fixed rounded-lg"
+        }`}
+        style={
+          maximized
+            ? undefined
+            : { left: rect.x, top: rect.y, width: rect.w, height: rect.h }
+        }
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b bg-slate-50">
+        <div
+          onPointerDown={startAdjust("move")}
+          className={`flex items-center justify-between px-4 py-2.5 border-b bg-slate-50 select-none ${
+            maximized ? "" : "cursor-move"
+          }`}
+          title={maximized ? undefined : "Drag to move window"}
+        >
           <div className="flex items-center gap-2 font-semibold text-slate-800">
+            <GripHorizontal className="h-4 w-4 text-slate-400" />
             <span className="text-blue-600">⚡</span> Flashcards
           </div>
-          <div className="flex items-center gap-2">
-            <button onClick={() => setMaximized(v => !v)} className="p-1.5 hover:bg-slate-200 rounded" title="Maximize">
-              <Maximize2 className="h-4 w-4 text-slate-600" />
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setMaximized((v) => !v)}
+              className="p-1.5 hover:bg-slate-200 rounded"
+              title={maximized ? "Restore size" : "Maximize"}
+            >
+              {maximized ? (
+                <Minimize2 className="h-4 w-4 text-slate-600" />
+              ) : (
+                <Maximize2 className="h-4 w-4 text-slate-600" />
+              )}
             </button>
-            <button onClick={onClose} className="p-1.5 hover:bg-slate-200 rounded" title="Close">
+            <button type="button" onClick={onClose} className="p-1.5 hover:bg-slate-200 rounded" title="Close">
               <X className="h-4 w-4 text-slate-600" />
             </button>
           </div>
@@ -292,6 +418,34 @@ export function FlashcardsModal({ open, onClose, qbankId, questionId }: Props) {
             </div>
           );
         })()}
+        {!maximized && (
+          <>
+            <div
+              onPointerDown={startAdjust("e")}
+              className="absolute top-10 bottom-3 right-0 w-1.5 cursor-ew-resize"
+              aria-hidden="true"
+            />
+            <div
+              onPointerDown={startAdjust("w")}
+              className="absolute top-10 bottom-3 left-0 w-1.5 cursor-ew-resize"
+              aria-hidden="true"
+            />
+            <div
+              onPointerDown={startAdjust("s")}
+              className="absolute bottom-0 left-3 right-3 h-1.5 cursor-ns-resize"
+              aria-hidden="true"
+            />
+            <div
+              onPointerDown={startAdjust("se")}
+              title="Drag to resize"
+              className="absolute bottom-0 right-0 h-4 w-4 cursor-nwse-resize flex items-end justify-end p-0.5 text-slate-400 hover:text-slate-600"
+            >
+              <svg viewBox="0 0 10 10" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.4">
+                <path d="M9 1L1 9M9 5L5 9" />
+              </svg>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

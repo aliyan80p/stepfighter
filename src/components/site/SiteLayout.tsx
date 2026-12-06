@@ -16,9 +16,9 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       <header className="border-b border-slate-200 bg-white sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2">
-            <img src={logoAsset.url} alt="StepFighter logo" className="h-10 w-10 object-contain" />
+            <img src={logoAsset.url} alt="USMLE QBank logo" className="h-10 w-10 object-contain" />
             <div>
-              <div className="text-[#1a4b7c] font-bold text-lg leading-none">StepFighter</div>
+              <div className="text-[#1a4b7c] font-bold text-lg leading-none">USMLE QBank</div>
             </div>
 
           </Link>
@@ -59,15 +59,15 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         <div className="max-w-7xl mx-auto px-4 py-14 grid grid-cols-1 md:grid-cols-4 gap-10">
           <div className="md:col-span-2">
             <div className="flex items-center gap-2 mb-4">
-              <img src={logoAsset.url} alt="StepFighter logo" className="h-10 w-10 object-contain bg-white/95 rounded-md p-0.5" />
-              <span className="text-white font-bold text-lg">StepFighter</span>
+              <img src={logoAsset.url} alt="USMLE QBank logo" className="h-10 w-10 object-contain bg-white/95 rounded-md p-0.5" />
+              <span className="text-white font-bold text-lg">USMLE QBank</span>
             </div>
             <p className="text-sm text-slate-400 max-w-md leading-relaxed">
               A high-yield medical board prep platform for IMGs and medical students worldwide.
               Board-style questions across Step 1, Step 2 CK, and Step 3 with NBME-style self-assessments.
             </p>
             <div className="mt-6 flex gap-3">
-              <a href={waLink("Hi, I'd like to know more about StepFighter plans.")} target="_blank" rel="noreferrer"
+              <a href={waLink("Hi, I'd like to know more about USMLE QBank plans.")} target="_blank" rel="noreferrer"
                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#25D366] text-white text-sm font-bold rounded-md hover:opacity-90">
                 <MessageCircle className="h-4 w-4" /> WhatsApp Us
               </a>
@@ -95,7 +95,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         </div>
         <div className="border-t border-white/10">
           <div className="max-w-7xl mx-auto px-4 py-5 text-xs text-slate-400 text-center md:text-left">
-            <span>© {new Date().getFullYear()} StepFighter. All rights reserved.</span>
+            <span>© {new Date().getFullYear()} USMLE QBank. All rights reserved.</span>
           </div>
         </div>
       </footer>

@@ -17,7 +17,7 @@ export const Route = createFileRoute("/")({
     throw redirect({ to: until > Date.now() ? "/dashboard" : "/verify-2fa" });
   },
   head: () => ({
-    meta: [{ title: "StepFighter" }],
+    meta: [{ title: "USMLE QBank" }],
   }),
   component: () => null,
 });

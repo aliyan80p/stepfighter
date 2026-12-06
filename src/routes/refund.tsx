@@ -5,10 +5,10 @@ import { SITE, waLink } from "@/lib/site";
 export const Route = createFileRoute("/refund")({
   head: () => ({
     meta: [
-      { title: "Refund Policy — StepFighter" },
-      { name: "description", content: "StepFighter refund policy for digital subscriptions and free trial access." },
-      { property: "og:title", content: "Refund Policy — StepFighter" },
-      { property: "og:description", content: "StepFighter refund policy for digital subscriptions and free trial access." },
+      { title: "Refund Policy — USMLE QBank" },
+      { name: "description", content: "USMLE QBank refund policy for digital subscriptions and free trial access." },
+      { property: "og:title", content: "Refund Policy — USMLE QBank" },
+      { property: "og:description", content: "USMLE QBank refund policy for digital subscriptions and free trial access." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -24,7 +24,7 @@ function Refund() {
         <p className="text-sm text-slate-500">Last updated: {new Date().toLocaleDateString()}</p>
 
         <h2>1. Digital Sales Are Final</h2>
-        <p>StepFighter sells digital access to study content. Once a subscription is purchased and activated, all sales are final. We do not issue refunds for change of mind or unused access.</p>
+        <p>USMLE QBank sells digital access to study content. Once a subscription is purchased and activated, all sales are final. We do not issue refunds for change of mind or unused access.</p>
 
         <h2>2. Use the Free Trial</h2>
         <p>Every new account receives an 8-day free trial. Use this period to evaluate the platform before subscribing.</p>
@@ -36,7 +36,7 @@ function Refund() {
         <p>
           Questions? Email <a href={`mailto:${SITE.email}`}>{SITE.email}</a>{" "}
           or message us on{" "}
-          <a href={waLink("Hi, I have a question about the StepFighter refund policy.")} target="_blank" rel="noreferrer">
+          <a href={waLink("Hi, I have a question about the USMLE QBank refund policy.")} target="_blank" rel="noreferrer">
             WhatsApp
           </a>.
         </p>
