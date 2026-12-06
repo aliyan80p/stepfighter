@@ -56,7 +56,7 @@ function optionLetterToIndex(opt: string | null | undefined): number | null {
   return code >= 1 && code <= 26 ? code : null;
 }
 
-function parseCustomQuizNameDate(testName: string | undefined): Date | null {
+function parseCustomQuizNameDate(testName: string | undefined, completedAt?: string): Date | null {
   if (!testName) return null;
   // Matches "12/3/2026, 7:57:58 PM", "29/12/2025, 16:28:40", "12/27/2025, 16:29:28"
   const m = testName.match(/(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?/i);
@@ -71,14 +71,28 @@ function parseCustomQuizNameDate(testName: string | undefined): Date | null {
   if (ampm === "PM" && hour < 12) hour += 12;
   if (ampm === "AM" && hour === 12) hour = 0;
 
-  // Detect DD/MM/YYYY vs MM/DD/YYYY: if p1 > 12 it's definitely DD/MM; if p2 > 12 it's definitely MM/DD;
-  // for 24-hour timestamps (no AM/PM) default to DD/MM, for 12-hour AM/PM default to MM/DD.
+  // Disambiguate DD/MM/YYYY vs MM/DD/YYYY using unambiguous YYYY-MM-DD from completed_at when available
   let month: number;
   let day: number;
   if (p1 > 12) { day = p1; month = p2; }
   else if (p2 > 12) { month = p1; day = p2; }
-  else if (!ampm) { day = p1; month = p2; }
-  else { month = p1; day = p2; }
+  else {
+    const cm = completedAt?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (cm) {
+      const refMs = new Date(Number(cm[1]), Number(cm[2]) - 1, Number(cm[3])).getTime();
+      const ddmmyyyyMs = new Date(year, p2 - 1, p1).getTime();
+      const mmddyyyyMs = new Date(year, p1 - 1, p2).getTime();
+      if (Math.abs(ddmmyyyyMs - refMs) < Math.abs(mmddyyyyMs - refMs)) {
+        day = p1; month = p2;
+      } else {
+        month = p1; day = p2;
+      }
+    } else if (!ampm) {
+      day = p1; month = p2;
+    } else {
+      month = p1; day = p2;
+    }
+  }
 
   const d = new Date(year, month - 1, day, hour, minute, second);
   return Number.isNaN(d.getTime()) ? null : d;
@@ -98,7 +112,7 @@ function formatCustomQuizName(d: Date, origName: string): string {
 }
 
 function parseTimestamp(raw: string | undefined, testName?: string): string {
-  const fromName = parseCustomQuizNameDate(testName);
+  const fromName = parseCustomQuizNameDate(testName, raw);
   if (fromName) return fromName.toISOString();
   if (!raw) return new Date().toISOString();
   // Interpret naive "YYYY-MM-DD HH:MM" timestamps in the user's local timezone (do NOT append Z)
@@ -251,7 +265,7 @@ export function BackupSettingsTab() {
             qbankId: 1,
             items: slice.map((t) => {
               const iso = parseTimestamp(t.completed_at, t.test_name);
-              const parsedDate = parseCustomQuizNameDate(t.test_name) ?? new Date(iso);
+              const parsedDate = parseCustomQuizNameDate(t.test_name, t.completed_at) ?? new Date(iso);
               return {
                 name: formatCustomQuizName(parsedDate, t.test_name),
                 created_at: iso,
