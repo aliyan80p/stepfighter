@@ -147,20 +147,14 @@ function AiTestAnalysisPage() {
 type GroupRow = {
   key: string;
   name: string;
+  subtitle?: string;
+  firstMissedIdx?: number;
+  firstQIdx: number;
   total: number;
   correct: number;
   incorrect: number;
   omitted: number;
   accuracy: number;
-  children: {
-    key: string;
-    name: string;
-    total: number;
-    correct: number;
-    incorrect: number;
-    omitted: number;
-    accuracy: number;
-  }[];
 };
 
 function formatSeconds(sec: number): string {
@@ -195,9 +189,10 @@ function buildGrouped(
   const childField = mode === "subject" ? "system_id" : "subject_id";
   const childMap = mode === "subject" ? systemMap : subjectMap;
 
-  const buckets = new Map<string, { name: string; qs: any[]; children: Map<string, { name: string; qs: any[] }> }>();
+  const buckets = new Map<string, { name: string; qs: { q: any; idx: number }[] }>();
 
-  for (const q of questions) {
+  for (let idx = 0; idx < questions.length; idx++) {
+    const q = questions[idx];
     const pId = q[primaryField];
     const cId = q[childField];
     const hasPrimary = pId != null && Boolean(primaryMap[pId]);
@@ -209,43 +204,36 @@ function buildGrouped(
 
     let b = buckets.get(pKey);
     if (!b) {
-      b = { name: pName, qs: [], children: new Map() };
+      b = { name: pName, qs: [] };
       buckets.set(pKey, b);
     }
-    b.qs.push(q);
-
-    // Only add a child row when BOTH primary and child are genuinely present (never show "Unassigned" child rows)
-    if (hasPrimary && hasChild) {
-      const cKey = String(cId);
-      let cb = b.children.get(cKey);
-      if (!cb) {
-        cb = { name: childMap[cId], qs: [] };
-        b.children.set(cKey, cb);
-      }
-      cb.qs.push(q);
-    }
+    b.qs.push({ q, idx });
   }
 
-  const calc = (qs: any[]) => {
+  const calc = (items: { q: any; idx: number }[]) => {
     let correct = 0, incorrect = 0, omitted = 0;
-    for (const q of qs) {
+    let firstMissedIdx: number | undefined = undefined;
+    for (const { q, idx } of items) {
       const a = attemptsByQ[q.id];
-      if (!a || a.selected_answer == null) omitted++;
-      else if (a.is_correct) correct++;
-      else incorrect++;
+      if (!a || a.selected_answer == null) {
+        omitted++;
+        if (firstMissedIdx === undefined) firstMissedIdx = idx;
+      } else if (a.is_correct) {
+        correct++;
+      } else {
+        incorrect++;
+        if (firstMissedIdx === undefined) firstMissedIdx = idx;
+      }
     }
-    const total = qs.length;
+    const total = items.length;
     const accuracy = total ? Math.round((correct / total) * 100) : 0;
-    return { total, correct, incorrect, omitted, accuracy };
+    return { total, correct, incorrect, omitted, accuracy, firstMissedIdx, firstQIdx: items[0]?.idx ?? 0 };
   };
 
   return Array.from(buckets.entries()).map(([key, b]) => ({
     key,
     name: b.name,
     ...calc(b.qs),
-    children: Array.from(b.children.entries())
-      .map(([ckey, cb]) => ({ key: ckey, name: cb.name, ...calc(cb.qs) }))
-      .sort((x, y) => x.accuracy - y.accuracy || x.name.localeCompare(y.name)),
   }));
 }
 
@@ -261,9 +249,10 @@ function buildTopicGrouped(
   subjectMap: Record<number, string>,
   systemMap: Record<number, string>,
 ): GroupRow[] {
-  const buckets = new Map<string, { name: string; qs: any[]; children: Map<string, { name: string; qs: any[] }> }>();
+  const buckets = new Map<string, { name: string; subtitles: Set<string>; qs: { q: any; idx: number }[] }>();
 
-  for (const q of questions) {
+  for (let idx = 0; idx < questions.length; idx++) {
+    const q = questions[idx];
     const topic = cleanTopicOf(q);
     const sysName = q.system_id != null ? systemMap[q.system_id] : undefined;
     const subName = q.subject_id != null ? subjectMap[q.subject_id] : undefined;
@@ -272,61 +261,52 @@ function buildTopicGrouped(
 
     let b = buckets.get(pKey);
     if (!b) {
-      b = { name: pName, qs: [], children: new Map() };
+      b = { name: pName, subtitles: new Set(), qs: [] };
       buckets.set(pKey, b);
     }
-    b.qs.push(q);
+    b.qs.push({ q, idx });
 
-    const detail = [sysName, subName].filter(Boolean).join(" · ");
-    if (topic && detail) {
-      const cKey = detail.toLowerCase();
-      let cb = b.children.get(cKey);
-      if (!cb) {
-        cb = { name: detail, qs: [] };
-        b.children.set(cKey, cb);
-      }
-      cb.qs.push(q);
-    }
+    const detail = [subName, sysName].filter(Boolean).join(" · ");
+    if (topic && detail) b.subtitles.add(detail);
   }
 
-  const calc = (qs: any[]) => {
+  const calc = (items: { q: any; idx: number }[]) => {
     let correct = 0, incorrect = 0, omitted = 0;
-    for (const q of qs) {
+    let firstMissedIdx: number | undefined = undefined;
+    for (const { q, idx } of items) {
       const a = attemptsByQ[q.id];
-      if (!a || a.selected_answer == null) omitted++;
-      else if (a.is_correct) correct++;
-      else incorrect++;
+      if (!a || a.selected_answer == null) {
+        omitted++;
+        if (firstMissedIdx === undefined) firstMissedIdx = idx;
+      } else if (a.is_correct) {
+        correct++;
+      } else {
+        incorrect++;
+        if (firstMissedIdx === undefined) firstMissedIdx = idx;
+      }
     }
-    const total = qs.length;
+    const total = items.length;
     const accuracy = total ? Math.round((correct / total) * 100) : 0;
-    return { total, correct, incorrect, omitted, accuracy };
+    return { total, correct, incorrect, omitted, accuracy, firstMissedIdx, firstQIdx: items[0]?.idx ?? 0 };
   };
 
   return Array.from(buckets.entries()).map(([key, b]) => ({
     key,
     name: b.name,
+    subtitle: b.subtitles.size > 0 ? Array.from(b.subtitles).join(", ") : undefined,
     ...calc(b.qs),
-    children: Array.from(b.children.entries())
-      .map(([ckey, cb]) => ({ key: ckey, name: cb.name, ...calc(cb.qs) }))
-      .sort((x, y) => x.accuracy - y.accuracy || x.name.localeCompare(y.name)),
   }));
 }
 
 export function TestAnalysisPane({ testId, embedded = false }: { testId: number; embedded?: boolean }) {
   const [breakdownView, setBreakdownView] = useState<"subject" | "system" | "topic">("subject");
   const [sortBy, setSortBy] = useState<"weakest" | "strongest" | "most" | "name">("weakest");
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const getFn = useServerFn(getTest);
   const { data, isLoading } = useQuery({
     queryKey: ["test-analysis", testId],
     queryFn: () => getFn({ data: { id: testId } }),
   });
-
-  // Reset expanded rows when switching test or breakdown mode
-  useEffect(() => {
-    setExpanded(new Set());
-  }, [testId, breakdownView]);
 
   const computed = useMemo(() => {
     if (!data) return null;
@@ -830,9 +810,7 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
                 Breakdown by {breakdownView === "topic" ? "Topic" : breakdownView === "subject" ? "Subject" : "System"}
               </div>
               <div className="text-[11px] text-muted-foreground">
-                {breakdownView === "topic"
-                  ? "Click any topic to see its system & subject"
-                  : `Click any row to see its ${breakdownView === "system" ? "subjects" : "systems"} inside`}
+                {sortedRows.length} {breakdownView === "topic" ? "topics" : breakdownView === "subject" ? "subjects" : "systems"} in this test
               </div>
             </div>
           </div>
@@ -884,109 +862,68 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
           {sortedRows.length === 0 ? (
             <div className="text-center text-muted-foreground py-8 text-xs">No questions in this test.</div>
           ) : (
-            sortedRows.map((r) => {
-              const isOpen = expanded.has(r.key);
-              const hasChildren = r.children.length > 0;
-              return (
-                <div key={r.key}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!hasChildren) return;
-                      setExpanded((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(r.key)) next.delete(r.key);
-                        else next.add(r.key);
-                        return next;
-                      });
-                    }}
-                    className="w-full px-4 py-3 hover:bg-muted/30 transition-colors text-left flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"
-                  >
-                    <div className="flex items-center gap-2 min-w-0 sm:w-[320px] shrink-0">
-                      <ChevronRight
-                        className={cn(
-                          "h-3.5 w-3.5 text-muted-foreground transition-transform shrink-0",
-                          isOpen && "rotate-90",
-                          !hasChildren && "opacity-0",
-                        )}
-                      />
-                      <span className={cn(
-                        "text-xs sm:text-sm font-medium leading-snug",
-                        r.key === "__unassigned__" && "italic text-muted-foreground",
-                      )}>
-                        {r.name}
-                      </span>
-                    </div>
-
-                    {/* Visual accuracy bar */}
-                    <div className="flex-1 flex items-center gap-3 pl-5 sm:pl-0">
-                      <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
-                        <div
-                          className={cn("h-full rounded-full transition-all", accBarClass(r.accuracy))}
-                          style={{ width: `${Math.max(r.accuracy > 0 ? 4 : 0, r.accuracy)}%` }}
-                        />
-                      </div>
-
-                      <div className="flex items-center gap-2 text-xs tabular-nums shrink-0">
-                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold" title="Correct">
-                          {r.correct}✓
-                        </span>
-                        <span className="text-rose-600 dark:text-rose-400 font-semibold" title="Incorrect">
-                          {r.incorrect}✕
-                        </span>
-                        {r.omitted > 0 && (
-                          <span className="text-muted-foreground" title="Omitted">
-                            {r.omitted}–
-                          </span>
-                        )}
-                        <span className="text-muted-foreground text-[11px] w-10 text-right">
-                          ({r.total}Q)
-                        </span>
-                        <span className={cn(
-                          "inline-flex justify-center w-12 rounded-md px-2 py-0.5 text-[11px] font-bold",
-                          accBadgeClass(r.accuracy),
-                        )}>
-                          {r.accuracy}%
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-
-                  {isOpen && hasChildren && (
-                    <div className="bg-muted/20 border-t border-border/60 divide-y divide-border/50">
-                      {r.children.map((c) => (
-                        <div
-                          key={c.key}
-                          className="px-4 py-2 pl-10 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4 text-xs"
-                        >
-                          <div className={cn(
-                            "sm:w-[296px] shrink-0 leading-snug text-muted-foreground",
-                            c.key === "__unassigned__" && "italic",
-                          )}>
-                            {c.name}
-                          </div>
-                          <div className="flex-1 flex items-center gap-3">
-                            <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
-                              <div
-                                className={cn("h-full rounded-full opacity-80", accBarClass(c.accuracy))}
-                                style={{ width: `${Math.max(c.accuracy > 0 ? 4 : 0, c.accuracy)}%` }}
-                              />
-                            </div>
-                            <div className="flex items-center gap-2 tabular-nums shrink-0 text-muted-foreground">
-                              <span className="text-emerald-600 dark:text-emerald-400">{c.correct}✓</span>
-                              <span className="text-rose-600 dark:text-rose-400">{c.incorrect}✕</span>
-                              {c.omitted > 0 && <span>{c.omitted}–</span>}
-                              <span className="text-[11px] w-10 text-right">({c.total}Q)</span>
-                              <span className="w-12 text-right font-semibold text-foreground">{c.accuracy}%</span>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
+            sortedRows.map((r) => (
+              <div
+                key={r.key}
+                className="px-4 py-3 hover:bg-muted/30 transition-colors flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"
+              >
+                <div className="min-w-0 sm:w-[320px] shrink-0">
+                  <div className={cn(
+                    "text-xs sm:text-sm font-medium leading-snug",
+                    r.key === "__unassigned__" && "italic text-muted-foreground",
+                  )}>
+                    {r.name}
+                  </div>
+                  {r.subtitle && (
+                    <div className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                      {r.subtitle}
                     </div>
                   )}
                 </div>
-              );
-            })
+
+                {/* Visual accuracy bar */}
+                <div className="flex-1 flex items-center gap-3">
+                  <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
+                    <div
+                      className={cn("h-full rounded-full transition-all", accBarClass(r.accuracy))}
+                      style={{ width: `${Math.max(r.accuracy > 0 ? 4 : 0, r.accuracy)}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 text-xs tabular-nums shrink-0">
+                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold" title="Correct">
+                      {r.correct}✓
+                    </span>
+                    <span className="text-rose-600 dark:text-rose-400 font-semibold" title="Incorrect">
+                      {r.incorrect}✕
+                    </span>
+                    {r.omitted > 0 && (
+                      <span className="text-muted-foreground" title="Omitted">
+                        {r.omitted}–
+                      </span>
+                    )}
+                    <span className="text-muted-foreground text-[11px] w-10 text-right">
+                      ({r.total}Q)
+                    </span>
+                    <span className={cn(
+                      "inline-flex justify-center w-12 rounded-md px-2 py-0.5 text-[11px] font-bold",
+                      accBadgeClass(r.accuracy),
+                    )}>
+                      {r.accuracy}%
+                    </span>
+                    <Link
+                      to="/test/$id"
+                      params={{ id: String(test.id) }}
+                      search={{ q: r.firstMissedIdx ?? r.firstQIdx } as any}
+                      title={r.firstMissedIdx != null ? "Review first missed question" : "Review question"}
+                      className="inline-flex items-center gap-1 rounded-md border border-border bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary px-2 py-0.5 text-[11px] font-medium transition-colors"
+                    >
+                      <Eye className="h-3 w-3" />
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            ))
           )}
         </div>
       </div>
