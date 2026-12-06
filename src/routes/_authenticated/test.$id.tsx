@@ -863,12 +863,7 @@ function TestRunner() {
         .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit"));
     }
     if (idx === total - 1) {
-      const ok = await confirm({
-        title: "End this block?",
-        description: "Your answers will be submitted and the block will be scored. This cannot be undone.",
-        confirmLabel: "End Block",
-        tone: "danger",
-      });
+      const ok = await confirmEndBlock();
       if (ok) await finish();
     } else {
       goToQuestion(idx + 1);
@@ -916,6 +911,29 @@ function TestRunner() {
       });
   };
 
+  const isFullReportHiddenBlock = () => {
+    const m = /^(SA\d+|NBME\d+)\s+Block\s+#\d+$/i.exec(data?.test?.name ?? "");
+    if (!m || typeof window === "undefined") return false;
+    try {
+      if (window.localStorage.getItem("sf:sa:score-mode:v1") === "full_after_all") return true;
+      const qid = data?.qbankId ?? 1;
+      const slug = qid === 2 ? "step1" : qid === 3 ? "step3" : "step2";
+      return window.localStorage.getItem(`sf:sa:locked-full:${slug}:${m[1].toUpperCase()}`) === "1";
+    } catch {
+      return false;
+    }
+  };
+
+  const confirmEndBlock = () =>
+    confirm({
+      title: "End this block?",
+      description: isFullReportHiddenBlock()
+        ? "Your answers will be submitted and this block's score will stay hidden until all blocks are completed for your Full Assessment Report. This cannot be undone."
+        : "Your answers will be submitted and the block will be scored. This cannot be undone.",
+      confirmLabel: "End Block",
+      tone: "danger",
+    });
+
   const finish = async (opts?: { force?: boolean }) => {
     if (!opts?.force && userSettings.confirmOmission && !isReview && data) {
       const answeredCount = data.questions.reduce((n, q) => n + (data.attemptsByQ[q.id] ? 1 : 0), 0);
@@ -944,11 +962,7 @@ function TestRunner() {
       window.localStorage.removeItem(`blockStartedAt:${id}`);
       window.localStorage.removeItem(`timedBase:${id}`);
     } catch {}
-    const isAssessmentBlock = /^(SA\d+|NBME\d+)\s+Block\s+#\d+$/i.test(data?.test?.name ?? "");
-    const hideBlockResult =
-      isAssessmentBlock &&
-      typeof window !== "undefined" &&
-      window.localStorage.getItem("sf:sa:score-mode:v1") === "full_after_all";
+    const hideBlockResult = isFullReportHiddenBlock();
 
     if (hideBlockResult) {
       try {
@@ -2447,12 +2461,7 @@ function TestRunner() {
               <button
                 type="button"
                 onClick={async () => {
-                  const ok = await confirm({
-                    title: "End this block?",
-                    description: "Your answers will be submitted and the block will be scored. This cannot be undone.",
-                    confirmLabel: "End Block",
-                    tone: "danger",
-                  });
+                  const ok = await confirmEndBlock();
                   if (ok) finish();
                 }}
                 className="flex flex-col items-center justify-center min-w-[64px] py-0.5 px-2 rounded-[2px] hover:bg-white/10 transition-colors text-white leading-none"
@@ -2521,12 +2530,7 @@ function TestRunner() {
                     tileClass="rounded-full !bg-red-600 !text-white ring-1 ring-white/80"
                     label="End Block"
                     onClick={async () => {
-                      const ok = await confirm({
-                        title: "End this block?",
-                        description: "Your answers will be submitted and the block will be scored. This cannot be undone.",
-                        confirmLabel: "End Block",
-                        tone: "danger",
-                      });
+                      const ok = await confirmEndBlock();
                       if (ok) finish();
                     }}
                   />
