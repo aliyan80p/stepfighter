@@ -920,7 +920,7 @@ export const searchQuestions = createServerFn({ method: "POST" })
       // fall back across any qbank the user can read via RLS so sibling bank IDs still resolve.
       const sliceIds = idTokens.slice(0, LIMIT);
       const qDashTitles = sliceIds.map((n) => `Question - ${n}`);
-      const cols = "id,title,question,explanation,correct_answer,subject_id,system_id,qbank_id,ppl_taken,corr_taken";
+      const cols = "id,title,question,explanation,correct_answer,subject_id,system_id,qbank_id,source,ppl_taken,corr_taken";
       const [{ data: byId }, { data: byTitle }] = await Promise.all([
         supabase.from("questions").select(cols).eq("qbank_id", qbankId).in("id", sliceIds),
         supabase.from("questions").select(cols).eq("qbank_id", qbankId).in("title", qDashTitles),
@@ -947,7 +947,7 @@ export const searchQuestions = createServerFn({ method: "POST" })
       const quoted = `"${like.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
       const { data: r } = await supabase
         .from("questions")
-        .select("id,title,question,explanation,correct_answer,subject_id,system_id,qbank_id,ppl_taken,corr_taken")
+        .select("id,title,question,explanation,correct_answer,subject_id,system_id,qbank_id,source,ppl_taken,corr_taken")
         .eq("qbank_id", qbankId)
         .or(`title.ilike.${quoted},question.ilike.${quoted}`)
         .limit(LIMIT + 1);
@@ -980,9 +980,20 @@ export const searchQuestions = createServerFn({ method: "POST" })
         correct_percentage: a.correct_percentage ?? null,
       });
     }
+    const formatSource = (src: string | null | undefined) => {
+      const s = (src ?? "main").trim();
+      if (!s || s === "main") return "UWorld";
+      if (s === "AMB_main") return "AMBOSS";
+      if (s.startsWith("AMB_HY")) return "AMBOSS HY";
+      if (/^NBME(\d+)$/i.test(s)) return s.replace(/^NBME(\d+)$/i, "NBME $1");
+      if (/^SA(\d+)$/i.test(s)) return s.replace(/^SA(\d+)$/i, "UWSA $1");
+      if (s.startsWith("CMS_")) return s.replace(/^CMS_/i, "CMS ");
+      return s;
+    };
     const results = rows.map((r) => ({
       id: r.id as number,
       qbankId: (r.qbank_id ?? qbankId) as number,
+      source: formatSource(r.source),
       title: r.title as string,
       question: r.question as string,
       explanation: (r.explanation ?? "") as string,

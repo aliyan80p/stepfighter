@@ -292,6 +292,7 @@ function ResultsTable({
             <thead className="bg-muted/40 border-b border-border">
               <tr>
                 {th("ID", "id")}
+                <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">QBank</th>
                 {th("Subject", "subject")}
                 {th("System", "system")}
                 {th("Topic", "topic")}
@@ -301,10 +302,30 @@ function ResultsTable({
             <tbody className="divide-y divide-border">
               {pageRows.map((r) => {
                 const absIdx = sorted.findIndex((x) => x.id === r.id);
+                const srcLabel = ((r as any).source as string | undefined) || "UWorld";
                 return (
                   <tr key={r.id} className="hover:bg-muted/30 transition-colors">
                     <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground tabular-nums">
                       #{r.title?.trim().match(/^Question\s*-\s*(\d+)$/i)?.[1] ?? r.id}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <span
+                        className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-semibold whitespace-nowrap ${
+                          srcLabel === "UWorld"
+                            ? "bg-blue-500/12 text-blue-700 dark:text-blue-300"
+                            : srcLabel.startsWith("AMBOSS")
+                              ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                              : srcLabel.startsWith("NBME")
+                                ? "bg-indigo-500/12 text-indigo-700 dark:text-indigo-300"
+                                : srcLabel.startsWith("UWSA")
+                                  ? "bg-violet-500/12 text-violet-700 dark:text-violet-300"
+                                  : srcLabel.startsWith("CMS")
+                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                    : "bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {srcLabel}
+                      </span>
                     </td>
                     <td className="px-4 py-2.5 font-medium">{r.subject || "—"}</td>
                     <td className="px-4 py-2.5 text-muted-foreground">{r.system || "—"}</td>
@@ -587,6 +608,7 @@ function QuestionModal({
                 <div className="font-semibold">Item {index + 1} of {total}</div>
                 <div className="text-[11px] text-white/80">
                   Question Id: {r.title?.trim().match(/^Question\s*-\s*(\d+)$/i)?.[1] ?? r.id}
+                  {(r as any).source ? ` · ${(r as any).source}` : ""}
                 </div>
               </div>
               {!isNbme && (
