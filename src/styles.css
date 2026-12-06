@@ -1156,7 +1156,8 @@ body { overscroll-behavior-y: none; }
   }
 }
 @media (max-width: 767px) {
-  .sf-main-canvas > div {
+  .sf-main-canvas > div,
+  .sf-test-canvas > div {
     max-width: 100% !important;
   }
 }

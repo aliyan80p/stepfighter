@@ -552,6 +552,7 @@ function TestRunner() {
     };
 
     const onScroll = () => {
+      if (!savedRangeRef.current) return;
       // Re-anchor the toolbar to the (possibly moved) selection rect.
       handleSelectionRef.current({ isTouch: isCoarse, keepEmpty: true });
     };
@@ -641,6 +642,11 @@ function TestRunner() {
   }, [total]);
 
   useEffect(() => {
+    setMediaModalIndex(null);
+    setStruck(new Set());
+  }, [idx, question?.id, id]);
+
+  useEffect(() => {
     setSelected(priorAttempt?.selected_answer ?? null);
     setSubmitted(!!priorAttempt);
     // Persist per-question start time so refresh doesn't reset the timer
@@ -656,8 +662,6 @@ function TestRunner() {
     setStartedAt(start);
     setElapsed(Math.max(0, Math.round((Date.now() - start) / 1000)));
     setSubmittedSecs(typeof (priorAttempt as any)?.time_seconds === "number" ? (priorAttempt as any).time_seconds : null);
-    setMediaModalIndex(null);
-    setStruck(new Set());
   }, [idx, question?.id, priorAttempt?.selected_answer, id]);
 
   useEffect(() => {
@@ -851,11 +855,25 @@ function TestRunner() {
       .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit"));
   };
 
+  const selectAnswer = (choiceIdx: number) => {
+    setSelected(choiceIdx);
+    if (!question || isReview || tutorMode) return;
+    const secs = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+    const isCorrect = question.correct_answer === choiceIdx;
+    setSubmitted(true);
+    setSubmittedSecs(secs);
+    optimisticAttempt(question.id, choiceIdx, secs, isCorrect);
+    try { window.localStorage.removeItem(`qStartedAt:${id}:${question.id}`); } catch {}
+    subFn({ data: { testId, questionId: question.id, selectedIndex: choiceIdx, timeSeconds: secs } })
+      .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit"));
+  };
+
   const proceedExam = async () => {
     if (!question) return;
-    if (selected != null && !submitted) {
-      const secs = Math.round((Date.now() - startedAt) / 1000);
+    if (selected != null && (!submitted || priorAttempt?.selected_answer !== selected)) {
+      const secs = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
       const isCorrect = question.correct_answer === selected;
+      setSubmitted(true);
       optimisticAttempt(question.id, selected, secs, isCorrect);
       try { window.localStorage.removeItem(`qStartedAt:${id}:${question.id}`); } catch {}
       // Fire-and-forget so navigation is instant
@@ -1803,7 +1821,6 @@ function TestRunner() {
               ? (hideResult ? "attempted" : att.is_correct ? "correct" : "wrong")
               : "none";
             const active = i === idx;
-            const isUnsubmitted = active && selected !== null && !submitted && userSettings.showUnsubmittedIndicator !== false;
             const zebraBg =
               isUworldUI && i % 2 === 1
                 ? (themeStyles.isDark ? "rgba(255,255,255,0.04)" : theme === "light" ? "#e9edf2" : "rgba(0,0,0,0.05)")
@@ -1840,11 +1857,7 @@ function TestRunner() {
                 {status === "wrong" && <span className={`font-bold ${active && isUworldUI ? "text-red-300" : "text-red-600"}`}>✕</span>}
                 {status === "attempted" && <span className="w-3.5" />}
                 {status === "none" && (
-                  isUnsubmitted ? (
-                    <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-400 animate-pulse" title="Selected, not yet submitted" />
-                  ) : (
-                    <span className={`inline-block h-2 w-2 rounded-full scale-[0.7] ${active && isUworldUI ? "bg-white/80" : "bg-slate-700/60"}`} />
-                  )
+                  <span className={`inline-block h-2 w-2 rounded-full scale-[0.7] ${active && isUworldUI ? "bg-white/80" : "bg-slate-700/60"}`} />
                 )}
                 <span>{i + 1}</span>
                 {data.bookmarkedIds.has(q.id) && (
@@ -1861,7 +1874,7 @@ function TestRunner() {
 
         {/* Content */}
         <div
-          className="sf-main-canvas flex-1 overflow-auto"
+          className="sf-test-canvas flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain [overflow-anchor:none]"
           ref={contentRef}
           onTouchStart={(e) => {
             if (e.touches.length !== 1) { swipeStartRef.current = null; return; }
@@ -1907,7 +1920,7 @@ function TestRunner() {
             }}
           >
             {/* NBME Mark Question bar (in-pane for NBME style; UWorld uses top-bar Mark) */}
-            {isWebFred ? (
+            {isWebFred && (
               <div className="mb-3 flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -1931,20 +1944,7 @@ function TestRunner() {
                   <Flag className={`h-3.5 w-3.5 ${isBookmarked ? "fill-red-600 text-red-600" : "text-slate-500"}`} />
                   <span>Mark Question</span>
                 </button>
-                {selected !== null && !submitted && !isReview && userSettings.showUnsubmittedIndicator !== false && (
-                  <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-300">
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
-                    Answer selected — not submitted yet
-                  </div>
-                )}
               </div>
-            ) : (
-              selected !== null && !submitted && !isReview && userSettings.showUnsubmittedIndicator !== false && (
-                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-300">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
-                  Answer selected — not submitted yet
-                </div>
-              )
             )}
             
             <HighlightableHtml seedKey={`q-${question.id}`} mediaToken={mediaToken} data-hlkey="q" className="qbank-html qbank-light" html={htmlFor("q", question.question, true)} />
@@ -2053,13 +2053,13 @@ function TestRunner() {
                     onClick={(e) => {
                       if (isReview || (submitted && showAnswers) || selectionInsideAnswer(e.currentTarget)) return;
                       if (isStruck) { toggleStruck(); return; }
-                      setSelected(i);
+                      selectAnswer(i);
                     }}
                     onKeyDown={(e) => {
                       if (isReview || (submitted && showAnswers)) return;
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        if (isStruck) toggleStruck(); else setSelected(i);
+                        if (isStruck) toggleStruck(); else selectAnswer(i);
                       }
                     }}
                     onContextMenu={(e) => {
