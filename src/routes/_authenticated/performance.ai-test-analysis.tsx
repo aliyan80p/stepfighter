@@ -7,7 +7,7 @@ import { QBANKS, useActiveQbankId } from "@/lib/active-qbank";
 import {
   FileText, ChevronRight, ArrowUpDown, Search, CheckCircle2, XCircle,
   Clock, Target, TrendingUp, TrendingDown, AlertTriangle, ArrowRightLeft,
-  RefreshCw, Repeat, ExternalLink, BarChart3, Layers,
+  RefreshCw, Repeat, ExternalLink, BarChart3, Layers, Zap, Eye,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -249,8 +249,71 @@ function buildGrouped(
   }));
 }
 
+function cleanTopicOf(q: any): string | null {
+  const raw = String(q?.title ?? "").trim();
+  if (!raw || /^Question\s*-\s*\d+$/i.test(raw)) return null;
+  return raw;
+}
+
+function buildTopicGrouped(
+  questions: any[],
+  attemptsByQ: Record<number, any>,
+  subjectMap: Record<number, string>,
+  systemMap: Record<number, string>,
+): GroupRow[] {
+  const buckets = new Map<string, { name: string; qs: any[]; children: Map<string, { name: string; qs: any[] }> }>();
+
+  for (const q of questions) {
+    const topic = cleanTopicOf(q);
+    const sysName = q.system_id != null ? systemMap[q.system_id] : undefined;
+    const subName = q.subject_id != null ? subjectMap[q.subject_id] : undefined;
+    const pName = topic ?? sysName ?? subName ?? "Other";
+    const pKey = topic ? `t:${topic.toLowerCase()}` : sysName ? `fb:${q.system_id}` : "__unassigned__";
+
+    let b = buckets.get(pKey);
+    if (!b) {
+      b = { name: pName, qs: [], children: new Map() };
+      buckets.set(pKey, b);
+    }
+    b.qs.push(q);
+
+    const detail = [sysName, subName].filter(Boolean).join(" · ");
+    if (topic && detail) {
+      const cKey = detail.toLowerCase();
+      let cb = b.children.get(cKey);
+      if (!cb) {
+        cb = { name: detail, qs: [] };
+        b.children.set(cKey, cb);
+      }
+      cb.qs.push(q);
+    }
+  }
+
+  const calc = (qs: any[]) => {
+    let correct = 0, incorrect = 0, omitted = 0;
+    for (const q of qs) {
+      const a = attemptsByQ[q.id];
+      if (!a || a.selected_answer == null) omitted++;
+      else if (a.is_correct) correct++;
+      else incorrect++;
+    }
+    const total = qs.length;
+    const accuracy = total ? Math.round((correct / total) * 100) : 0;
+    return { total, correct, incorrect, omitted, accuracy };
+  };
+
+  return Array.from(buckets.entries()).map(([key, b]) => ({
+    key,
+    name: b.name,
+    ...calc(b.qs),
+    children: Array.from(b.children.entries())
+      .map(([ckey, cb]) => ({ key: ckey, name: cb.name, ...calc(cb.qs) }))
+      .sort((x, y) => x.accuracy - y.accuracy || x.name.localeCompare(y.name)),
+  }));
+}
+
 export function TestAnalysisPane({ testId, embedded = false }: { testId: number; embedded?: boolean }) {
-  const [breakdownView, setBreakdownView] = useState<"system" | "subject">("system");
+  const [breakdownView, setBreakdownView] = useState<"system" | "subject" | "topic">("system");
   const [sortBy, setSortBy] = useState<"weakest" | "strongest" | "most" | "name">("weakest");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
@@ -275,7 +338,23 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
 
     let correct = 0, incorrect = 0, omitted = 0;
     let totalTime = 0, timedCount = 0;
+    let correctTime = 0, correctTimed = 0;
+    let wrongTime = 0, wrongTimed = 0;
     let peerSum = 0, peerCount = 0;
+    let hasTopics = false;
+
+    type MissedDetail = {
+      qIndex: number;
+      qId: number;
+      displayId: number;
+      label: string;
+      subLabel: string;
+      peerPct: number | null;
+      timeSec: number;
+      status: "wrong" | "omitted";
+    };
+    const highYieldMissed: MissedDetail[] = [];
+    const slowestMissed: MissedDetail[] = [];
 
     const diffBuckets = {
       easy: { label: "Easy", range: "≥ 75% peers right", total: 0, correct: 0, incorrect: 0, omitted: 0 },
@@ -283,7 +362,8 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
       hard: { label: "Hard", range: "< 50% peers right", total: 0, correct: 0, incorrect: 0, omitted: 0 },
     };
 
-    for (const q of questions) {
+    for (let idx = 0; idx < questions.length; idx++) {
+      const q = questions[idx];
       const a = attemptsByQ[q.id];
       const isOmitted = !a || a.selected_answer == null;
       const isCorrect = !isOmitted && Boolean(a.is_correct);
@@ -291,17 +371,28 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
       else if (isCorrect) correct++;
       else incorrect++;
 
+      const topic = cleanTopicOf(q);
+      if (topic) hasTopics = true;
+      const qDash = String(q.title ?? "").trim().match(/^Question\s*-\s*(\d+)$/i);
+      const displayId = qDash ? Number(qDash[1]) : q.id;
+      const sysName = q.system_id != null ? systemMap[q.system_id] : undefined;
+      const subName = q.subject_id != null ? subjectMap[q.subject_id] : undefined;
+
       const t = Number(a?.time_seconds ?? 0);
       if (t > 0) {
         totalTime += t;
         timedCount++;
+        if (isCorrect) { correctTime += t; correctTimed++; }
+        else if (!isOmitted) { wrongTime += t; wrongTimed++; }
       }
 
       const ppl = Number(q.ppl_taken ?? 0);
       const corr = Number(q.corr_taken ?? 0);
       const isPlaceholder = ppl === 100 && corr <= 1;
+      let peerPct: number | null = null;
       if (!isPlaceholder && ppl > 0) {
         const pct = (corr / ppl) * 100;
+        peerPct = Math.round(pct);
         peerSum += pct;
         peerCount++;
         const bucket = pct >= 75 ? diffBuckets.easy : pct >= 50 ? diffBuckets.medium : diffBuckets.hard;
@@ -310,15 +401,40 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
         else if (isCorrect) bucket.correct++;
         else bucket.incorrect++;
       }
+
+      if (!isCorrect) {
+        const detail: MissedDetail = {
+          qIndex: idx,
+          qId: q.id,
+          displayId,
+          label: topic ?? sysName ?? subName ?? `Question #${idx + 1}`,
+          subLabel: topic ? [sysName, subName].filter(Boolean).join(" · ") : (subName ?? ""),
+          peerPct,
+          timeSec: t,
+          status: isOmitted ? "omitted" : "wrong",
+        };
+        if (peerPct != null && peerPct >= 65) {
+          highYieldMissed.push(detail);
+        }
+        if (t > 0) {
+          slowestMissed.push(detail);
+        }
+      }
     }
+
+    highYieldMissed.sort((a, b) => (b.peerPct ?? 0) - (a.peerPct ?? 0));
+    slowestMissed.sort((a, b) => b.timeSec - a.timeSec);
 
     const total = questions.length;
     const scorePct = total ? Math.round((correct / total) * 1000) / 10 : 0;
     const peerAvg = peerCount > 0 ? Math.round((peerSum / peerCount) * 10) / 10 : null;
     const avgTime = timedCount > 0 ? Math.round(totalTime / timedCount) : 0;
+    const avgCorrectTime = correctTimed > 0 ? Math.round(correctTime / correctTimed) : 0;
+    const avgWrongTime = wrongTimed > 0 ? Math.round(wrongTime / wrongTimed) : 0;
 
     const bySystem = buildGrouped(questions, attemptsByQ, subjectMap, systemMap, "system");
     const bySubject = buildGrouped(questions, attemptsByQ, subjectMap, systemMap, "subject");
+    const byTopic = hasTopics ? buildTopicGrouped(questions, attemptsByQ, subjectMap, systemMap) : [];
 
     const weakSystems = [...bySystem]
       .filter((r) => r.key !== "__unassigned__" && r.accuracy < 65 && (r.incorrect + r.omitted) > 0)
@@ -337,13 +453,24 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
 
     return {
       total, correct, incorrect, omitted, scorePct, peerAvg,
-      totalTime, avgTime,
+      totalTime, avgTime, avgCorrectTime, avgWrongTime, timedCount,
       diffBuckets: [diffBuckets.easy, diffBuckets.medium, diffBuckets.hard],
       hasPeerData: peerCount > 0,
-      bySystem, bySubject, weakSystems, strongSystems,
+      hasTopics,
+      highYieldMissed: highYieldMissed.slice(0, 6),
+      highYieldMissedTotal: highYieldMissed.length,
+      slowestMissed: slowestMissed.slice(0, 4),
+      bySystem, bySubject, byTopic, weakSystems, strongSystems,
       retake: { ci, ic, ii, total: totalRetakeChanges },
     };
   }, [data]);
+
+  // If switching to a test without topics while on "topic", fall back to "system"
+  useEffect(() => {
+    if (computed && !computed.hasTopics && breakdownView === "topic") {
+      setBreakdownView("system");
+    }
+  }, [computed, breakdownView]);
 
   if (isLoading || !data || !computed) {
     return (
@@ -354,7 +481,12 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
   }
 
   const test = data.test as any;
-  const activeRows = breakdownView === "system" ? computed.bySystem : computed.bySubject;
+  const activeRows =
+    breakdownView === "topic" && computed.hasTopics
+      ? computed.byTopic
+      : breakdownView === "subject"
+        ? computed.bySubject
+        : computed.bySystem;
   const sortedRows = [...activeRows].sort((a, b) => {
     if (a.key === "__unassigned__" && b.key !== "__unassigned__") return 1;
     if (b.key === "__unassigned__" && a.key !== "__unassigned__") return -1;
@@ -519,7 +651,133 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
         </div>
       )}
 
-      {/* 3. Question Difficulty Breakdown (only shown when peer data exists) */}
+      {/* 3. High-Yield Missed & Time Pacing Insights */}
+      {(computed.hasPeerData || computed.timedCount > 0) && (
+        <div className="grid gap-3 md:grid-cols-2">
+          {computed.hasPeerData && (
+            <div className="rounded-xl bg-card border border-border p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="h-7 w-7 rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 grid place-items-center shrink-0">
+                    <Zap className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-semibold">High-Yield Missed Questions</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      Missed questions that ≥ 65% of peers answered correctly
+                    </div>
+                  </div>
+                </div>
+                {computed.highYieldMissedTotal > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
+                    {computed.highYieldMissedTotal}
+                  </span>
+                )}
+              </div>
+
+              {computed.highYieldMissed.length === 0 ? (
+                <div className="text-xs text-emerald-600 dark:text-emerald-400 font-medium py-2">
+                  Clean block — you didn&apos;t miss any easy/high-yield questions (≥ 65% peer accuracy).
+                </div>
+              ) : (
+                <div className="divide-y divide-border/60">
+                  {computed.highYieldMissed.map((m) => (
+                    <div key={m.qId} className="py-2 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-mono bg-muted px-1.5 py-0.5 rounded text-muted-foreground">
+                            Q#{m.qIndex + 1}
+                          </span>
+                          <span className="font-medium leading-snug">{m.label}</span>
+                        </div>
+                        <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-2 flex-wrap">
+                          <span className="text-amber-600 dark:text-amber-400 font-medium tabular-nums">
+                            {m.peerPct}% peers right
+                          </span>
+                          {m.subLabel && <span>· {m.subLabel}</span>}
+                          {m.timeSec > 0 && <span className="tabular-nums">· {formatSeconds(m.timeSec)}</span>}
+                        </div>
+                      </div>
+                      <Link
+                        to="/test/$id"
+                        params={{ id: String(test.id) }}
+                        search={{ q: m.qIndex } as any}
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary px-2 py-1 text-[11px] font-medium transition-colors shrink-0"
+                      >
+                        <Eye className="h-3 w-3" /> Review
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {computed.timedCount > 0 && (
+            <div className="rounded-xl bg-card border border-border p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <div className="h-7 w-7 rounded-lg bg-blue-500/12 text-blue-600 dark:text-blue-400 grid place-items-center shrink-0">
+                  <Clock className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold">Time Pacing Insights</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Compare how long you spent on right vs wrong answers
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-lg border border-border bg-muted/20 p-2.5">
+                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Avg on Correct</div>
+                  <div className="text-lg font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    {formatSeconds(computed.avgCorrectTime)}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-muted/20 p-2.5">
+                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Avg on Incorrect</div>
+                  <div className="text-lg font-bold tabular-nums text-rose-600 dark:text-rose-400 mt-0.5">
+                    {formatSeconds(computed.avgWrongTime)}
+                  </div>
+                </div>
+              </div>
+
+              {computed.slowestMissed.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
+                    Slowest Missed Questions
+                  </div>
+                  <div className="divide-y divide-border/60">
+                    {computed.slowestMissed.map((m) => (
+                      <div key={m.qId} className="py-1.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                          <span className="text-[10px] font-mono bg-muted px-1.5 py-0.5 rounded text-muted-foreground shrink-0">
+                            Q#{m.qIndex + 1}
+                          </span>
+                          <span className="font-medium leading-snug">{m.label}</span>
+                        </div>
+                        <span className="text-[11px] font-semibold text-rose-500 tabular-nums shrink-0">
+                          {formatSeconds(m.timeSec)}
+                        </span>
+                        <Link
+                          to="/test/$id"
+                          params={{ id: String(test.id) }}
+                          search={{ q: m.qIndex } as any}
+                          className="inline-flex items-center gap-1 rounded-md border border-border bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary px-2 py-0.5 text-[11px] font-medium transition-colors shrink-0"
+                        >
+                          <Eye className="h-3 w-3" />
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 4. Question Difficulty Breakdown (only shown when peer data exists) */}
       {computed.hasPeerData && (
         <div className="rounded-xl bg-card border border-border p-4 space-y-3">
           <div>
@@ -569,30 +827,38 @@ export function TestAnalysisPane({ testId, embedded = false }: { testId: number;
             <Layers className="h-4 w-4 text-primary shrink-0" />
             <div>
               <div className="text-sm font-semibold">
-                Breakdown by {breakdownView === "system" ? "System" : "Subject"}
+                Breakdown by {breakdownView === "topic" ? "Topic" : breakdownView === "subject" ? "Subject" : "System"}
               </div>
               <div className="text-[11px] text-muted-foreground">
-                Click any row to see its {breakdownView === "system" ? "subjects" : "systems"} inside
+                {breakdownView === "topic"
+                  ? "Click any topic to see its system & subject"
+                  : `Click any row to see its ${breakdownView === "system" ? "subjects" : "systems"} inside`}
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* System / Subject toggle */}
+            {/* System / Subject / Topic toggle */}
             <div className="inline-flex bg-background border border-border rounded-lg p-0.5">
-              {(["system", "subject"] as const).map((mode) => (
+              {(
+                [
+                  { id: "system", label: "By System" },
+                  { id: "subject", label: "By Subject" },
+                  ...(computed.hasTopics ? [{ id: "topic", label: "By Topic" }] : []),
+                ] as const
+              ).map((mode) => (
                 <button
-                  key={mode}
+                  key={mode.id}
                   type="button"
-                  onClick={() => setBreakdownView(mode)}
+                  onClick={() => setBreakdownView(mode.id as any)}
                   className={cn(
                     "px-3 py-1 text-xs font-semibold rounded-md transition-colors",
-                    breakdownView === mode
+                    breakdownView === mode.id
                       ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {mode === "system" ? "By System" : "By Subject"}
+                  {mode.label}
                 </button>
               ))}
             </div>
