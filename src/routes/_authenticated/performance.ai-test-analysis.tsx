@@ -117,7 +117,7 @@ function AiTestAnalysisPage() {
                           )}>
                             {pct}%
                           </span>
-                          <span className="ml-auto">{new Date(t.created_at).toLocaleDateString()}</span>
+                          <span className="ml-auto">{new Date(t.created_at).toLocaleDateString("en-GB")}</span>
                         </div>
                       </button>
                     );
