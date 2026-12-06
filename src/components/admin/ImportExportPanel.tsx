@@ -175,7 +175,7 @@ function getSourceGroups(qbankId: number): SourceGroup[] {
   ];
 }
 
-const CHUNK = 100;
+const CHUNK = 25;
 
 type BatchEntry = {
   id: string;
@@ -492,14 +492,26 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
     let added = 0, updated = 0, removed = 0, queued = 0;
     try {
       for (let i = 0; i < toSend.length; i += CHUNK) {
-        const res = await importFn({
-          data: {
-            qbank_id: qbankId,
-            target_source: staged.analysis.targetSource,
-            mode: "all",
-            items: toSend.slice(i, i + CHUNK),
-          },
-        });
+        const batch = toSend.slice(i, i + CHUNK);
+        let res: { added: number; updated: number; queued: number } | null = null;
+        let lastErr: unknown = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            res = await importFn({
+              data: {
+                qbank_id: qbankId,
+                target_source: staged.analysis.targetSource,
+                mode: "all",
+                items: batch,
+              },
+            });
+            break;
+          } catch (e) {
+            lastErr = e;
+            await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+          }
+        }
+        if (!res) throw lastErr ?? new Error("Import batch failed");
         added += res.added;
         updated += res.updated;
         queued += res.queued;
