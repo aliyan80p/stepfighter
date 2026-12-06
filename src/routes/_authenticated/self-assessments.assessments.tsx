@@ -94,6 +94,15 @@ function AssessmentsPage() {
   }, [assessmentId, courseId]);
 
   const [status, setStatus] = useState<"all" | "not_started" | "suspended" | "completed">("all");
+  const [scoreDisplayMode, setScoreDisplayMode] = useState<"individual" | "full_after_all">(() => {
+    if (typeof window === "undefined") return "individual";
+    const saved = window.localStorage.getItem("sf:sa:score-mode:v1");
+    return saved === "full_after_all" ? "full_after_all" : "individual";
+  });
+  const setScoreMode = (m: "individual" | "full_after_all") => {
+    setScoreDisplayMode(m);
+    try { window.localStorage.setItem("sf:sa:score-mode:v1", m); } catch {}
+  };
 
   const current = assessmentsForCourse.find((a) => a.id === assessmentId) ?? assessmentsForCourse[0];
 
@@ -227,28 +236,109 @@ function AssessmentsPage() {
             </select>
           </div>
 
-          <div className="inline-flex rounded-lg bg-muted/60 p-1 gap-0.5 overflow-x-auto max-w-full">
-            {([
-              { id: "all", label: "All" },
-              { id: "not_started", label: "Not Started" },
-              { id: "suspended", label: "Suspended" },
-              { id: "completed", label: "Completed" },
-            ] as const).map((s) => (
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Score Display Mode Toggle */}
+            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
               <button
-                key={s.id}
-                onClick={() => setStatus(s.id)}
+                type="button"
+                onClick={() => setScoreMode("individual")}
                 className={cn(
-                  "px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap",
-                  status === s.id
-                    ? "bg-card text-foreground shadow-sm"
+                  "px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap",
+                  scoreDisplayMode === "individual"
+                    ? "bg-card text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {s.label}
+                Block Scores
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => setScoreMode("full_after_all")}
+                className={cn(
+                  "px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap",
+                  scoreDisplayMode === "full_after_all"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Full Report Only
+              </button>
+            </div>
+
+            <div className="inline-flex rounded-lg bg-muted/60 p-1 gap-0.5 overflow-x-auto max-w-full">
+              {([
+                { id: "all", label: "All" },
+                { id: "not_started", label: "Not Started" },
+                { id: "suspended", label: "Suspended" },
+                { id: "completed", label: "Completed" },
+              ] as const).map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => setStatus(s.id)}
+                  className={cn(
+                    "px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap",
+                    status === s.id
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
+
+        {/* Full Assessment Report Banner (shown when all blocks are solved OR info banner in Full Report Only mode) */}
+        {current && blocks.length > 0 && (() => {
+          const allDone = completedBlocks.size === blocks.length;
+          const totalRight = blocks.reduce((s, b) => s + (b.test?.done ? (b.test.right ?? 0) : 0), 0);
+          const totalQs = blocks.reduce((s, b) => s + b.questionIds.length, 0);
+          const overallPct = totalQs > 0 ? Math.round((totalRight / totalQs) * 1000) / 10 : 0;
+          const reportKey = `${activeQbank.slug}-${current.source.toLowerCase()}`;
+
+          if (allDone) {
+            return (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="h-4 w-4" />
+                    All {blocks.length} Blocks Completed — Overall Score: {overallPct}% ({totalRight} / {totalQs})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[11px]">
+                    {blocks.map((b) => {
+                      const pct = b.questionIds.length ? Math.round(((b.test?.right ?? 0) / b.questionIds.length) * 100) : 0;
+                      return (
+                        <span key={b.blockIndex} className="rounded bg-background/80 border border-emerald-500/20 px-2 py-0.5 font-medium tabular-nums">
+                          B{b.blockIndex}: {pct}% ({b.test?.right ?? 0}/{b.questionIds.length})
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+                <Link
+                  to="/self-assessments/report"
+                  search={{ key: reportKey } as any}
+                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors shrink-0"
+                >
+                  <BarChart2 className="h-3.5 w-3.5" /> View Full Report
+                </Link>
+              </div>
+            );
+          }
+
+          if (scoreDisplayMode === "full_after_all") {
+            return (
+              <div className="rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  <strong className="text-foreground">Full Report Mode active:</strong> Individual block scores &amp; results stay hidden until all{" "}
+                  <strong>{blocks.length}</strong> blocks are completed ({completedBlocks.size} / {blocks.length} done).
+                </span>
+              </div>
+            );
+          }
+          return null;
+        })()}
 
         {/* Blocks Table */}
         <div className="rounded-xl bg-card border border-border overflow-hidden">
@@ -277,6 +367,7 @@ function AssessmentsPage() {
                     <Th>Started</Th>
                     <Th>Mode</Th>
                     <Th>Status</Th>
+                    <Th>Score</Th>
                     <Th className="text-right">Actions</Th>
                   </tr>
                 </thead>
@@ -295,6 +386,12 @@ function AssessmentsPage() {
                     const dateStr = t
                       ? new Date(t.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
                       : "—";
+                    const allBlocksDone = blocks.length > 0 && completedBlocks.size === blocks.length;
+                    const canShowScore = Boolean(t?.done) && (scoreDisplayMode === "individual" || allBlocksDone);
+                    const blockPct =
+                      t?.done && b.questionIds.length > 0
+                        ? Math.round(((t.right ?? 0) / b.questionIds.length) * 100)
+                        : null;
                     return (
                       <tr key={b.blockIndex} className="hover:bg-muted/30 transition-colors">
                         <Td>
@@ -313,32 +410,51 @@ function AssessmentsPage() {
                             {st}
                           </span>
                         </Td>
+                        <Td className="tabular-nums">
+                          {canShowScore && blockPct !== null ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-xs font-semibold">
+                              {blockPct}% <span className="text-[11px] opacity-75">({t!.right}/{b.questionIds.length})</span>
+                            </span>
+                          ) : t?.done ? (
+                            <span className="text-[11px] text-muted-foreground italic">Hidden until all done</span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </Td>
                         <Td className="text-right">
                           <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                             <button
                               onClick={() => handleStart(b.blockIndex)}
-                              disabled={locked}
-                              title={locked ? "Complete the previous block to unlock" : undefined}
+                              disabled={locked || (Boolean(t?.done) && !canShowScore)}
+                              title={
+                                locked
+                                  ? "Complete the previous block to unlock"
+                                  : t?.done && !canShowScore
+                                    ? "Complete all blocks to unlock review & scores"
+                                    : undefined
+                              }
                               className={cn(
                                 "inline-flex items-center gap-1 h-7 px-3 rounded-md text-xs font-semibold transition-colors",
-                                locked
+                                locked || (Boolean(t?.done) && !canShowScore)
                                   ? "bg-muted text-muted-foreground cursor-not-allowed opacity-60"
                                   : "bg-primary text-primary-foreground hover:bg-primary/90",
                               )}
                             >
-                              {locked ? <Lock className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                              {locked || (Boolean(t?.done) && !canShowScore) ? <Lock className="h-3 w-3" /> : <Play className="h-3 w-3" />}
                               {locked ? "Locked" : t ? (t.done ? "Review" : "Resume") : "Start"}
                             </button>
                             <button
                               onClick={() => t && handleResults(t.id)}
-                              disabled={!t?.done}
+                              disabled={!canShowScore}
+                              title={!canShowScore && t?.done ? "Complete all blocks to unlock results" : undefined}
                               className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-border bg-background hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium transition-colors"
                             >
                               <FileText className="h-3 w-3" /> Results
                             </button>
                             <button
                               onClick={() => t && handleAnalysis(t.id)}
-                              disabled={!t?.done}
+                              disabled={!canShowScore}
+                              title={!canShowScore && t?.done ? "Complete all blocks to unlock analysis" : undefined}
                               className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold transition-colors"
                             >
                               <BarChart2 className="h-3 w-3" /> Analysis

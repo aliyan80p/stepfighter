@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { getAssessmentReport } from "@/lib/performance.functions";
+import { listAssessmentBlocks } from "@/lib/qbank.functions";
 import { QBANKS, useActiveQbankId } from "@/lib/active-qbank";
 import { getMyEntitlement, QBANK_ID_TO_SLUG } from "@/lib/entitlements.functions";
 import {
@@ -40,7 +41,13 @@ function ReportPage() {
   const activeGroup = QBANKS.find((q) => q.id === activeQbankId)?.name ?? "USMLE Step 2 CK";
   const [group, setGroup] = useState(activeGroup);
   const filtered = useMemo(() => OPTIONS.filter((o) => o.group === group), [group]);
-  const [key, setKey] = useState(filtered[0]?.key ?? "");
+  const [key, setKey] = useState(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search).get("key");
+      if (sp && filtered.some((o) => o.key === sp)) return sp;
+    }
+    return filtered[0]?.key ?? "";
+  });
   useEffect(() => {
     if (!filtered.some((o) => o.key === key)) setKey(filtered[0]?.key ?? "");
   }, [filtered, key]);
@@ -49,11 +56,18 @@ function ReportPage() {
   const [tab, setTab] = useState<"overall" | "analysis">("overall");
 
   const fn = useServerFn(getAssessmentReport);
+  const blocksFn = useServerFn(listAssessmentBlocks);
   const { data, isLoading } = useQuery({
     queryKey: ["assessment-report", opt?.qbankId, opt?.sources.join(",")],
     queryFn: () => fn({ data: { qbankId: opt!.qbankId, sources: opt!.sources } }),
     enabled: !!opt,
     placeholderData: (prev) => prev,
+    staleTime: 60_000,
+  });
+  const blocksQ = useQuery({
+    queryKey: ["assessment-report-blocks", opt?.qbankId, opt?.sources?.[0]],
+    queryFn: () => blocksFn({ data: { qbankId: opt!.qbankId, source: opt!.sources[0] } }),
+    enabled: !!opt && opt.sources.length === 1,
     staleTime: 60_000,
   });
 
@@ -148,7 +162,7 @@ function ReportPage() {
             <div className="text-xs text-muted-foreground mt-1">This assessment has no questions imported yet.</div>
           </div>
         ) : tab === "overall" ? (
-          <OverallTab data={data} />
+          <OverallTab data={data} blocks={blocksQ.data ?? []} />
         ) : (
           <AnalysisTab data={data} />
         )}
@@ -157,7 +171,7 @@ function ReportPage() {
   );
 }
 
-function OverallTab({ data }: { data: any }) {
+function OverallTab({ data, blocks }: { data: any; blocks: any[] }) {
   return (
     <div className="space-y-4">
       {/* KPI Totals */}
@@ -167,6 +181,57 @@ function OverallTab({ data }: { data: any }) {
         <KpiCard icon={XCircle} tone="rose" label="Total Incorrect" value={String(data.totalIncorrect)} />
         <KpiCard icon={MinusCircle} tone="slate" label="Total Omitted" value={String(data.totalOmitted)} />
       </div>
+
+      {/* Block-by-Block Score Breakdown */}
+      {blocks.length > 0 && (
+        <div className="rounded-xl bg-card border border-border p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-semibold">Block-by-Block Score Breakdown</div>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {blocks.filter((b) => b.test?.done).length} / {blocks.length} blocks completed
+            </span>
+          </div>
+          <div className="grid gap-2.5 grid-cols-2 sm:grid-cols-4 lg:grid-cols-5">
+            {blocks.map((b) => {
+              const done = Boolean(b.test?.done);
+              const total = b.questionIds?.length ?? 0;
+              const right = b.test?.right ?? 0;
+              const pct = done && total > 0 ? Math.round((right / total) * 100) : null;
+              return (
+                <div
+                  key={b.blockIndex}
+                  className={cn(
+                    "rounded-lg border p-3 flex flex-col justify-between gap-2",
+                    done ? "border-emerald-500/25 bg-emerald-500/5" : "border-border bg-muted/20",
+                  )}
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold">Block #{b.blockIndex}</span>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">{total} Qs</span>
+                  </div>
+                  {done && pct !== null ? (
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{pct}%</span>
+                      <span className="text-[11px] text-muted-foreground tabular-nums">{right}/{total}</span>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-muted-foreground">{b.test ? "In progress" : "Not started"}</div>
+                  )}
+                  {done && b.test?.id && (
+                    <Link
+                      to="/test-results/$id"
+                      params={{ id: String(b.test.id) }}
+                      className="text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      Open Block Results →
+                    </Link>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Percentile */}
       <PercentileCard percentile={data.percentile} scorePct={data.scorePct} passingPct={data.passingPct} peerCount={data.peerCount} />
