@@ -171,9 +171,29 @@ export const getPerformanceGraphs = createServerFn({ method: "GET" })
       const key = d.toISOString().slice(0, 10);
       dayMap.set(key, { correct: 0, incorrect: 0, omitted: 0, total: 0 });
     }
-    // Subject / system tallies
-    const subjAgg = new Map<number, { correct: number; total: number }>();
-    const sysAgg = new Map<number, { correct: number; total: number }>();
+    // Subject / system tallies (merge duplicate IDs that share the same name across UWorld & AMBOSS)
+    const canonicalize = (rows: { id: number; name: string }[] | null | undefined) => {
+      const sorted = [...(rows ?? [])].sort((a, b) => a.id - b.id);
+      const byLower = new Map<string, { id: number; name: string }>();
+      const idToCanon = new Map<number, { key: string; id: number; name: string }>();
+      for (const r of sorted) {
+        const clean = (r.name ?? "").trim();
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        let c = byLower.get(key);
+        if (!c) {
+          c = { id: r.id, name: clean };
+          byLower.set(key, c);
+        }
+        idToCanon.set(r.id, { key, id: c.id, name: c.name });
+      }
+      return idToCanon;
+    };
+    const subjCanon = canonicalize(subjects as any);
+    const sysCanon = canonicalize(systems as any);
+
+    const subjAgg = new Map<string, { id: number; name: string; correct: number; total: number }>();
+    const sysAgg = new Map<string, { id: number; name: string; correct: number; total: number }>();
     let totalTime = 0, timeSamples = 0;
 
     for (const a of attempts ?? []) {
@@ -188,15 +208,17 @@ export const getPerformanceGraphs = createServerFn({ method: "GET" })
       if (a.time_seconds != null && a.time_seconds > 0 && a.time_seconds <= 600) { totalTime += a.time_seconds; timeSamples++; }
       const sid = qSubject.get(a.question_id) ?? null;
       const syid = qSystem.get(a.question_id) ?? null;
-      if (sid != null) {
-        const x = subjAgg.get(sid) ?? { correct: 0, total: 0 };
+      const sc = sid != null ? subjCanon.get(sid) : undefined;
+      if (sc) {
+        const x = subjAgg.get(sc.key) ?? { id: sc.id, name: sc.name, correct: 0, total: 0 };
         x.total++; if (a.is_correct) x.correct++;
-        subjAgg.set(sid, x);
+        subjAgg.set(sc.key, x);
       }
-      if (syid != null) {
-        const x = sysAgg.get(syid) ?? { correct: 0, total: 0 };
+      const syc = syid != null ? sysCanon.get(syid) : undefined;
+      if (syc) {
+        const x = sysAgg.get(syc.key) ?? { id: syc.id, name: syc.name, correct: 0, total: 0 };
         x.total++; if (a.is_correct) x.correct++;
-        sysAgg.set(syid, x);
+        sysAgg.set(syc.key, x);
       }
     }
 
@@ -222,14 +244,14 @@ export const getPerformanceGraphs = createServerFn({ method: "GET" })
       cumulative.push({ date, answered: seen.size });
     }
 
-    const subjectBreakdown = Array.from(subjAgg.entries()).map(([id, v]) => ({
-      id, name: subjectName.get(id) ?? `Subject ${id}`,
+    const subjectBreakdown = Array.from(subjAgg.values()).map((v) => ({
+      id: v.id, name: v.name,
       correct: v.correct, total: v.total,
       pct: v.total ? Math.round((v.correct / v.total) * 1000) / 10 : 0,
     })).sort((a, b) => b.total - a.total);
 
-    const systemBreakdown = Array.from(sysAgg.entries()).map(([id, v]) => ({
-      id, name: systemName.get(id) ?? `System ${id}`,
+    const systemBreakdown = Array.from(sysAgg.values()).map((v) => ({
+      id: v.id, name: v.name,
       correct: v.correct, total: v.total,
       pct: v.total ? Math.round((v.correct / v.total) * 1000) / 10 : 0,
     })).sort((a, b) => b.total - a.total);
@@ -470,25 +492,53 @@ export const getPeerCategoryBreakdown = createServerFn({ method: "GET" })
     const systemName = new Map((systemsRows ?? []).map((s) => [s.id, s.name]));
 
     const build = (agg: Agg, globalBench: Map<number, { sum: number; cnt: number }>, names: Map<number, string>) => {
-      const catIds = new Set<number>([...agg.keys(), ...globalBench.keys()]);
-      const out: { id: number; name: string; you: number | null; peer: number; peerCount: number }[] = [];
+      // Group duplicate subject/system IDs that share the same name (case-insensitive) across UWorld & AMBOSS
+      const catIds = Array.from(new Set<number>([...agg.keys(), ...globalBench.keys()])).sort((a, b) => a - b);
+      const merged = new Map<string, {
+        id: number;
+        name: string;
+        youC: number;
+        youT: number;
+        peerRates: number[];
+        gSum: number;
+        gCnt: number;
+      }>();
+
       for (const catId of catIds) {
+        const rawName = (names.get(catId) ?? "").trim();
+        if (!rawName) continue;
+        const key = rawName.toLowerCase();
+        let entry = merged.get(key);
+        if (!entry) {
+          entry = { id: catId, name: rawName, youC: 0, youT: 0, peerRates: [], gSum: 0, gCnt: 0 };
+          merged.set(key, entry);
+        }
         const m = agg.get(catId);
         const you = m?.get(userId);
-        const peers = m ? Array.from(m.entries()).filter(([uid]) => uid !== userId) : [];
+        if (you) { entry.youC += you.c; entry.youT += you.t; }
+        if (m) {
+          for (const [uid, v] of m.entries()) {
+            if (uid !== userId && v.t) entry.peerRates.push(v.c / v.t);
+          }
+        }
         const g = globalBench.get(catId);
-        if (!peers.length && !you && !g) continue;
-        const peerAvg = g && g.cnt
-          ? g.sum / g.cnt
-          : peers.length
-            ? peers.reduce((a, [, v]) => a + (v.t ? v.c / v.t : 0), 0) / peers.length
+        if (g && g.cnt) { entry.gSum += g.sum; entry.gCnt += g.cnt; }
+      }
+
+      const out: { id: number; name: string; you: number | null; peer: number; peerCount: number }[] = [];
+      for (const e of merged.values()) {
+        if (!e.peerRates.length && !e.youT && !e.gCnt) continue;
+        const peerAvg = e.gCnt
+          ? e.gSum / e.gCnt
+          : e.peerRates.length
+            ? e.peerRates.reduce((a, b) => a + b, 0) / e.peerRates.length
             : 0;
         out.push({
-          id: catId,
-          name: names.get(catId) ?? `#${catId}`,
-          you: you && you.t ? Math.round((you.c / you.t) * 1000) / 10 : null,
+          id: e.id,
+          name: e.name,
+          you: e.youT ? Math.round((e.youC / e.youT) * 1000) / 10 : null,
           peer: Math.round(peerAvg * 1000) / 10,
-          peerCount: (g?.cnt ?? 0) || peers.length,
+          peerCount: e.gCnt || e.peerRates.length,
         });
       }
       return out.sort((a, b) => a.name.localeCompare(b.name));
