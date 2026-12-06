@@ -324,6 +324,7 @@ function NewTest() {
   const [quizType, setQuizType] = useState<"standard" | "custom">("standard");
   const [customTestId, setCustomTestId] = useState("");
   const [customIds, setCustomIds] = useState("");
+  const [customSource, setCustomSource] = useState<"qbanks" | "uworld" | "amboss" | "amboss_hy" | "all">("qbanks");
   const [retrieving, setRetrieving] = useState(false);
 
   const [subjectSearch, setSubjectSearch] = useState("");
@@ -484,6 +485,7 @@ function NewTest() {
       const r = await getTestIdsFn({ data: { testId: tid } });
       if (!r.ids.length) return toast.error("That test has no questions");
       setCustomIds(r.ids.join(","));
+      if (r.sourceFilter) setCustomSource(r.sourceFilter);
       toast.success(`Retrieved ${r.ids.length} question IDs`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to retrieve");
@@ -497,7 +499,14 @@ function NewTest() {
       setLoading(true);
       try {
         const r = await createCustomFn({
-          data: { qbankId: selectedQbankId, questionIds: ids, mode, timed, name: quizName.trim() || undefined },
+          data: {
+            qbankId: selectedQbankId,
+            questionIds: ids,
+            sourceFilter: customSource,
+            mode,
+            timed,
+            name: quizName.trim() || undefined,
+          },
         });
         if (r.skipped > 0) toast.message(`${r.skipped} ID(s) were not found and skipped`);
         navigate({ to: "/test/$id", params: { id: String(r.id) } });
@@ -1092,7 +1101,39 @@ function NewTest() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-8">
             <Card>
-              <h2 className="font-semibold mb-4">Question IDs</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h2 className="font-semibold">Question IDs</h2>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "qbanks", label: "UWorld & AMBOSS" },
+                      { id: "uworld", label: "UWorld only" },
+                      { id: "amboss", label: "AMBOSS only" },
+                      ...(selectedQbankId !== 3 ? [{ id: "amboss_hy", label: "AMBOSS HY" }] : []),
+                      { id: "all", label: "All (incl. NBME / UWSA)" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setCustomSource(opt.id as any)}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors",
+                        customSource === opt.id
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-accent/50",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground mb-4 -mt-2">
+                {customSource === "all"
+                  ? "Searching across all sources including NBME, UWSA, and CMS."
+                  : "NBME, UWSA, and CMS self-assessments are excluded so you don't accidentally spoil them."}
+              </p>
               <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-4 items-start">
                 <div>
                   <label className="text-xs font-medium text-muted-foreground mb-1.5 block">Retrieve from a Test ID</label>

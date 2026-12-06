@@ -437,6 +437,7 @@ export const createCustomTest = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({
     qbankId: qb(),
     questionIds: z.array(z.number().int().positive()).min(1).max(500),
+    sourceFilter: z.enum(["qbanks", "uworld", "amboss", "amboss_hy", "all"]).default("qbanks"),
     mode: z.enum(["practice", "test"]).default("practice"),
     timed: z.boolean().default(false),
     name: z.string().optional(),
@@ -447,9 +448,35 @@ export const createCustomTest = createServerFn({ method: "POST" })
     await assertQbankAccess(supabase, userId, data.qbankId);
     const uniq = Array.from(new Set(data.questionIds));
     const qDashTitles = uniq.map((n) => `Question - ${n}`);
+
+    const applySourceFilter = (q: any) => {
+      switch (data.sourceFilter) {
+        case "uworld":
+          return q.eq("source", "main");
+        case "amboss":
+          return q.eq("source", "AMB_main");
+        case "amboss_hy":
+          return q.like("source", "AMB_HY%");
+        case "qbanks":
+          return q.or("source.eq.main,source.eq.AMB_main,source.like.AMB_HY%");
+        case "all":
+        default:
+          return q;
+      }
+    };
+
+    const byIdQuery = applySourceFilter(
+      supabase.from("questions").select("id,source").eq("qbank_id", data.qbankId).in("id", uniq),
+    );
+    const byTitleQuery = data.sourceFilter === "uworld"
+      ? Promise.resolve({ data: [] as any[], error: null })
+      : applySourceFilter(
+          supabase.from("questions").select("id,title,source").eq("qbank_id", data.qbankId).in("title", qDashTitles),
+        );
+
     const [{ data: foundById, error }, { data: foundByTitle, error: errTitle }] = await Promise.all([
-      supabase.from("questions").select("id").eq("qbank_id", data.qbankId).in("id", uniq),
-      supabase.from("questions").select("id,title,source").eq("qbank_id", data.qbankId).in("title", qDashTitles),
+      byIdQuery,
+      byTitleQuery,
     ]);
     if (error) throw error;
     if (errTitle) throw errTitle;
@@ -474,7 +501,7 @@ export const createCustomTest = createServerFn({ method: "POST" })
         ordered.push(resolved);
       }
     }
-    if (!ordered.length) throw new Error("None of the provided question IDs were found.");
+    if (!ordered.length) throw new Error("None of the provided question IDs were found in the selected QBank.");
     const insertRow: any = { user_id: userId, question_ids: ordered, mode: data.mode, qbank_id: data.qbankId, timed: !!data.timed };
     if (data.name) insertRow.name = data.name;
     if (data.studyPlanIndex) insertRow.study_plan_index = data.studyPlanIndex;
@@ -498,7 +525,25 @@ export const getTestQuestionIds = createServerFn({ method: "POST" })
     if (error) throw error;
     if (!t) throw new Error("Test not found");
     if (t.user_id !== userId) throw new Error("You don't have access to this test.");
-    return { ids: (t.question_ids as number[]) ?? [], qbankId: (t.qbank_id ?? 1) as number };
+    const rawIds = (t.question_ids as number[]) ?? [];
+    let sourceFilter: "qbanks" | "uworld" | "amboss" | "amboss_hy" | "all" = "qbanks";
+    if (rawIds.length > 0) {
+      const { data: sample } = await supabase
+        .from("questions")
+        .select("source")
+        .in("id", rawIds.slice(0, 5));
+      const sources = new Set((sample ?? []).map((r: any) => String(r.source ?? "")));
+      if (sources.size === 1) {
+        const only = Array.from(sources)[0];
+        if (only === "main") sourceFilter = "uworld";
+        else if (only === "AMB_main") sourceFilter = "amboss";
+        else if (only.startsWith("AMB_HY")) sourceFilter = "amboss_hy";
+        else sourceFilter = "all";
+      } else if (Array.from(sources).some((s) => s !== "main" && s !== "AMB_main" && !s.startsWith("AMB_HY"))) {
+        sourceFilter = "all";
+      }
+    }
+    return { ids: rawIds, qbankId: (t.qbank_id ?? 1) as number, sourceFilter };
   });
 
 export const getPoolCount = createServerFn({ method: "POST" })
