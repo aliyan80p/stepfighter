@@ -29,11 +29,12 @@ function TestResults() {
   const { id } = Route.useParams();
   const fn = useServerFn(getTest);
   const navigate = useNavigate();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ["test-results", id],
     queryFn: () => fn({ data: { id: Number(id) } }),
     staleTime: 60_000,
     refetchOnMount: "always",
+    retry: false,
   });
 
   const searchStr = useRouterState({ select: (s) => s.location.searchStr });
@@ -136,6 +137,26 @@ function TestResults() {
     else { setSortKey(k); setSortAsc(true); }
   };
 
+  if (error) {
+    return (
+      <div className="min-h-[75vh] w-full flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 text-center space-y-3 shadow-sm">
+          <div className="text-base font-semibold text-foreground">Test results not found</div>
+          <p className="text-xs text-muted-foreground">
+            This test may have been reset or deleted.
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-2">
+            <Button size="sm" onClick={() => navigate({ to: "/self-assessments/assessments", replace: true })}>
+              Self-Assessments
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => navigate({ to: "/tests", replace: true })}>
+              Previous Tests
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (isLoading || !data) {
     return (
       <div className="min-h-[75vh] w-full flex items-center justify-center p-8">

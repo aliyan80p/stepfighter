@@ -1207,6 +1207,34 @@ function TestRunnerInner({ id }: { id: string }) {
     else document.exitFullscreen?.();
   };
 
+  if (error && !String((error as Error).message).includes("ACCESS_DENIED")) {
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center p-6 bg-background">
+        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 text-center space-y-3 shadow-sm">
+          <div className="text-base font-semibold text-foreground">This test is no longer available</div>
+          <p className="text-xs text-muted-foreground">
+            It may have been reset or deleted. You can start a new block from Self-Assessments or Previous Tests.
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => nav({ to: "/self-assessments/assessments", replace: true })}
+              className="h-9 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity"
+            >
+              Self-Assessments
+            </button>
+            <button
+              type="button"
+              onClick={() => nav({ to: "/tests", replace: true })}
+              className="h-9 px-4 rounded-lg border border-border bg-background text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+            >
+              Previous Tests
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (isLoading || !data || !question) return <div className="min-h-screen w-full flex items-center justify-center p-8 bg-background"><Loader label="Loading question" /></div>;
   if (data.test.done && isFullReportHiddenBlock()) return <Navigate to="/self-assessments/assessments" replace />;
   if (data.test.done && !isReview) return <Navigate to="/test-results/$id" params={{ id }} replace />;
