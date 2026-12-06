@@ -1419,6 +1419,14 @@ export function ImportExportPanel({ qbankId, qbankName, onChanged }: {
                   <StatBox label="With Answer Choices" value={staged.analysis.diffSummary.withChoices} />
                   <StatBox label="With Peer % / Stats" value={staged.analysis.diffSummary.withPeerStats} />
                   <StatBox
+                    label="With Subject"
+                    value={staged.items.filter((it) => Boolean(it.subject_name || it.subject_id != null)).length}
+                  />
+                  <StatBox
+                    label="With System"
+                    value={staged.items.filter((it) => Boolean(it.system_name || it.system_id != null)).length}
+                  />
+                  <StatBox
                     label="Missing Correct Option"
                     value={staged.analysis.diffSummary.missingCorrectAnswer}
                     warn={staged.analysis.diffSummary.missingCorrectAnswer > 0}

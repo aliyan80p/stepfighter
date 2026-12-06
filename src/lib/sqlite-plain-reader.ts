@@ -226,16 +226,18 @@ export async function parsePlainSqliteQuestions(
         qSystemJoin.get(id)?.id ??
         null;
 
-      const subject_name =
-        pickStr(r, ["subject_name", "subjectname", "subject", "division", "division_name", "category", "category_name"]) ??
+      const rawSubjectStr =
+        pickStr(r, ["subject_name", "subjectname", "subject", "subjects", "discipline", "disciplines", "specialty", "specialties", "division", "division_name", "category", "category_name"]) ??
         (rawSubjectId !== null ? subjectLookup.get(rawSubjectId) ?? null : null) ??
         qSubjectJoin.get(id)?.name ??
         null;
-      const system_name =
-        pickStr(r, ["system_name", "systemname", "system", "subdivision", "subdivision_name", "subcategory", "subcategory_name"]) ??
+      const subject_name = rawSubjectStr ? rawSubjectStr.split(/[;,|]/)[0]?.trim() || rawSubjectStr.trim() : null;
+      const rawSystemStr =
+        pickStr(r, ["system_name", "systemname", "system", "systems", "organ_system", "subdivision", "subdivision_name", "subcategory", "subcategory_name"]) ??
         (rawSystemId !== null ? systemLookup.get(rawSystemId) ?? null : null) ??
         qSystemJoin.get(id)?.name ??
         null;
+      const system_name = rawSystemStr ? rawSystemStr.split(/[;,|]/)[0]?.trim() || rawSystemStr.trim() : null;
 
       // When subject_name/system_name is known, pass null for numeric ID so the server resolves by name against Supabase's taxonomy
       const subject_id = subject_name ? null : rawSubjectId;
