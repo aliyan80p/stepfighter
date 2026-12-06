@@ -1766,8 +1766,7 @@ function TestRunnerInner({ id }: { id: string }) {
                 ? <div className="hidden sm:block text-[11.5px] text-white/90">Block: 1 of 1</div>
                 : (
                   <div className="hidden sm:block text-[11px] text-white/85">
-                    Question Id: {question.id}
-                    {question.title && /^Question\s*-\s*\d+$/i.test(question.title.trim()) ? ` · ${question.title.trim()}` : ""}
+                    Question Id: {question.title?.trim().match(/^Question\s*-\s*(\d+)$/i)?.[1] ?? question.id}
                   </div>
                 )}
             </div>
@@ -1828,8 +1827,7 @@ function TestRunnerInner({ id }: { id: string }) {
             <div className="border border-white/55 rounded-[2px] px-2.5 py-0.5 text-[11px] sm:text-[12px] leading-tight shrink-0">
               <div className="font-semibold">Item: {idx + 1} of {total}</div>
               <div className="hidden sm:block text-[10.5px] text-white/85">
-                Question Id: {question.id}
-                {question.title && /^Question\s*-\s*\d+$/i.test(question.title.trim()) ? ` · ${question.title.trim()}` : ""}
+                Question Id: {question.title?.trim().match(/^Question\s*-\s*(\d+)$/i)?.[1] ?? question.id}
               </div>
             </div>
             <button
