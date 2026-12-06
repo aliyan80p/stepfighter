@@ -1979,7 +1979,7 @@ function TestRunner() {
         >
           <div
             ref={splitGridRef}
-            className={`w-full mx-0 pt-3 pb-16 qbank-theme-${effectiveTheme} ${largeImages ? "qbank-large-images" : ""} ${(userSettings.splitExplanations && showAnswers && !!question.explanation) ? "qbank-split-mode" : ""} ${isExamUI ? "qbank-exam-stem" : ""}`}
+            className={`w-full mx-0 pt-3 pb-16 qbank-theme-${effectiveTheme} ${largeImages ? "qbank-large-images" : ""} ${(userSettings.splitExplanations && showAnswers && !!question.explanation) ? "qbank-split-mode" : ""} ${isExamUI ? "qbank-exam-stem" : ""} ${!tutorMode && !isReview ? "qbank-exam-hide-hints" : ""}`}
             style={{
               fontSize,
               fontWeight,
@@ -2079,8 +2079,8 @@ function TestRunner() {
             <div
               className={
                 isWebFred
-                  ? "mt-4 inline-block min-w-[240px] max-w-[98%] px-3 py-2"
-                  : "mt-4 w-full max-w-[560px] rounded-[2px] border px-3.5 py-2.5"
+                  ? "mt-3 inline-block min-w-[220px] max-w-[480px] px-2.5 py-1.5"
+                  : "mt-3 w-full max-w-[460px] rounded-[2px] border px-2.5 py-1.5"
               }
               style={{
                 borderStyle: "solid",
@@ -2150,7 +2150,7 @@ function TestRunner() {
                       if (isReview || (submitted && showAnswers)) return;
                       toggleStruck();
                     }}
-                    className={`qbank-answer-choice w-full text-left flex items-center gap-2 py-1.5 px-1.5 rounded-[3px] transition-colors text-[15px] ${
+                    className={`qbank-answer-choice w-full text-left flex items-center gap-2 py-1 px-1.5 rounded-[3px] transition-colors text-[14px] leading-snug ${
                       isWebFred && !themeStyles.isDark ? "hover:bg-[#ececec]" : ""
                     } ${isReview || (submitted && showAnswers) ? "cursor-text" : "cursor-pointer"}`}
                     style={{ color: themeStyles.text }}
@@ -2207,7 +2207,7 @@ function TestRunner() {
 
             {/* Primary action button — directly below answer choices */}
             {!isReview && (
-              <div className={`mt-4 ${isRealExam ? "flex justify-center max-w-[560px]" : ""}`}>
+              <div className={`mt-3 ${isRealExam ? "flex justify-center max-w-[460px]" : ""}`}>
                 {!tutorMode ? (
                   <button
                     onClick={proceedExam}

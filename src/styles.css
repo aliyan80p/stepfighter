@@ -1158,10 +1158,16 @@ body { overscroll-behavior-y: none; }
     max-width: 100% !important;
   }
 }
+/* Hide AMBOSS "Show Hint" button & hint box in Exam Mode */
+.qbank-exam-hide-hints button[onclick*="hintdiv"],
+.qbank-exam-hide-hints #hintdiv {
+  display: none !important;
+}
+
 @media (pointer: coarse) {
   .qbank-answer-choice {
-    min-height: 44px;
-    padding-top: 0.5rem;
-    padding-bottom: 0.5rem;
+    min-height: 36px;
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
   }
 }
