@@ -99,6 +99,24 @@ function AssessmentsPage() {
     const saved = window.localStorage.getItem("sf:sa:score-mode:v1");
     return saved === "full_after_all" ? "full_after_all" : "individual";
   });
+  const [lockedFullMap, setLockedFullMap] = useState<Record<string, boolean>>({});
+  const lockKeyFor = (id: string) => `sf:sa:locked-full:${id}`;
+  const isAssessmentLockedFull = (id: string) => {
+    if (!id) return false;
+    if (lockedFullMap[id]) return true;
+    if (typeof window === "undefined") return false;
+    try { return window.localStorage.getItem(lockKeyFor(id)) === "1"; } catch { return false; }
+  };
+  const lockAssessmentFull = (id: string) => {
+    if (!id) return;
+    setLockedFullMap((m) => ({ ...m, [id]: true }));
+    try { window.localStorage.setItem(lockKeyFor(id), "1"); } catch {}
+  };
+  const unlockAssessmentFull = (id: string) => {
+    if (!id) return;
+    setLockedFullMap((m) => { const n = { ...m }; delete n[id]; return n; });
+    try { window.localStorage.removeItem(lockKeyFor(id)); } catch {}
+  };
   const setScoreMode = (m: "individual" | "full_after_all") => {
     setScoreDisplayMode(m);
     try { window.localStorage.setItem("sf:sa:score-mode:v1", m); } catch {}
@@ -139,11 +157,28 @@ function AssessmentsPage() {
     return false;
   };
 
+  const hasStartedAnyBlock = useMemo(() => blocks.some((b) => Boolean(b.test)), [blocks]);
+  const allAssessmentBlocksDone = blocks.length > 0 && completedBlocks.size === blocks.length;
+  const fullModeLocked =
+    Boolean(assessmentId) &&
+    !allAssessmentBlocksDone &&
+    (isAssessmentLockedFull(assessmentId) || (scoreDisplayMode === "full_after_all" && hasStartedAnyBlock));
+  const effectiveScoreMode: "individual" | "full_after_all" = fullModeLocked ? "full_after_all" : scoreDisplayMode;
+
+  useEffect(() => {
+    if (fullModeLocked && scoreDisplayMode !== "full_after_all") {
+      setScoreMode("full_after_all");
+    }
+  }, [fullModeLocked, scoreDisplayMode]);
+
   const handleStart = async (blockIndex: number) => {
     if (!current) return;
     if (isBlockLocked(blockIndex)) {
       toast.error("Complete the previous block before starting this one.");
       return;
+    }
+    if (effectiveScoreMode === "full_after_all" && assessmentId) {
+      lockAssessmentFull(assessmentId);
     }
     try {
       const r = await startFn({ data: { qbankId: current.qbankId, source: current.source, blockIndex } });
@@ -169,6 +204,7 @@ function AssessmentsPage() {
     if (!ok) return;
     try {
       await resetFn({ data: { qbankId: current.qbankId, source: current.source } });
+      if (assessmentId) unlockAssessmentFull(assessmentId);
       toast.success("Assessment reset");
       qc.invalidateQueries({ queryKey: ["assessment-blocks", current.qbankId, current.source] });
     } catch (e) {
@@ -241,14 +277,22 @@ function AssessmentsPage() {
             <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
               <button
                 type="button"
-                onClick={() => setScoreMode("individual")}
+                disabled={fullModeLocked}
+                title={fullModeLocked ? "Locked in Full Report Only mode until all blocks are finished" : undefined}
+                onClick={() => {
+                  if (fullModeLocked) return;
+                  setScoreMode("individual");
+                }}
                 className={cn(
-                  "px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap",
-                  scoreDisplayMode === "individual"
+                  "inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap",
+                  effectiveScoreMode === "individual"
                     ? "bg-card text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground",
+                    : fullModeLocked
+                      ? "text-muted-foreground/50 cursor-not-allowed"
+                      : "text-muted-foreground hover:text-foreground",
                 )}
               >
+                {fullModeLocked && <Lock className="h-3 w-3" />}
                 Block Scores
               </button>
               <button
@@ -256,7 +300,7 @@ function AssessmentsPage() {
                 onClick={() => setScoreMode("full_after_all")}
                 className={cn(
                   "px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap",
-                  scoreDisplayMode === "full_after_all"
+                  effectiveScoreMode === "full_after_all"
                     ? "bg-card text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
                 )}
@@ -327,11 +371,11 @@ function AssessmentsPage() {
             );
           }
 
-          if (scoreDisplayMode === "full_after_all") {
+          if (effectiveScoreMode === "full_after_all") {
             return (
               <div className="rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>
-                  <strong className="text-foreground">Full Report Mode active:</strong> Individual block scores &amp; results stay hidden until all{" "}
+                  <strong className="text-foreground">Full Report Mode {fullModeLocked ? "locked" : "active"}:</strong> Individual block scores &amp; results stay hidden until all{" "}
                   <strong>{blocks.length}</strong> blocks are completed ({completedBlocks.size} / {blocks.length} done).
                 </span>
               </div>
@@ -387,7 +431,7 @@ function AssessmentsPage() {
                       ? new Date(t.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
                       : "—";
                     const allBlocksDone = blocks.length > 0 && completedBlocks.size === blocks.length;
-                    const canShowScore = Boolean(t?.done) && (scoreDisplayMode === "individual" || allBlocksDone);
+                    const canShowScore = Boolean(t?.done) && (effectiveScoreMode === "individual" || allBlocksDone);
                     const blockPct =
                       t?.done && b.questionIds.length > 0
                         ? Math.round(((t.right ?? 0) / b.questionIds.length) * 100)
