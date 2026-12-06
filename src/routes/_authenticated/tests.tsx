@@ -51,6 +51,7 @@ function TestsList() {
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
   const [pageSize, setPageSize] = useState(25);
   const [status, setStatus] = useState<StatusFilter>("all");
+  const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [sortAsc, setSortAsc] = useState(false);
@@ -69,9 +70,30 @@ function TestsList() {
     });
   }, [data]);
 
+  const availableSources = useMemo(() => {
+    const order = ["UWorld", "AMBOSS", "AMBOSS HY", "CMS", "NBME", "UWSA"];
+    const counts = new Map<string, number>();
+    for (const r of rows) {
+      for (const s of (((r as any).sources ?? []) as string[])) {
+        counts.set(s, (counts.get(s) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries()).sort((a, b) => {
+      const ia = order.indexOf(a[0]);
+      const ib = order.indexOf(b[0]);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a[0].localeCompare(b[0]);
+    });
+  }, [rows]);
+
   const filtered = useMemo(() => {
     let out = rows;
     if (status !== "all") out = out.filter((r) => r.status === status);
+    if (sourceFilter !== "all") {
+      out = out.filter((r) => (((r as any).sources ?? []) as string[]).includes(sourceFilter));
+    }
     if (search.trim()) {
       const q = search.toLowerCase();
       out = out.filter(
@@ -95,7 +117,7 @@ function TestsList() {
       return sortAsc ? cmp : -cmp;
     });
     return out.slice(0, pageSize);
-  }, [rows, status, search, sortKey, sortAsc, pageSize]);
+  }, [rows, status, sourceFilter, search, sortKey, sortAsc, pageSize]);
 
   const totals = useMemo(() => {
     const completedRows = rows.filter((r) => r.status === "completed");
@@ -204,6 +226,42 @@ function TestsList() {
         </div>
       </div>
 
+      {/* QBank Source Filter Bar */}
+      {availableSources.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mr-1">
+            QBank:
+          </span>
+          <button
+            type="button"
+            onClick={() => setSourceFilter("all")}
+            className={cn(
+              "px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors",
+              sourceFilter === "all"
+                ? "bg-primary text-primary-foreground border-primary"
+                : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-accent/50",
+            )}
+          >
+            All ({rows.length})
+          </button>
+          {availableSources.map(([src, count]) => (
+            <button
+              key={src}
+              type="button"
+              onClick={() => setSourceFilter((cur) => (cur === src ? "all" : src))}
+              className={cn(
+                "px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors",
+                sourceFilter === src
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-accent/50",
+              )}
+            >
+              {src} ({count})
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Data Table */}
       <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
         <div className="bg-muted/40 border-b border-border hidden md:grid grid-cols-[2.2fr_1fr_0.95fr_0.75fr_0.9fr_1.1fr_0.65fr_1.6fr] gap-3 px-4 py-2.5 text-xs font-semibold text-muted-foreground">
@@ -251,10 +309,13 @@ function TestsList() {
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-semibold text-sm truncate" title={r.name}>{r.name}</span>
                     {(((r as any).sources ?? []) as string[]).map((src) => (
-                      <span
+                      <button
+                        type="button"
                         key={src}
+                        onClick={() => setSourceFilter((cur) => (cur === src ? "all" : src))}
+                        title={sourceFilter === src ? "Show all QBanks" : `Filter to ${src} tests`}
                         className={cn(
-                          "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-tight shrink-0",
+                          "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-tight shrink-0 cursor-pointer hover:opacity-80 transition-opacity",
                           src === "UWorld"
                             ? "bg-blue-500/12 text-blue-700 dark:text-blue-300"
                             : src.startsWith("AMBOSS")
@@ -269,7 +330,7 @@ function TestsList() {
                         )}
                       >
                         {src}
-                      </span>
+                      </button>
                     ))}
                   </div>
                   <div className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
