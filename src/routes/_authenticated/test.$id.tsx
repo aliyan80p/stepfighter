@@ -1677,7 +1677,7 @@ function TestRunner() {
             const hideResult = !isReview && !tutorMode;
             const status = att
               ? (hideResult ? "attempted" : att.is_correct ? "correct" : "wrong")
-              : "none";
+              : (isReview ? "wrong" : "none");
             const active = i === idx;
             const zebraBg =
               i % 2 === 1
@@ -1936,7 +1936,7 @@ function TestRunner() {
             const hideResult = !isReview && !tutorMode;
             const status = att
               ? (hideResult ? "attempted" : att.is_correct ? "correct" : "wrong")
-              : "none";
+              : (isReview ? "wrong" : "none");
             const active = i === idx;
             const zebraBg =
               isUworldUI && i % 2 === 1
