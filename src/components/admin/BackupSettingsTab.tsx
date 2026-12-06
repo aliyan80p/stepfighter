@@ -111,9 +111,7 @@ function formatCustomQuizName(d: Date, origName: string): string {
   return `Custom Quiz ${dd}/${mm}/${yyyy}, ${h12}:${min}:${sec} ${ampm}`;
 }
 
-function parseTimestamp(raw: string | undefined, testName?: string): string {
-  const fromName = parseCustomQuizNameDate(testName, raw);
-  if (fromName) return fromName.toISOString();
+function parseTimestamp(raw: string | undefined): string {
   if (!raw) return new Date().toISOString();
   // Interpret naive "YYYY-MM-DD HH:MM" timestamps in the user's local timezone (do NOT append Z)
   const normalized = raw.includes("T") ? raw : raw.replace(" ", "T") + (raw.length <= 16 ? ":00" : "");
@@ -265,7 +263,7 @@ export function BackupSettingsTab() {
             qbankId: 1,
             items: slice.map((t) => ({
               name: t.test_name,
-              created_at: parseTimestamp(t.completed_at, t.test_name),
+              created_at: parseTimestamp(t.completed_at),
               question_ids: t.question_ids ?? [],
             })),
           },
@@ -323,7 +321,7 @@ export function BackupSettingsTab() {
                   question_ids: t.question_ids ?? [],
                   right_count: correct,
                   wrong_count: Math.max(0, total - correct),
-                  created_at: parseTimestamp(t.completed_at, t.test_name),
+                  created_at: parseTimestamp(t.completed_at),
                 };
               }),
             },
