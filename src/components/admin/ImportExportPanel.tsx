@@ -91,9 +91,10 @@ function getSourceGroups(qbankId: number): SourceGroup[] {
   if (qbankId === 3) {
     return [
       {
-        label: "Main QBank",
+        label: "Main QBanks",
         options: [
           { value: "main", label: "main (UWorld Step 3 Main)" },
+          { value: "AMB_main", label: "AMB_main (AMBOSS Step 3 Main)" },
         ],
       },
       {

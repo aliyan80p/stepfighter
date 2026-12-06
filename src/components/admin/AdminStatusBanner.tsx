@@ -17,6 +17,7 @@ export function getAdminSourceFilters(qbankId: number | null) {
     return [
       { value: "", label: "All sources" },
       { value: "main", label: "UWorld Main" },
+      { value: "AMB_main", label: "AMBOSS Main" },
       { value: "SA", label: "UWSA" },
     ];
   }

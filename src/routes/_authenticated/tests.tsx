@@ -73,7 +73,7 @@ function TestsList() {
   const availableSources = useMemo(() => {
     const baseOrder =
       qbankId === 3
-        ? ["UWorld", "UWSA"]
+        ? ["UWorld", "AMBOSS", "UWSA"]
         : qbankId === 2
           ? ["UWorld", "AMBOSS", "AMBOSS HY", "NBME", "UWSA"]
           : ["UWorld", "AMBOSS", "AMBOSS HY", "CMS", "NBME", "UWSA"];

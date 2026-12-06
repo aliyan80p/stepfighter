@@ -60,6 +60,7 @@ function buildOptions(): Opt[] {
 
   const s3 = qbId("step3");
   out.push({ key: "step3-uw", label: "UWorld Step 3", qbankId: s3, sources: ["main"] });
+  out.push({ key: "step3-amb-main", label: "AMBOSS Step 3", qbankId: s3, sources: ["AMB_main"] });
   for (const n of [1, 2]) out.push({ key: `step3-sa${n}`, label: `Step 3 Self Assessment ${n}`, qbankId: s3, sources: [`SA${n}`] });
 
   return out;
