@@ -908,7 +908,7 @@ export const importSolvedHistoryBatch = createServerFn({ method: "POST" })
               user_id: uid,
               qbank_id: qbid,
               name: t.name,
-              mode: t.mode === "tutor" ? "tutor" : "exam",
+              mode: t.mode === "tutor" || t.mode === "practice" ? "practice" : "test",
               timed: Boolean(t.timed),
               question_ids: validQids,
               current_index: Math.max(0, validQids.length - 1),

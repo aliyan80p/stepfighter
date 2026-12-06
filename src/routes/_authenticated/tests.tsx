@@ -343,7 +343,7 @@ function TestsList() {
 
                 {/* Mode */}
                 <div>
-                  <Pill tone="mode">{r.mode === "practice" ? "Tutor" : "Exam"}</Pill>
+                  <Pill tone="mode">{r.mode === "practice" || r.mode === "tutor" ? "Tutor" : "Exam"}</Pill>
                 </div>
 
                 {/* Status */}

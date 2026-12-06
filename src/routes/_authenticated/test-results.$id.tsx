@@ -459,7 +459,7 @@ function TestResults() {
           </Select>
           <span className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs font-medium capitalize text-muted-foreground">
             <Settings2 className="h-3.5 w-3.5 text-primary" />
-            {mode === "practice" ? "Tutor" : "Exam"}
+            {mode === "practice" || mode === "tutor" ? "Tutor" : "Exam"}
           </span>
         </div>
       </div>
