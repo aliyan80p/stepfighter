@@ -1214,13 +1214,20 @@ function TestRunnerInner({ id }: { id: string }) {
   if (data.test.done && isFullReportHiddenBlock()) return <Navigate to="/self-assessments/assessments" replace />;
   if (data.test.done && !isReview) return <Navigate to="/test-results/$id" params={{ id }} replace />;
 
-  const correctIdx = question.correct_answer;
+  const correctAnswerValue = question.correct_answer;
+  const correctPos = (() => {
+    if (correctAnswerValue == null) return -1;
+    const byIdx = answers.findIndex((a) => a.answer_index === correctAnswerValue);
+    if (byIdx >= 0) return byIdx;
+    return correctAnswerValue >= 1 && correctAnswerValue <= answers.length ? correctAnswerValue - 1 : -1;
+  })();
+  const selectedPos = selected != null ? answers.findIndex((a) => a.answer_index === selected) : -1;
   const answered = submitted || selected != null;
   const showAnswers = isReview || (submitted && tutorMode);
   const isBookmarked = data.bookmarkedIds.has(question.id);
-  const isCorrect = answered && selected === correctIdx;
-  const correctLetter = correctIdx != null ? String.fromCharCode(65 + correctIdx) : "";
-  const correctText = correctIdx != null ? answers[correctIdx]?.answer_text ?? "" : "";
+  const isCorrect = answered && selected === correctAnswerValue;
+  const correctLetter = correctPos >= 0 ? String.fromCharCode(65 + correctPos) : "";
+  const correctText = correctPos >= 0 ? answers[correctPos]?.answer_text ?? "" : "";
 
   const embeddedMediaKeys = new Set<string>();
   getEmbeddedMediaKeys(question.question).forEach((key) => embeddedMediaKeys.add(key));
@@ -1238,8 +1245,8 @@ function TestRunnerInner({ id }: { id: string }) {
   const rawCorr = Number((question as any).corr_taken ?? 0);
   const isPlaceholderPeer = answerCountSum === 0 && rawPpl === 100 && rawCorr <= 1;
   const peerPct: number | null =
-    answerCountSum > 0 && correctIdx != null && answers[correctIdx]
-      ? Math.round((Math.max(0, Number((answers[correctIdx] as any).correct_percentage ?? 0)) / answerCountSum) * 100)
+    answerCountSum > 0 && correctPos >= 0 && answers[correctPos]
+      ? Math.round((Math.max(0, Number((answers[correctPos] as any).correct_percentage ?? 0)) / answerCountSum) * 100)
       : !isPlaceholderPeer && rawPpl > 0 && rawCorr >= 0
         ? Math.round((rawCorr / rawPpl) * 100)
         : null;
@@ -1694,17 +1701,12 @@ function TestRunnerInner({ id }: { id: string }) {
               <button
                 type="button"
                 key={q.id}
-                onPointerDown={(e) => {
-                  e.preventDefault();
+                onClick={(e) => {
                   e.stopPropagation();
                   goToQuestion(i);
                   if (typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches) {
                     setSidebarOpen(false);
                   }
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  goToQuestion(i);
                 }}
                 aria-label={`Go to item ${i + 1}`}
                 className="w-full min-h-[28px] md:min-h-[20px] flex items-center gap-1 px-2 text-[12px] md:text-[11.5px] leading-none cursor-pointer text-left shrink-0"
@@ -1953,8 +1955,7 @@ function TestRunnerInner({ id }: { id: string }) {
               <button
                 type="button"
                 key={q.id}
-                onPointerDown={(e) => {
-                  e.preventDefault();
+                onClick={(e) => {
                   e.stopPropagation();
                   goToQuestion(i);
                   if (
@@ -1963,10 +1964,6 @@ function TestRunnerInner({ id }: { id: string }) {
                   ) {
                     setSidebarOpen(false);
                   }
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  goToQuestion(i);
                 }}
                 onMouseUp={(e) => e.stopPropagation()}
                 aria-label={`Go to question ${i + 1}`}
@@ -2150,23 +2147,24 @@ function TestRunnerInner({ id }: { id: string }) {
             >
               {answers.map((a, i) => {
                 const letter = String.fromCharCode(65 + i);
-                const isThisCorrect = showAnswers && i === correctIdx;
-                const isThisWrong = showAnswers && selected === i && i !== correctIdx;
+                const choiceVal = a.answer_index;
+                const isThisCorrect = showAnswers && choiceVal === correctAnswerValue;
+                const isThisWrong = showAnswers && selected === choiceVal && choiceVal !== correctAnswerValue;
                 // Real per-option peer % from Supabase `answers.correct_percentage` counts
                 const pct: number | null =
                   showAnswers && answerCountSum > 0
                     ? Math.round((Math.max(0, Number((a as any).correct_percentage ?? 0)) / answerCountSum) * 100)
                     : null;
-                const isSelected = selected === i;
-                const isStruck = struck.has(i);
+                const isSelected = selected === choiceVal;
+                const isStruck = struck.has(choiceVal);
                 const toggleStruck = () => {
-                  if (selected === i && submitted) return;
+                  if (selected === choiceVal && submitted) return;
                   setStruck(prev => {
                     const next = new Set(prev);
-                    if (next.has(i)) next.delete(i); else next.add(i);
+                    if (next.has(choiceVal)) next.delete(choiceVal); else next.add(choiceVal);
                     return next;
                   });
-                  if (selected === i) setSelected(null);
+                  if (selected === choiceVal) setSelected(null);
                 };
                 return (
                   <div
@@ -2180,17 +2178,17 @@ function TestRunnerInner({ id }: { id: string }) {
                       if (isStruck) {
                         setStruck((prev) => {
                           const next = new Set(prev);
-                          next.delete(i);
+                          next.delete(choiceVal);
                           return next;
                         });
                       }
-                      selectAnswer(i);
+                      selectAnswer(choiceVal);
                     }}
                     onKeyDown={(e) => {
                       if (isReview || (submitted && showAnswers)) return;
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        if (isStruck) toggleStruck(); else selectAnswer(i);
+                        if (isStruck) toggleStruck(); else selectAnswer(choiceVal);
                       }
                     }}
                     onContextMenu={(e) => {
@@ -2428,15 +2426,15 @@ function TestRunnerInner({ id }: { id: string }) {
                         answers: answers.map((a, i) => ({
                           letter: String.fromCharCode(65 + i),
                           textHtml: a.answer_text,
-                          isCorrect: i === correctIdx,
-                          isSelected: selected === i,
+                          isCorrect: a.answer_index === correctAnswerValue,
+                          isSelected: selected === a.answer_index,
                         })),
                         subject: question.subject_id != null ? data?.subjectMap?.[question.subject_id] ?? null : null,
                         system: question.system_id != null ? data?.systemMap?.[question.system_id] ?? null : null,
                         topic: question.title ?? null,
                         revealed: true,
-                        selectedLetter: selected != null ? String.fromCharCode(65 + selected) : null,
-                        correctLetter: correctIdx != null && correctIdx >= 0 ? String.fromCharCode(65 + correctIdx) : null,
+                        selectedLetter: selectedPos >= 0 ? String.fromCharCode(65 + selectedPos) : null,
+                        correctLetter: correctPos >= 0 ? String.fromCharCode(65 + correctPos) : null,
                       }}
                     />
                     {userSettings.splitExplanations && (
