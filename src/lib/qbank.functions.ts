@@ -446,11 +446,29 @@ export const createCustomTest = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     await assertQbankAccess(supabase, userId, data.qbankId);
     const uniq = Array.from(new Set(data.questionIds));
-    const { data: found, error } = await supabase.from("questions").select("id").eq("qbank_id", data.qbankId).in("id", uniq);
+    const qDashTitles = uniq.map((n) => `Question - ${n}`);
+    const [{ data: foundById, error }, { data: foundByTitle, error: errTitle }] = await Promise.all([
+      supabase.from("questions").select("id").eq("qbank_id", data.qbankId).in("id", uniq),
+      supabase.from("questions").select("id,title").eq("qbank_id", data.qbankId).in("title", qDashTitles),
+    ]);
     if (error) throw error;
-    const validIds = (found ?? []).map((r: any) => r.id as number);
-    if (!validIds.length) throw new Error("None of the provided question IDs were found.");
-    const ordered = uniq.filter((id) => validIds.includes(id));
+    if (errTitle) throw errTitle;
+    const directSet = new Set((foundById ?? []).map((r: any) => r.id as number));
+    const titleToDbId = new Map<number, number>();
+    for (const r of foundByTitle ?? []) {
+      const m = String((r as any).title ?? "").trim().match(/^Question\s*-\s*(\d+)$/i);
+      if (m) titleToDbId.set(Number(m[1]), (r as any).id as number);
+    }
+    const ordered: number[] = [];
+    const seen = new Set<number>();
+    for (const inputId of uniq) {
+      const resolved = directSet.has(inputId) ? inputId : titleToDbId.get(inputId);
+      if (resolved != null && !seen.has(resolved)) {
+        seen.add(resolved);
+        ordered.push(resolved);
+      }
+    }
+    if (!ordered.length) throw new Error("None of the provided question IDs were found.");
     const insertRow: any = { user_id: userId, question_ids: ordered, mode: data.mode, qbank_id: data.qbankId, timed: !!data.timed };
     if (data.name) insertRow.name = data.name;
     if (data.studyPlanIndex) insertRow.study_plan_index = data.studyPlanIndex;

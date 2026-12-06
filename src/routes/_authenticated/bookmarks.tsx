@@ -140,12 +140,24 @@ function Bookmarks() {
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold rounded bg-muted px-1.5 py-0.5 tabular-nums">
-                        ID #{b.question_id}
-                      </span>
-                      <span className="font-medium text-sm truncate">
-                        {b.question?.title || `Question #${b.question_id}`}
-                      </span>
+                      {(() => {
+                        const rawTitle = (b.question?.title ?? "").trim();
+                        const qDash = rawTitle.match(/^Question\s*-\s*(\d+)$/i);
+                        const displayId = qDash ? qDash[1] : String(b.question_id);
+                        const topicLabel = qDash ? "" : rawTitle;
+                        return (
+                          <>
+                            <span className="text-xs font-semibold rounded bg-muted px-1.5 py-0.5 tabular-nums">
+                              ID #{displayId}
+                            </span>
+                            {topicLabel && (
+                              <span className="font-medium text-sm truncate">
+                                {topicLabel}
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                     <div className="text-[11px] text-muted-foreground mt-0.5">
                       Flagged {new Date(b.created_at).toLocaleDateString()}

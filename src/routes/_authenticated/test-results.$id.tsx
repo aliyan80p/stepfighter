@@ -65,12 +65,16 @@ function TestResults() {
       const isPlaceholder = ppl === 100 && corr <= 1;
       const others = !isPlaceholder && ppl > 0 ? Math.round((corr / ppl) * 1000) / 10 : null;
       const time = (a as any)?.time_seconds ?? 0;
+      const qDashMatch = (q.title ?? "").trim().match(/^Question\s*-\s*(\d+)$/i);
+      const displayId = qDashMatch ? Number(qDashMatch[1]) : q.id;
+      const topic = qDashMatch ? "—" : (q.title?.trim() || "—");
       return {
         index: idx + 1,
         id: q.id,
+        displayId,
         subject: (q.subject_id != null && data.subjectMap[q.subject_id]) || "—",
         system: (q.system_id != null && data.systemMap[q.system_id]) || "—",
-        topic: q.title ?? "—",
+        topic,
         status,
         others,
         time,
@@ -110,6 +114,7 @@ function TestResults() {
       const q = search.toLowerCase();
       out = out.filter(
         (r) =>
+          String(r.displayId).includes(q) ||
           String(r.id).includes(q) ||
           r.subject.toLowerCase().includes(q) ||
           r.system.toLowerCase().includes(q) ||
@@ -479,7 +484,7 @@ function TestResults() {
                   <div className="flex items-center gap-2 min-w-0">
                     <StatusDot status={r.status} />
                     <span className="text-[11px] text-muted-foreground bg-muted rounded px-1.5 py-0.5 tabular-nums">#{r.index}</span>
-                    <span className="font-semibold text-sm tabular-nums">{r.id}</span>
+                    <span className="font-semibold text-sm tabular-nums">{r.displayId}</span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] tabular-nums">
@@ -502,7 +507,7 @@ function TestResults() {
                   <span className="text-foreground font-medium">{r.subject}</span>
                   {r.system && <span> · {r.system}</span>}
                 </div>
-                {r.topic && <div className="text-xs text-primary font-medium leading-snug">{r.topic}</div>}
+                {r.topic && r.topic !== "—" && <div className="text-xs text-primary font-medium leading-snug">{r.topic}</div>}
               </div>
 
               {/* Desktop / iPad Landscape Table Row */}
@@ -512,11 +517,11 @@ function TestResults() {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] text-muted-foreground bg-muted rounded px-1.5 py-0.5 tabular-nums">#{r.index}</span>
-                  <span className="font-semibold text-sm tabular-nums">{r.id}</span>
+                  <span className="font-semibold text-sm tabular-nums">{r.displayId}</span>
                 </div>
                 <div className="text-sm truncate" title={r.subject}>{r.subject}</div>
                 <div className="text-sm truncate" title={r.system}>{r.system}</div>
-                <div className="text-sm text-primary font-medium truncate" title={r.topic}>{r.topic}</div>
+                <div className={`text-sm truncate ${r.topic === "—" ? "text-muted-foreground" : "text-primary font-medium"}`} title={r.topic}>{r.topic}</div>
                 <div><span className="inline-block rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">{r.others != null ? `${r.others.toFixed(1)}%` : "—"}</span></div>
                 <div><span className="inline-block rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">{r.time}s</span></div>
                 <div className="text-right">
@@ -538,9 +543,9 @@ function TestResults() {
       {showQList && (
         <QuestionsListModal
           onClose={() => setShowQList(false)}
-          allIds={rows.map((r) => r.id)}
-          wrongIds={rows.filter((r) => r.status === "wrong").map((r) => r.id)}
-          omittedIds={rows.filter((r) => r.status === "omitted").map((r) => r.id)}
+          allIds={rows.map((r) => r.displayId)}
+          wrongIds={rows.filter((r) => r.status === "wrong").map((r) => r.displayId)}
+          omittedIds={rows.filter((r) => r.status === "omitted").map((r) => r.displayId)}
         />
       )}
       </>
