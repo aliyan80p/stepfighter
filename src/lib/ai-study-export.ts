@@ -313,33 +313,51 @@ export function buildBlockMarkdown(
 
   const total = questions.length;
   const pct = total ? Math.round((correctCount / total) * 100) : 0;
+  const wrongNums = enriched.filter((x) => x.status === "wrong").map((x) => `Q${x.num}(${x.displayId})`);
+  const omittedNums = enriched.filter((x) => x.status === "omitted").map((x) => `Q${x.num}(${x.displayId})`);
+
+  const csvCell = (v: string | number | null | undefined) => String(v ?? "-").replace(/[\r\n,]+/g, " ").trim() || "-";
 
   const lines: string[] = [
     `# USMLE Block — ${testName}`,
+    `ID:${test.id} | Score:${correctCount}/${total} (${pct}%) | Wrong:${wrongCount} | Omitted:${omittedCount} | Scope:${filter === "missed" ? "Missed & Omitted" : "Full Block"}`,
+    ...(wrongNums.length ? [`Wrong QIDs: ${wrongNums.join(", ")}`] : []),
+    ...(omittedNums.length ? [`Omitted QIDs: ${omittedNums.join(", ")}`] : []),
     ``,
-    `## Block Summary`,
-    `- **Test ID:** ${test.id}`,
-    `- **Score:** ${correctCount}/${total} (${pct}%)`,
-    `- **Incorrect:** ${wrongCount} | **Omitted:** ${omittedCount}`,
-    `- **Included Questions:** ${selectedItems.length} (${filter === "missed" ? "Incorrect & Omitted only" : "Full Block"})`,
+    `## Index [#,QID,Status,My,Ans,Sec,Subject,System,Topic,MistakeTag]`,
+    ...enriched.map((x) =>
+      [
+        x.num,
+        x.displayId,
+        x.status === "correct" ? "OK" : x.status === "wrong" ? "WRONG" : "OMIT",
+        x.selectedLetter ?? "-",
+        x.correctLetter ?? "-",
+        x.timeSec ?? "-",
+        csvCell(x.subject),
+        csvCell(x.system),
+        csvCell(x.topic || "-"),
+        csvCell(x.mistakeReason || "-"),
+      ].join(","),
+    ),
     ``,
     `---`,
     ``,
   ];
 
   for (const item of selectedItems) {
-    const tag = item.status === "correct" ? "CORRECT" : item.status === "wrong" ? "INCORRECT" : "OMITTED";
-    lines.push(`## Q${item.num} (ID: ${item.displayId}) — [${tag}]`);
-    lines.push(`**Subject:** ${item.subject} | **System:** ${item.system}${item.topic ? ` | **Topic:** ${item.topic}` : ""}`);
-    lines.push(`**My Answer:** ${item.selectedLetter ?? "Omitted"} | **Correct Answer:** ${item.correctLetter ?? "—"}${item.timeSec != null ? ` | **Time Spent:** ${item.timeSec}s` : ""}${item.mistakeReason ? ` | **Mistake Tag:** ${item.mistakeReason}` : ""}`);
-    lines.push(``, `### Vignette`, htmlToCleanText(item.q.question), ``, `### Choices`);
+    const tag = item.status === "correct" ? "OK" : item.status === "wrong" ? "WRONG" : "OMIT";
+    lines.push(
+      `## Q${item.num} | ID:${item.displayId} | ${tag} | My:${item.selectedLetter ?? "Omit"} | Ans:${item.correctLetter ?? "-"}${item.timeSec != null ? ` | ${item.timeSec}s` : ""}${item.mistakeReason ? ` | Tag:${item.mistakeReason}` : ""}`,
+    );
+    lines.push(`${item.subject} / ${item.system}${item.topic ? ` / ${item.topic}` : ""}`);
+    lines.push(``, htmlToCleanText(item.q.question), ``);
     item.ansList.forEach((a: any, i: number) => {
       const L = String.fromCharCode(65 + i);
       const markers: string[] = [];
-      if (L === item.correctLetter) markers.push("✓ Correct");
-      if (L === item.selectedLetter) markers.push("← My Choice");
-      const suffix = markers.length ? ` *(${markers.join(", ")})*` : "";
-      lines.push(`- **${L}.** ${htmlToCleanText(a.answer_text)}${suffix}`);
+      if (L === item.correctLetter) markers.push("✓");
+      if (L === item.selectedLetter) markers.push("MY");
+      const suffix = markers.length ? ` [${markers.join(",")}]` : "";
+      lines.push(`${L}. ${htmlToCleanText(a.answer_text)}${suffix}`);
     });
     if (item.q.explanation) {
       lines.push(``, `### Explanation`, htmlToCleanText(item.q.explanation));
