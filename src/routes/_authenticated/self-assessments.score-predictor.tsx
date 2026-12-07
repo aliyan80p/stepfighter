@@ -18,17 +18,18 @@ export const Route = createFileRoute("/_authenticated/self-assessments/score-pre
 });
 
 function matchFormula(qbankId: number, source: string) {
-  const stepPrefix = qbankId === 2 ? "step1" : "step2ck";
+  const idPrefix = qbankId === 2 ? "step1" : "step2";
+  const stepKey = qbankId === 2 ? "step1" : "step2ck";
   const upper = source.toUpperCase();
   if (upper.startsWith("NBME")) {
     const num = upper.replace("NBME", "");
-    return SCORE_FORMULAS.find((f) => f.id === `${stepPrefix}-nbme${num}`)
-      ?? SCORE_FORMULAS.find((f) => f.step === stepPrefix && f.id.includes("nbme"));
+    return SCORE_FORMULAS.find((f) => f.id === `${idPrefix}-nbme${num}`)
+      ?? SCORE_FORMULAS.find((f) => f.step === stepKey && f.id.includes("nbme"));
   }
   if (upper.startsWith("SA")) {
     const num = upper.replace("SA", "");
-    return SCORE_FORMULAS.find((f) => f.id === `${stepPrefix}-uwsa${num}`)
-      ?? SCORE_FORMULAS.find((f) => f.step === stepPrefix && f.id.includes("uwsa"));
+    return SCORE_FORMULAS.find((f) => f.id === `${idPrefix}-uwsa${num}`)
+      ?? SCORE_FORMULAS.find((f) => f.step === stepKey && f.id.includes("uwsa"));
   }
   return undefined;
 }

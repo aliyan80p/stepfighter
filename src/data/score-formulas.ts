@@ -38,6 +38,7 @@ export const SCORE_FORMULAS: ScoreFormula[] = [
   { id: "step1-nbme31", step: "step1", label: "Step 1 · NBME 31", totalQuestions: 200, slope: -1.1435, intercept: 277.21, inputMode: "wrong", verified: true },
   { id: "step1-nbme32", step: "step1", label: "Step 1 · NBME 32", totalQuestions: 200, slope: -1.1435, intercept: 277.21, inputMode: "wrong", verified: true },
   { id: "step1-nbme33", step: "step1", label: "Step 1 · NBME 33", totalQuestions: 200, slope: -1.1435, intercept: 277.21, inputMode: "wrong", verified: true },
+  { id: "step1-nbme34", step: "step1", label: "Step 1 · NBME 34", totalQuestions: 200, slope: -1.1435, intercept: 277.21, inputMode: "wrong", verified: true },
 
   // Step 1 — UWSA (input: number wrong, converted to % CORRECT, out of 160)
   { id: "step1-uwsa1", step: "step1", label: "Step 1 · UWSA 1", totalQuestions: 160, slope: 1.8458, intercept: 107.6, inputMode: "correctPercent", verified: true },
@@ -53,6 +54,7 @@ export const SCORE_FORMULAS: ScoreFormula[] = [
   { id: "step2-nbme14", step: "step2ck", label: "Step 2 CK · NBME 14", totalQuestions: 200, slope: -1.098, intercept: 299.33, inputMode: "wrong", verified: true },
   { id: "step2-nbme15", step: "step2ck", label: "Step 2 CK · NBME 15", totalQuestions: 200, slope: -1.098, intercept: 299.33, inputMode: "wrong", verified: true },
   { id: "step2-nbme16", step: "step2ck", label: "Step 2 CK · NBME 16", totalQuestions: 200, slope: -1.098, intercept: 299.33, inputMode: "wrong", verified: true },
+  { id: "step2-nbme17", step: "step2ck", label: "Step 2 CK · NBME 17", totalQuestions: 200, slope: -1.098, intercept: 299.33, inputMode: "wrong", verified: true },
 
   // Step 2 CK — UWSA (input: number wrong, out of 160)
   { id: "step2-uwsa1", step: "step2ck", label: "Step 2 CK · UWSA 1", totalQuestions: 160, slope: -1.0956, intercept: 293.59, inputMode: "wrong", verified: true },
