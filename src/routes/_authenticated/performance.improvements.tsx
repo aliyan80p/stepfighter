@@ -173,7 +173,7 @@ function ImprovementsPage() {
         {howOpen && (
           <div className="rounded-xl bg-card border border-border p-4">
             <div className="grid gap-4 md:grid-cols-3">
-              <ExplainCard icon={FileText} title="Your Score" text="Your overall score across all questions in your weak subjects — correct answers divided by total questions (omitted questions count as wrong, UWorld-style)." />
+              <ExplainCard icon={FileText} title="Latest Score" text="Your accuracy across all unique answered questions in the selected QBank, using your most recent attempt on each question." />
               <ExplainCard icon={Flag} title="Weak Areas" text="Up to 3 subjects where your score is lowest. Subjects below 40% are prioritized first; otherwise the lowest-scoring ones (up to 90%) are shown." />
               <ExplainCard icon={LineChartIcon} title="Performance Over Time" text="Chronological quiz scores showing how your performance has evolved across completed quizzes." />
               <ExplainCard icon={LineChartIcon} title="Performance Trend" text="Compares your most recent quizzes against earlier quizzes. Positive means improving; negative means recent decline." />
@@ -472,7 +472,7 @@ function ScoreCard({ pct, loading }: { pct: number; loading: boolean }) {
             <div className="absolute inset-0 grid place-items-center">
               <div className="text-center">
                 <div className="text-2xl font-bold tabular-nums">{pct}%</div>
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Weak Area Avg</div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Latest Score</div>
               </div>
             </div>
           </div>
