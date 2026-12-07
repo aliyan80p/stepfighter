@@ -25,32 +25,70 @@ function AiTestAnalysisPage() {
   });
   const [selected, setSelected] = useState<number | null>(null);
   const [search, setSearch] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<string>("UWorld");
 
   const completed = useMemo(
     () => ((tests as any)?.tests ?? tests ?? []).filter((t: any) => t.done),
     [tests],
   );
 
-  // Auto-select the most recent completed test when available
-  useEffect(() => {
-    if (completed.length > 0 && (selected == null || !completed.some((t: any) => t.id === selected))) {
-      setSelected(completed[0].id);
+  // Separate QBank options available for the active Step (always include UWorld & AMBOSS)
+  const sourceOptions = useMemo(() => {
+    const present = new Set<string>(["UWorld", "AMBOSS"]);
+    if (qbankId !== 3) present.add("AMBOSS HY");
+    if (qbankId !== 3) present.add("NBME");
+    present.add("UWSA");
+    if (qbankId === 1) present.add("CMS");
+    for (const t of completed) {
+      for (const s of (t.sources ?? []) as string[]) present.add(s);
     }
-  }, [completed, selected]);
+    const order = ["UWorld", "AMBOSS", "AMBOSS HY", "CMS", "NBME", "UWSA"];
+    return Array.from(present).sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      return a.localeCompare(b);
+    });
+  }, [completed, qbankId]);
+
+  useEffect(() => {
+    if (!sourceOptions.includes(sourceFilter)) {
+      setSourceFilter(sourceOptions[0] ?? "UWorld");
+    }
+  }, [sourceOptions, sourceFilter]);
+
+  const filteredByQbank = useMemo(() => {
+    return completed.filter((t: any) => {
+      const srcs = (t.sources ?? []) as string[];
+      if (!srcs.length) return sourceFilter === "UWorld";
+      return srcs.includes(sourceFilter);
+    });
+  }, [completed, sourceFilter]);
 
   const filteredCompleted = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return completed;
-    return completed.filter((t: any) =>
+    if (!q) return filteredByQbank;
+    return filteredByQbank.filter((t: any) =>
       String(t.id).includes(q) || (t.name ?? "").toLowerCase().includes(q),
     );
-  }, [completed, search]);
+  }, [filteredByQbank, search]);
+
+  // Auto-select the most recent completed test in the active QBank filter
+  useEffect(() => {
+    if (filteredCompleted.length > 0) {
+      if (selected == null || !filteredCompleted.some((t: any) => t.id === selected)) {
+        setSelected(filteredCompleted[0].id);
+      }
+    } else {
+      setSelected(null);
+    }
+  }, [filteredCompleted, selected]);
 
   return (
     <div className="min-h-screen bg-muted/20">
       <div className="sf-fluid-page space-y-5">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-1 border-b border-border">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-border">
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Test Analysis</h1>
@@ -62,9 +100,37 @@ function AiTestAnalysisPage() {
               Clear breakdown of your score, weak areas, difficulty, and pacing for any completed test
             </p>
           </div>
-          <span className="text-xs font-medium text-muted-foreground tabular-nums">
-            {completed.length} completed {completed.length === 1 ? "test" : "tests"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-card border border-border p-1">
+              {sourceOptions.map((src) => {
+                const cnt = completed.filter((t: any) => {
+                  const srcs = (t.sources ?? []) as string[];
+                  return srcs.length ? srcs.includes(src) : src === "UWorld";
+                }).length;
+                return (
+                  <button
+                    key={src}
+                    type="button"
+                    onClick={() => setSourceFilter(src)}
+                    className={cn(
+                      "px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer inline-flex items-center gap-1.5",
+                      sourceFilter === src
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <span>{src}</span>
+                    <span className={cn(
+                      "text-[10px] tabular-nums px-1 rounded",
+                      sourceFilter === src ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-muted-foreground",
+                    )}>
+                      {cnt}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         <div className="grid gap-5 lg:grid-cols-[290px_1fr]">
