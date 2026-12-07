@@ -35,12 +35,12 @@ function ImprovementsPage() {
 
   const [statsOpen, setStatsOpen] = useState(false);
   const [howOpen, setHowOpen] = useState(false);
-  const [sourceScope, setSourceScope] = useState<"uworld" | "amboss" | "both">("uworld");
+  const [sourceScope, setSourceScope] = useState<"uworld" | "amboss">("uworld");
   const [topicSearch, setTopicSearch] = useState("");
   const [drillingTopic, setDrillingTopic] = useState<string | null>(null);
 
   const selectedSources = useMemo(
-    () => (sourceScope === "uworld" ? ["main"] : sourceScope === "amboss" ? ["AMB_main"] : ["main", "AMB_main"]),
+    () => (sourceScope === "uworld" ? ["main"] : ["AMB_main"]),
     [sourceScope],
   );
 
@@ -140,7 +140,6 @@ function ImprovementsPage() {
                 [
                   { id: "uworld", label: "UWorld" },
                   { id: "amboss", label: "AMBOSS" },
-                  { id: "both", label: "UWorld & AMBOSS" },
                 ] as const
               ).map((opt) => (
                 <button
