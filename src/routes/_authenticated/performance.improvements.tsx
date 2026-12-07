@@ -426,7 +426,7 @@ function ImprovementsPage() {
         </div>
       </div>
 
-      <StatisticsByCategoryModal open={statsOpen} onOpenChange={setStatsOpen} qbankId={qbankId} />
+      <StatisticsByCategoryModal open={statsOpen} onOpenChange={setStatsOpen} qbankId={qbankId} defaultSource={sourceScope} />
     </div>
   );
 }

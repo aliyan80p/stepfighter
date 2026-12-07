@@ -903,10 +903,11 @@ export const getCategoryStats = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({
     qbankId: qb(),
     kind: z.enum(["subject", "system", "topic"]),
+    sources: z.array(z.string()).optional(),
   }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { attempts, questions, subjectName, systemName } = await loadAttemptContext(supabase, userId, data.qbankId);
+    const { attempts, questions, subjectName, systemName } = await loadAttemptContext(supabase, userId, data.qbankId, data.sources);
     const qMeta = new Map<number, any>(questions.map((q: any) => [q.id, q]));
     const latest = latestByQuestion(attempts).filter((a) => a.selected_answer != null);
 
@@ -917,7 +918,10 @@ export const getCategoryStats = createServerFn({ method: "GET" })
       let key: string | null = null;
       if (data.kind === "subject") key = q.subject_id != null ? (subjectName.get(q.subject_id) ?? null) : null;
       else if (data.kind === "system") key = q.system_id != null ? (systemName.get(q.system_id) ?? null) : null;
-      else key = q.title ?? null;
+      else {
+        const raw = String(q.title ?? "").trim();
+        key = raw && !/^Question\s*-\s*\d+$/i.test(raw) ? raw : null;
+      }
       if (!key) continue;
       const x = agg.get(key) ?? { c: 0, t: 0 };
       x.t++; if (a.is_correct) x.c++;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getCategoryStats } from "@/lib/performance.functions";
@@ -9,21 +9,37 @@ import { cn } from "@/lib/utils";
 type Kind = "subject" | "system" | "topic";
 
 export function StatisticsByCategoryModal({
-  open, onOpenChange, qbankId,
-}: { open: boolean; onOpenChange: (v: boolean) => void; qbankId: number }) {
+  open, onOpenChange, qbankId, defaultSource = "uworld",
+}: { open: boolean; onOpenChange: (v: boolean) => void; qbankId: number; defaultSource?: "uworld" | "amboss" }) {
   const [kind, setKind] = useState<Kind>("subject");
+  const [sourceScope, setSourceScope] = useState<"uworld" | "amboss">(defaultSource);
+
+  useEffect(() => {
+    if (open) setSourceScope(defaultSource);
+  }, [open, defaultSource]);
+
+  useEffect(() => {
+    if (sourceScope === "amboss" && kind === "topic") setKind("subject");
+  }, [sourceScope, kind]);
+
+  const sources = sourceScope === "uworld" ? ["main"] : ["AMB_main"];
   const fn = useServerFn(getCategoryStats);
   const { data, isLoading } = useQuery({
-    queryKey: ["category-stats", qbankId, kind],
-    queryFn: () => fn({ data: { qbankId, kind } }),
+    queryKey: ["category-stats", qbankId, sourceScope, kind],
+    queryFn: () => fn({ data: { qbankId, kind, sources } }),
     enabled: open,
   });
 
-  const tabs: { key: Kind; label: string }[] = [
-    { key: "subject", label: "Subjects" },
-    { key: "system", label: "Systems" },
-    { key: "topic", label: "Topics" },
-  ];
+  const tabs: { key: Kind; label: string }[] = sourceScope === "amboss"
+    ? [
+        { key: "subject", label: "Subjects" },
+        { key: "system", label: "Systems" },
+      ]
+    : [
+        { key: "subject", label: "Subjects" },
+        { key: "system", label: "Systems" },
+        { key: "topic", label: "Topics" },
+      ];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -32,21 +48,46 @@ export function StatisticsByCategoryModal({
           <DialogTitle className="text-white text-lg font-semibold">Statistics by Category</DialogTitle>
         </DialogHeader>
         <div className="p-6 space-y-4">
-          <div className="flex gap-2">
-            {tabs.map((t) => (
-              <button
-                key={t.key}
-                onClick={() => setKind(t.key)}
-                className={cn(
-                  "px-5 py-2 rounded-full text-sm font-medium transition-colors",
-                  kind === t.key
-                    ? "bg-blue-700 text-white"
-                    : "bg-muted text-foreground hover:bg-muted/70",
-                )}
-              >
-                {t.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-2">
+              {tabs.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setKind(t.key)}
+                  className={cn(
+                    "px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-colors cursor-pointer",
+                    kind === t.key
+                      ? "bg-blue-700 text-white"
+                      : "bg-muted text-foreground hover:bg-muted/70",
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="inline-flex rounded-lg bg-muted p-0.5 border border-border">
+              {(
+                [
+                  { id: "uworld", label: "UWorld" },
+                  { id: "amboss", label: "AMBOSS" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSourceScope(opt.id)}
+                  className={cn(
+                    "px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer",
+                    sourceScope === opt.id
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="flex items-start gap-2 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 px-3 py-2 text-sm">
             <Info className="h-4 w-4 mt-0.5 text-amber-600 shrink-0" />
