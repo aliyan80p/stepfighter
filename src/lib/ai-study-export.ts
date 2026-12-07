@@ -354,8 +354,7 @@ export function buildBlockMarkdown(
   for (const item of selectedItems) {
     const tag = item.status === "correct" ? "OK" : item.status === "wrong" ? "WRONG" : "OMIT";
     if (filter === "smart" && item.status === "correct") {
-      // Smart mode for Correct Qs: vignette + correct choice + core explanation (excluding wrong-choice distractors) + Educational Objective
-      const correctChoice = item.ansList.find((_: any, i: number) => String.fromCharCode(65 + i) === item.correctLetter);
+      // Smart mode for Correct Qs: vignette + all choices + core explanation (excluding wrong-choice distractors) + Educational Objective
       const cleanExp = item.q.explanation ? htmlToCleanText(item.q.explanation) : "";
       let coreExp = "";
       let keyPoint = "";
@@ -383,12 +382,14 @@ export function buildBlockMarkdown(
       lines.push(
         `## Q${item.num} | ID:${item.displayId} | OK | Ans:${item.correctLetter ?? "-"}${item.timeSec != null ? ` | ${item.timeSec}s` : ""} | ${item.subject} / ${item.system}${item.topic ? ` / ${item.topic}` : ""}`,
       );
-      lines.push(htmlToCleanText(item.q.question));
-      if (correctChoice) {
-        lines.push(`**Correct (${item.correctLetter}):** ${htmlToCleanText(correctChoice.answer_text)}`);
-      }
+      lines.push(htmlToCleanText(item.q.question), ``);
+      item.ansList.forEach((a: any, i: number) => {
+        const L = String.fromCharCode(65 + i);
+        const suffix = L === item.correctLetter ? " [✓]" : "";
+        lines.push(`${L}. ${htmlToCleanText(a.answer_text)}${suffix}`);
+      });
       if (coreExp) {
-        lines.push(`**Explanation (Core):** ${coreExp}`);
+        lines.push(``, `**Explanation (Core):** ${coreExp}`);
       }
       if (keyPoint && !coreExp.includes(keyPoint.slice(0, 40))) {
         lines.push(`**Key Learning Point:** ${keyPoint}`);
