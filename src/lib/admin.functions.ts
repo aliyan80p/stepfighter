@@ -703,16 +703,18 @@ export const runContentHealthAudit = createServerFn({ method: "GET" })
     await assertAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // Load known media names for this qbank (paginated)
+    // Load known media names across all qbanks (paginated) because /api/media/* resolves shared root AMBOSS media across Steps 1/2/3
     const mediaSet = new Set<string>();
     for (let from = 0; from < 50000; from += 1000) {
       const { data: mRows } = await supabaseAdmin
         .from("qbank_media")
         .select("name")
-        .eq("qbank_id", data.qbank_id)
         .range(from, from + 999);
       if (!mRows || mRows.length === 0) break;
-      for (const r of mRows) mediaSet.add((r.name as string).toLowerCase());
+      for (const r of mRows) {
+        const clean = String(r.name ?? "").replace(/^.*\//, "").toLowerCase();
+        if (clean) mediaSet.add(clean);
+      }
       if (mRows.length < 1000) break;
     }
 
@@ -759,7 +761,8 @@ export const runContentHealthAudit = createServerFn({ method: "GET" })
           }
         }
         for (const ref of refs) {
-          if (!ref.startsWith("http") && !mediaSet.has(ref.toLowerCase())) {
+          const leaf = ref.replace(/^.*\//, "").toLowerCase();
+          if (!ref.startsWith("http") && !mediaSet.has(leaf)) {
             counts.missingMedia++;
             if (missingMedia.length < 50) missingMedia.push({ id: qid, source: src, detail: `Missing file: ${ref}` });
           }
