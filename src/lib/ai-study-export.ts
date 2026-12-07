@@ -354,24 +354,34 @@ export function buildBlockMarkdown(
   for (const item of selectedItems) {
     const tag = item.status === "correct" ? "OK" : item.status === "wrong" ? "WRONG" : "OMIT";
     if (filter === "smart" && item.status === "correct") {
-      // Smart mode for Correct Qs: vignette + all choices + full correct-answer explanation (skipping wrong-choice distractors) + Educational Objective
+      // Smart mode for Correct Qs: vignette + all choices + core correct-answer explanation (skipping wrong-choice distractors) + Key Learning Point / Educational Objective
       const cleanExp = item.q.explanation ? htmlToCleanText(item.q.explanation) : "";
       let coreExp = "";
       let keyPoint = "";
+      let keyLabel = "Educational Objective";
       if (cleanExp) {
-        // 1. Extract UWorld Educational objective / Learning objective / Take-home message (no `$` anchor so trailing References don't break it)
+        // 1. Extract AMBOSS "Key learning point:" or UWorld "Educational objective:" paragraph
         const objMatch = cleanExp.match(
-          /(?:Educational\s+objective|Learning\s+objective|Take[- ]home\s+message|Key\s+(?:learning\s+)?point)\s*:?\s*([\s\S]+?)(?=\n\s*(?:References?|Copyright|\[\s*[A-H]\s*\])|$)/i,
+          /(Educational\s+objective|Learning\s+objective|Take[- ]home\s+message|Key\s+(?:learning\s+)?point)\s*:?\s*([\s\S]+?)(?=\n\n|\n\s*(?:References?|Copyright|\[\s*[A-H]\s*\]|\[Image)|$)/i,
         );
-        if (objMatch?.[1]) {
-          keyPoint = objMatch[1].trim().replace(/\s*\n\s*/g, " ");
+        if (objMatch?.[2]) {
+          keyLabel = /key\s+(?:learning\s+)?point/i.test(objMatch[1])
+            ? "Key Learning Point"
+            : "Educational Objective";
+          keyPoint = objMatch[2]
+            .replace(/\[Image(?::[^\]]*)?\]/g, "")
+            .trim()
+            .replace(/\s*\n\s*/g, " ");
         }
 
-        // 2. Extract core explanation: stop before UWorld "(Choice A)" OR AMBOSS "[ A ] [ 12% ]" wrong-choice sections
-        const splitBeforeWrong = cleanExp.split(
-          /(?:\n\s*(?:\[\s*[A-H]\s*\]\s*\[\s*\d+%?\s*\]|\(?Choices?\s+[A-H]\b|Incorrect\s+(?:answers|choices)|Educational\s+objective|Learning\s+objective|Take[- ]home\s+message|References?\b))/i,
-        )[0] ?? "";
-        coreExp = splitBeforeWrong.trim();
+        // 2. Extract core explanation: stop before AMBOSS "Key learning point:" / "[ B ] [ 6% ]" or UWorld "(Choice A)" / "Educational objective:"
+        const splitBeforeWrong =
+          cleanExp.split(
+            /(?:\n\s*(?:\[\s*[A-H]\s*\]\s*\[\s*\d+%?\s*\]|\(?Choices?\s+[A-H]\b|Incorrect\s+(?:answers|choices)|Key\s+(?:learning\s+)?point\b|Educational\s+objective\b|Learning\s+objective\b|Take[- ]home\s+message\b|References?\b))/i,
+          )[0] ?? "";
+        coreExp = splitBeforeWrong
+          .replace(/(?:\n\s*\[Image(?::[^\]]*)?\]\s*)+$/g, "")
+          .trim();
         if (coreExp.length > 1400) coreExp = `${coreExp.slice(0, 1397).trimEnd()}…`;
       }
       lines.push(
@@ -386,8 +396,8 @@ export function buildBlockMarkdown(
       if (coreExp) {
         lines.push(``, `**Explanation (Correct Answer):** ${coreExp}`);
       }
-      if (keyPoint && !coreExp.includes(keyPoint.slice(0, 40))) {
-        lines.push(`**Educational Objective:** ${keyPoint}`);
+      if (keyPoint) {
+        lines.push(`**${keyLabel}:** ${keyPoint}`);
       }
       lines.push(``, `---`, ``);
       continue;
@@ -413,7 +423,8 @@ export function buildBlockMarkdown(
   }
 
   const slug = testName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || `test-${test.id}`;
-  const filename = `${slug}-${filter === "missed" ? "missed" : "full"}-claude.md`;
+  const scopeSlug = filter === "missed" ? "missed" : filter === "smart" ? "smart" : "full";
+  const filename = `${slug}-${scopeSlug}-claude.md`;
   return { filename, content: lines.join("\n"), includedCount: selectedItems.length };
 }
 
