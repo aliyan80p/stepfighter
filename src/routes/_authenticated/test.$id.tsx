@@ -2511,33 +2511,6 @@ function TestRunnerInner({ id }: { id: string }) {
                         correctLetter: correctPos >= 0 ? String.fromCharCode(65 + correctPos) : null,
                       }}
                     />
-                    {userSettings.splitExplanations && (
-                      <div className="hidden lg:inline-flex items-center gap-1 text-[11px]">
-                        {[
-                          { label: "Compact", leftPct: 62 },
-                          { label: "50/50", leftPct: 50 },
-                          { label: "Wide", leftPct: 36 },
-                        ].map((preset) => {
-                          const active = Math.abs((liveSplitRatio ?? userSettings.splitRatio ?? 50) - preset.leftPct) <= 3;
-                          return (
-                            <button
-                              key={preset.label}
-                              type="button"
-                              onClick={() => setUserSettings({ splitRatio: preset.leftPct })}
-                              className="px-2 py-0.5 rounded border transition-colors"
-                              style={{
-                                borderColor: active ? userSettings.accentColor : themeStyles.border,
-                                background: active ? userSettings.accentColor : "transparent",
-                                color: active ? "#ffffff" : themeStyles.text,
-                                opacity: active ? 1 : 0.72,
-                              }}
-                            >
-                              {preset.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
                   </div>
                 </div>
                 <div
