@@ -53,11 +53,12 @@ function ImprovementsPage() {
     queryFn: () => planFn({ data: { qbankId, sources: selectedSources } }),
   });
   const prediction = useQuery({
-    queryKey: ["prediction", qbankId, sourceScope, overview.data?.overallPct, plan.data?.totalQuestions],
+    queryKey: ["prediction", qbankId, sourceScope, overview.data?.overallPct, overview.data?.totalAnswered, plan.data?.totalQuestions],
     queryFn: () => predictFn({
       data: {
         qbankId,
         overallPct: overview.data!.overallPct,
+        totalAnswered: overview.data!.totalAnswered,
         studyPlanTotal: plan.data!.totalQuestions,
       },
     }),

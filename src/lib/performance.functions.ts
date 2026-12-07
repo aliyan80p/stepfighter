@@ -1015,31 +1015,22 @@ export const generatePerformancePrediction = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({
     qbankId: qb(),
     overallPct: z.number(),
+    totalAnswered: z.number().int().min(0).default(0),
     studyPlanTotal: z.number(),
   }).parse(d))
   .handler(async ({ data }) => {
-    // Deterministic fallback: current + (70 - current) * (planTotal weight)
-    const deterministic = () => {
-      const target = 70;
-      const gap = Math.max(0, target - data.overallPct);
-      // assume plan covers ~30% of what's needed to reach target
-      const predicted = Math.min(95, Math.round(data.overallPct + gap * 0.5 + Math.min(15, data.studyPlanTotal / 20)));
-      return `Your current overall score is **${data.overallPct}%**. Your study plan contains **${data.studyPlanTotal}** questions covering your weakest subjects. If you score at least **70%** on these quizzes, your overall score is predicted to reach **${predicted}%**.`;
+    const exactPredicted = () => {
+      if (data.totalAnswered > 0) {
+        const currentCorrect = (data.overallPct / 100) * data.totalAnswered;
+        const gained = 0.7 * data.studyPlanTotal;
+        return Math.min(100, Math.round(((currentCorrect + gained) / data.totalAnswered) * 100));
+      }
+      return Math.min(100, Math.round(data.overallPct));
     };
-
-    if (!hasAiProvider()) return { text: deterministic() };
-
-    try {
-      const prompt = `A USMLE student's current overall accuracy is ${data.overallPct}%. Their personalized study plan has ${data.studyPlanTotal} questions from their weakest subjects. Write ONE short paragraph (max 40 words) predicting their overall score if they answer 70% of the study-plan questions correctly. Use this exact structure, bolding key numbers with markdown: "Your current overall score is **${data.overallPct}%**. Your study plan contains **${data.studyPlanTotal}** questions covering your weakest subjects. If you score at least **70%** on these quizzes, your overall score is predicted to reach **X%**." Replace X with a realistic single integer prediction.`;
-      const resp = await aiChat(prompt);
-
-      if (!resp.ok) return { text: deterministic() };
-      const json = await resp.json() as { choices?: { message?: { content?: string } }[] };
-      const text = json.choices?.[0]?.message?.content?.trim();
-      return { text: text || deterministic() };
-    } catch {
-      return { text: deterministic() };
-    }
+    const predicted = exactPredicted();
+    return {
+      text: `Your current latest-attempt score is **${data.overallPct}%** across **${data.totalAnswered.toLocaleString()}** questions. Your study plan targets **${data.studyPlanTotal}** currently missed questions — if you answer **70%** of them correctly on retake, your latest-attempt score will rise to **${predicted}%**.`,
+    };
   });
 
 
