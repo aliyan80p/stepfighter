@@ -112,13 +112,20 @@ export const getAdminAnalytics = createServerFn({ method: "GET" })
     }
     const qbankAccess = Object.entries(qbankMap).map(([qbank, v]) => ({ qbank, ...v }));
 
-    // --- attempts / tests ---
-    const { data: attempts } = await supabaseAdmin
-      .from("attempts")
-      .select("qbank_id, created_at")
-      .gte("created_at", d30)
-      .limit(200000);
-    const at = attempts ?? [];
+    // --- attempts / tests (paginated past PostgREST's 1,000-row cap) ---
+    const at: { qbank_id: number; created_at: string }[] = [];
+    const PAGE = 1000;
+    for (let from = 0; ; from += PAGE) {
+      const { data: batch } = await supabaseAdmin
+        .from("attempts")
+        .select("qbank_id, created_at")
+        .gte("created_at", d30)
+        .order("id", { ascending: true })
+        .range(from, from + PAGE - 1);
+      const rows = (batch ?? []) as { qbank_id: number; created_at: string }[];
+      at.push(...rows);
+      if (rows.length < PAGE || at.length >= 50000) break;
+    }
     const qbankNameById: Record<number, "step1" | "step2" | "step3"> = { 1: "step2", 2: "step1", 3: "step3" };
     const attemptsMap = new Map<string, { step1: number; step2: number; step3: number }>();
     for (let i = 29; i >= 0; i--) {
