@@ -354,14 +354,29 @@ export function buildBlockMarkdown(
   for (const item of selectedItems) {
     const tag = item.status === "correct" ? "OK" : item.status === "wrong" ? "WRONG" : "OMIT";
     if (filter === "smart" && item.status === "correct") {
-      // Compact mode for Correct Qs: include vignette + correct choice only (skip long explanation)
+      // Compact mode for Correct Qs: include vignette + correct choice + Educational Objective / Key Learning Point
       const correctChoice = item.ansList.find((_: any, i: number) => String.fromCharCode(65 + i) === item.correctLetter);
+      const cleanExp = item.q.explanation ? htmlToCleanText(item.q.explanation) : "";
+      let keyPoint = "";
+      if (cleanExp) {
+        const objMatch = cleanExp.match(/(?:Educational\s+objective|Learning\s+objective|Take[- ]home\s+message|Key\s+(?:learning\s+)?point|Summary)\s*:?\s*([\s\S]{20,600})$/i);
+        if (objMatch?.[1]) {
+          keyPoint = objMatch[1].split(/\n\s*\n/)[0].trim();
+        } else {
+          // Fallback: first concise paragraph (capped at 350 chars)
+          const firstPara = cleanExp.split(/\n\s*\n/).find((p) => p.trim().length >= 30)?.trim() ?? "";
+          keyPoint = firstPara.length > 350 ? `${firstPara.slice(0, 347).trimEnd()}…` : firstPara;
+        }
+      }
       lines.push(
         `## Q${item.num} | ID:${item.displayId} | OK | Ans:${item.correctLetter ?? "-"}${item.timeSec != null ? ` | ${item.timeSec}s` : ""} | ${item.subject} / ${item.system}${item.topic ? ` / ${item.topic}` : ""}`,
       );
       lines.push(htmlToCleanText(item.q.question));
       if (correctChoice) {
         lines.push(`**Correct (${item.correctLetter}):** ${htmlToCleanText(correctChoice.answer_text)}`);
+      }
+      if (keyPoint) {
+        lines.push(`**Key Learning Point:** ${keyPoint}`);
       }
       lines.push(``, `---`, ``);
       continue;
