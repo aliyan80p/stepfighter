@@ -1591,7 +1591,7 @@ export const getWeaknessDrills = createServerFn({ method: "GET" })
     z.object({
       qbankId: qb(),
       sources: z.array(z.string()).optional(),
-      cooldownDays: z.number().int().min(0).max(30).default(0),
+      cooldownDays: z.number().int().min(0).max(365).default(0),
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
@@ -1633,7 +1633,7 @@ export const createWeaknessDrillTest = createServerFn({ method: "POST" })
         "mistake_time_pressure",
       ]),
       sources: z.array(z.string()).optional(),
-      cooldownDays: z.number().int().min(0).max(30).default(0),
+      cooldownDays: z.number().int().min(0).max(365).default(0),
       count: z.number().int().min(1).max(40).default(20),
       mode: z.enum(["practice", "test"]).default("practice"),
       timed: z.boolean().default(false),

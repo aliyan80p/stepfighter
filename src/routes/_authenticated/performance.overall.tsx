@@ -89,7 +89,7 @@ function OverallPerformance() {
       const saved = window.localStorage.getItem("sf:incorrect-cooldown-days");
       if (saved != null) {
         const n = Number(saved);
-        if ([0, 2, 3, 7, 14].includes(n)) return n;
+        if (Number.isInteger(n) && n >= 0 && n <= 365) return n;
       }
     } catch {}
     return 3;
@@ -436,7 +436,7 @@ function OverallPerformance() {
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       <span className="text-[11px] text-muted-foreground mr-1">Skip recent:</span>
                       {(
                         [
@@ -460,6 +460,21 @@ function OverallPerformance() {
                           {c.label}
                         </button>
                       ))}
+                      <div className="inline-flex items-center gap-1 ml-0.5">
+                        <input
+                          type="number"
+                          min={0}
+                          max={365}
+                          value={cooldownDays}
+                          onChange={(e) => {
+                            const v = Math.max(0, Math.min(365, Math.floor(Number(e.target.value) || 0)));
+                            updateCooldown(v);
+                          }}
+                          aria-label="Custom cooldown days"
+                          className="h-6 w-12 rounded border border-border bg-background px-1.5 text-[11px] font-semibold tabular-nums text-center focus:outline-none focus:ring-2 focus:ring-primary/30"
+                        />
+                        <span className="text-[11px] text-muted-foreground">d</span>
+                      </div>
                     </div>
                   </div>
 

@@ -258,7 +258,7 @@ const CreateTestInput = z.object({
   scope: z.enum(["all", "unused", "incorrect", "correct", "omitted", "marked"]).default("all"),
   difficulty: DifficultySchema,
   mediaOnly: z.boolean().default(false),
-  cooldownDays: z.number().int().min(0).max(30).default(0),
+  cooldownDays: z.number().int().min(0).max(365).default(0),
   name: z.string().trim().max(120).optional(),
 });
 
@@ -599,7 +599,7 @@ export const getPoolCount = createServerFn({ method: "POST" })
     scope: z.enum(["all", "unused", "incorrect", "correct", "omitted", "marked"]).default("all"),
     difficulty: DifficultySchema,
     mediaOnly: z.boolean().default(false),
-    cooldownDays: z.number().int().min(0).max(30).default(0),
+    cooldownDays: z.number().int().min(0).max(365).default(0),
   }).parse(d))
 
   .handler(async ({ data, context }) => {

@@ -330,7 +330,7 @@ function NewTest() {
       const saved = window.localStorage.getItem("sf:incorrect-cooldown-days");
       if (saved != null) {
         const n = Number(saved);
-        if ([0, 2, 3, 7, 14].includes(n)) return n;
+        if (Number.isInteger(n) && n >= 0 && n <= 365) return n;
       }
     } catch {}
     return 3;
@@ -1262,14 +1262,13 @@ function NewTest() {
                       <div className="text-[11px] font-semibold text-muted-foreground mb-1.5">
                         Cooldown <span className="font-normal opacity-80">(skip recently missed so you don&apos;t see today&apos;s questions right away)</span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {(
                           [
                             { d: 0, label: "Off" },
-                            { d: 2, label: "2 days" },
-                            { d: 3, label: "3 days" },
-                            { d: 7, label: "7 days" },
-                            { d: 14, label: "14 days" },
+                            { d: 2, label: "2d" },
+                            { d: 3, label: "3d" },
+                            { d: 7, label: "7d" },
                           ] as const
                         ).map((opt) => (
                           <button
@@ -1286,6 +1285,21 @@ function NewTest() {
                             {opt.label}
                           </button>
                         ))}
+                        <div className="inline-flex items-center gap-1 ml-0.5">
+                          <input
+                            type="number"
+                            min={0}
+                            max={365}
+                            value={incorrectCooldownDays}
+                            onChange={(e) => {
+                              const v = Math.max(0, Math.min(365, Math.floor(Number(e.target.value) || 0)));
+                              updateCooldownDays(v);
+                            }}
+                            aria-label="Custom cooldown days"
+                            className="h-7 w-14 rounded-md border border-border bg-background px-2 text-[11px] font-semibold tabular-nums text-center focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          />
+                          <span className="text-[11px] text-muted-foreground">days</span>
+                        </div>
                       </div>
                     </div>
                   )}
