@@ -187,7 +187,7 @@ function OverallPerformance() {
               disabled={!data && !fullProgress}
               onClick={() => {
                 const content = fullProgress
-                  ? buildFullProgressMarkdown(fullProgress, activeQbank.name, opt.sources ? opt.label : undefined)
+                  ? buildFullProgressMarkdown(fullProgress, activeQbank.name, opt.sources ? opt.label : undefined, { drills })
                   : data
                     ? buildWeaknessProfileMarkdown(data, activeQbank.name, opt.label).content
                     : "";

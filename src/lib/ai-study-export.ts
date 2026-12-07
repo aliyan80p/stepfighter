@@ -409,21 +409,72 @@ export type FullProgressSnapshot = {
   recentMissed: Array<{ id: number; subject: string; system: string; topic: string; timeSec?: number | null }>;
 };
 
-export function buildFullProgressMarkdown(p: FullProgressSnapshot, qbankName: string, scopeLabel?: string): string {
+export type FullProgressExtra = {
+  drills?: {
+    repeatMissesCount: number;
+    highYieldMissedCount: number;
+    timeTrapsCount: number;
+    mistakeBreakdown?: {
+      totalTagged: number;
+      counts: Record<string, number>;
+    };
+  } | null;
+};
+
+export function buildFullProgressMarkdown(
+  p: FullProgressSnapshot,
+  qbankName: string,
+  scopeLabel?: string,
+  extra?: FullProgressExtra,
+): string {
   const completionPct = p.totalQuestions ? Math.round((p.attemptedUnique / p.totalQuestions) * 100) : 0;
   const t = p.timing;
   const ch = p.answerChanges;
   const sas = p.selfAssessments ?? [];
   const scopeTag = scopeLabel ? `${qbankName} — ${scopeLabel}` : `${qbankName} (All QBanks, Excludes NBME/UWSA Exams)`;
 
+  // Compute score trajectory (graph summary) from recentTests (which are newest-first)
+  const chronoTests = [...(p.recentTests ?? [])].reverse();
+  let trendSummary: string | null = null;
+  if (chronoTests.length >= 4) {
+    const half = Math.floor(chronoTests.length / 2);
+    const earlier = chronoTests.slice(0, half);
+    const recent = chronoTests.slice(chronoTests.length - half);
+    const avg = (arr: typeof chronoTests) => Math.round((arr.reduce((s, r) => s + r.pct, 0) / arr.length) * 10) / 10;
+    const eAvg = avg(earlier);
+    const rAvg = avg(recent);
+    const delta = Math.round((rAvg - eAvg) * 10) / 10;
+    const best = Math.max(...chronoTests.map((r) => r.pct));
+    const low = Math.min(...chronoTests.map((r) => r.pct));
+    trendSummary = `Earlier ${half} blocks avg: **${eAvg}%** → Latest ${half} blocks avg: **${rAvg}%** (**${delta >= 0 ? "+" : ""}${delta}%** ${delta >= 0 ? "improving" : "declining"}) | Range: **${low}% – ${best}%**`;
+  }
+
+  const drills = extra?.drills;
+  const mb = drills?.mistakeBreakdown;
+  const mbLines: string[] = [];
+  if (mb && mb.totalTagged > 0) {
+    const labels: [string, string][] = [
+      ["knowledge_gap", "Knowledge Gap"],
+      ["misread", "Misread Question"],
+      ["second_guessed", "Second-Guessed"],
+      ["time_pressure", "Time Pressure"],
+    ];
+    for (const [k, label] of labels) {
+      const cnt = mb.counts[k] ?? 0;
+      const pct = Math.round((cnt / mb.totalTagged) * 100);
+      mbLines.push(`- **${label}:** ${cnt} (${pct}%)`);
+    }
+  }
+
   const lines: string[] = [
     `# [QBANK LEARNING PROGRESS] ${scopeTag}`,
     ``,
-    `> **Coach Instructions:** This is my **daily QBank learning data only** (NBME/UWSA exam checkpoints are tracked separately). Using my accuracy, timing, answer-change habits, and weakest topics below: (1) diagnose my top error types (Knowledge Gap vs. Fast Stem Misread <35s vs. Slow Overthinking >110s vs. Second-Guessing), (2) rank the top 5 topics/systems to review first for maximum score gain, and (3) build a focused 7-day action plan.`,
+    `> **Coach Instructions:** This is my complete learning data for **${scopeTag}** (NBME/UWSA exam checkpoints are tracked separately). Using my accuracy, score trend graph, weakness pools, mistake tags, timing, answer-change habits, and weakest topics below: (1) diagnose my top error types (Knowledge Gap vs. Misread vs. Second-Guessing vs. Time Traps), (2) rank the top 5 topics/systems to review first for maximum score gain, and (3) build a concrete, focused 7-day study plan.`,
     ``,
     `## Overall Progress`,
     `- **QBank Completion:** ${p.attemptedUnique.toLocaleString()} / ${p.totalQuestions.toLocaleString()} (${completionPct}%)`,
     `- **Overall Accuracy:** ${p.accuracyPct}% (${p.correctUnique.toLocaleString()} correct, ${p.incorrectUnique.toLocaleString()} incorrect)`,
+    ...(trendSummary ? [`- **Score Graph Trend:** ${trendSummary}`] : []),
     ...(t
       ? [
           `- **Avg Time per Question:** Correct: ${t.avgCorrectSec != null ? `${t.avgCorrectSec}s` : "—"} | Incorrect: ${t.avgIncorrectSec != null ? `${t.avgIncorrectSec}s` : "—"}`,
@@ -434,6 +485,22 @@ export function buildFullProgressMarkdown(p: FullProgressSnapshot, qbankName: st
       ? [`- **Answer Changes (on retried Qs):** Correct→Incorrect: **${ch.cToI}** | Incorrect→Correct: **${ch.iToC}** | Incorrect→Incorrect: **${ch.iToI}**`]
       : []),
     ``,
+    ...(drills
+      ? [
+          `## Active Weakness Pools (Currently Unresolved)`,
+          `- **Repeat Misses (2+× Wrong):** ${drills.repeatMissesCount} questions`,
+          `- **High-Yield Missed (≥ 65% Peers Right):** ${drills.highYieldMissedCount} questions`,
+          `- **Time-Trap Misses (≥ 90s & Wrong):** ${drills.timeTrapsCount} questions`,
+          ``,
+        ]
+      : []),
+    ...(mbLines.length
+      ? [
+          `## Self-Tagged Mistake Reasons (${mb!.totalTagged} tagged misses)`,
+          ...mbLines,
+          ``,
+        ]
+      : []),
     ...(sas.length
       ? [
           `## Self-Assessment Scores (NBME / UWSA)`,
