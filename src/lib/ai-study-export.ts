@@ -247,21 +247,28 @@ export function buildBlockMarkdown(
 ): { filename: string; content: string; includedCount: number } {
   const test = data.test ?? {};
   const testName = (test.name || `Test #${test.id}`).trim();
-  const attemptsByQ: Record<number, any> = {};
+  const attemptsByQ: Record<number, any> = { ...(data.attemptsByQ ?? {}) };
   for (const a of data.attempts ?? []) attemptsByQ[a.question_id] = a;
   const answersByQ: Record<number, any[]> = data.answersByQ ?? {};
-  const subjects: Record<number, string> = data.subjects ?? {};
-  const systems: Record<number, string> = data.systems ?? {};
+  const subjects: Record<number, string> = data.subjectMap ?? data.subjects ?? {};
+  const systems: Record<number, string> = data.systemMap ?? data.systems ?? {};
   const questions: any[] = data.questions ?? [];
 
   let correctCount = 0;
   let wrongCount = 0;
   let omittedCount = 0;
 
+  const MISTAKE_LABELS: Record<string, string> = {
+    knowledge_gap: "Knowledge Gap",
+    misread: "Misread Question",
+    second_guessed: "Second-Guessed",
+    time_pressure: "Time Pressure",
+  };
+
   const enriched = questions.map((q, idx) => {
     const att = attemptsByQ[q.id];
     const ansList = (answersByQ[q.id] ?? []).slice().sort((a: any, b: any) => (a.answer_index ?? 0) - (b.answer_index ?? 0));
-    const status = !att ? "omitted" : att.is_correct ? "correct" : "wrong";
+    const status = !att || att.selected_answer == null ? "omitted" : att.is_correct ? "correct" : "wrong";
     if (status === "correct") correctCount++;
     else if (status === "wrong") wrongCount++;
     else omittedCount++;
@@ -270,24 +277,33 @@ export function buildBlockMarkdown(
     const corrIdx = q.correct_answer;
     const letterFor = (val: any) => {
       if (val == null) return null;
-      const pos = ansList.findIndex((a: any, i: number) => a.answer_index === val || i === val || String(a.answer_index) === String(val));
-      if (pos >= 0) return String.fromCharCode(65 + pos);
-      const n = Number(val);
-      if (Number.isFinite(n) && n >= 0 && n < 26) return String.fromCharCode(65 + n);
+      const numVal = Number(val);
+      const exactPos = ansList.findIndex((a: any) => a.answer_index === val || a.answer_index === numVal || String(a.answer_index) === String(val));
+      if (exactPos >= 0) return String.fromCharCode(65 + exactPos);
+      if (Number.isFinite(numVal) && numVal >= 1 && numVal <= ansList.length) return String.fromCharCode(65 + numVal - 1);
+      if (Number.isFinite(numVal) && numVal >= 0 && numVal < 26) return String.fromCharCode(65 + numVal);
       return String(val);
     };
+
+    const rawTitle = String(q.title ?? "").trim();
+    const qDash = rawTitle.match(/^Question\s*-\s*(\d+)$/i);
+    const displayId = qDash ? Number(qDash[1]) : q.id;
+    const cleanTopic = qDash ? "" : rawTitle;
+    const mistakeReason = att?.mistake_reason ? (MISTAKE_LABELS[att.mistake_reason] ?? att.mistake_reason) : null;
 
     return {
       num: idx + 1,
       q,
+      displayId,
       status,
       ansList,
       selectedLetter: letterFor(selIdx),
       correctLetter: letterFor(corrIdx),
       timeSec: typeof att?.time_seconds === "number" && att.time_seconds > 0 ? Math.round(att.time_seconds) : null,
-      subject: subjects[q.subject_id] ?? "General",
-      system: systems[q.system_id] ?? "General",
-      topic: q.title ?? "",
+      mistakeReason,
+      subject: (q.subject_id != null && subjects[q.subject_id]) || "—",
+      system: (q.system_id != null && systems[q.system_id]) || "—",
+      topic: cleanTopic,
     };
   });
 
@@ -313,9 +329,9 @@ export function buildBlockMarkdown(
 
   for (const item of selectedItems) {
     const tag = item.status === "correct" ? "CORRECT" : item.status === "wrong" ? "INCORRECT" : "OMITTED";
-    lines.push(`## Q${item.num} (ID: ${item.q.id}) — [${tag}]`);
+    lines.push(`## Q${item.num} (ID: ${item.displayId}) — [${tag}]`);
     lines.push(`**Subject:** ${item.subject} | **System:** ${item.system}${item.topic ? ` | **Topic:** ${item.topic}` : ""}`);
-    lines.push(`**My Answer:** ${item.selectedLetter ?? "Omitted"} | **Correct Answer:** ${item.correctLetter ?? "—"}${item.timeSec != null ? ` | **Time Spent:** ${item.timeSec}s` : ""}`);
+    lines.push(`**My Answer:** ${item.selectedLetter ?? "Omitted"} | **Correct Answer:** ${item.correctLetter ?? "—"}${item.timeSec != null ? ` | **Time Spent:** ${item.timeSec}s` : ""}${item.mistakeReason ? ` | **Mistake Tag:** ${item.mistakeReason}` : ""}`);
     lines.push(``, `### Vignette`, htmlToCleanText(item.q.question), ``, `### Choices`);
     item.ansList.forEach((a: any, i: number) => {
       const L = String.fromCharCode(65 + i);
