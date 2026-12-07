@@ -53,19 +53,21 @@ function Dashboard() {
   const [dateDraft, setDateDraft] = useState("");
   const [savingDate, setSavingDate] = useState(false);
 
-  const saveTargetDate = async () => {
+  const saveTargetDate = async (overrideDate?: string | null) => {
+    const nextDate = overrideDate !== undefined ? overrideDate : (dateDraft || null);
     setSavingDate(true);
     try {
       const { data: u } = await supabase.auth.getUser();
       if (!u.user) return;
       const { error } = await supabase
         .from("profiles")
-        .update({ target_date: dateDraft || null, target_exam: activeBank?.name ?? null })
+        .update({ target_date: nextDate, target_exam: nextDate ? (activeBank?.name ?? null) : null })
         .eq("id", u.user.id);
       if (error) throw error;
       qc.invalidateQueries({ queryKey: ["dashboard", qbankId] });
       setEditingDate(false);
-      toast.success(dateDraft ? "Exam date saved" : "Exam date cleared");
+      setDateDraft("");
+      toast.success(nextDate ? "Exam date saved" : "Exam date cleared");
     } catch (e: any) {
       toast.error(e?.message ?? "Failed to save exam date");
     } finally {
@@ -192,32 +194,56 @@ function Dashboard() {
           </div>
 
           {editingDate ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 type="date"
                 value={dateDraft}
                 onChange={(e) => setDateDraft(e.target.value)}
                 className="h-8 rounded-md border border-border bg-background px-2 text-xs"
               />
-              <Button size="sm" className="h-8 text-xs" disabled={savingDate} onClick={saveTargetDate}>
+              <Button size="sm" className="h-8 text-xs" disabled={savingDate} onClick={() => saveTargetDate()}>
                 Save
               </Button>
+              {targetDateStr && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-500/10 border-rose-500/30"
+                  disabled={savingDate}
+                  onClick={() => saveTargetDate(null)}
+                >
+                  Clear
+                </Button>
+              )}
               <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setEditingDate(false)}>
                 Cancel
               </Button>
             </div>
           ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 text-xs shrink-0"
-              onClick={() => {
-                setDateDraft(targetDateStr ?? "");
-                setEditingDate(true);
-              }}
-            >
-              {targetDateStr ? "Change Date" : "Set Exam Date"}
-            </Button>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                onClick={() => {
+                  setDateDraft(targetDateStr ?? "");
+                  setEditingDate(true);
+                }}
+              >
+                {targetDateStr ? "Change Date" : "Set Exam Date"}
+              </Button>
+              {targetDateStr && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 text-xs text-muted-foreground hover:text-rose-600"
+                  disabled={savingDate}
+                  onClick={() => saveTargetDate(null)}
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
           )}
         </div>
 
