@@ -241,6 +241,19 @@ function TestResults() {
           <Button
             variant="outline"
             size="sm"
+            title="Full block with full details on missed questions and compact summaries on correct ones (~55% fewer tokens)"
+            onClick={() => {
+              const { content } = buildBlockMarkdown(data, "smart");
+              void copyText(content);
+              openClaudeTarget();
+            }}
+            className="border-primary/40 text-primary hover:bg-primary/10"
+          >
+            <Sparkles className="h-4 w-4 mr-1.5" /> Smart Block → Claude
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => {
               const { content } = buildBlockMarkdown(data, "all");
               void copyText(content);

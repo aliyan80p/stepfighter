@@ -243,7 +243,7 @@ export function downloadMarkdown(filename: string, content: string) {
 /** Build a complete Markdown study pack for a completed block/test to upload to Claude.ai. */
 export function buildBlockMarkdown(
   data: any,
-  filter: "missed" | "all",
+  filter: "missed" | "smart" | "all",
 ): { filename: string; content: string; includedCount: number } {
   const test = data.test ?? {};
   const testName = (test.name || `Test #${test.id}`).trim();
@@ -318,9 +318,16 @@ export function buildBlockMarkdown(
 
   const csvCell = (v: string | number | null | undefined) => String(v ?? "-").replace(/[\r\n,]+/g, " ").trim() || "-";
 
+  const scopeLabel =
+    filter === "missed"
+      ? "Missed & Omitted"
+      : filter === "smart"
+        ? "Smart Full Block (Full detail on Missed/Omitted, compact on Correct)"
+        : "Full Block";
+
   const lines: string[] = [
     `# USMLE Block — ${testName}`,
-    `ID:${test.id} | Score:${correctCount}/${total} (${pct}%) | Wrong:${wrongCount} | Omitted:${omittedCount} | Scope:${filter === "missed" ? "Missed & Omitted" : "Full Block"}`,
+    `ID:${test.id} | Score:${correctCount}/${total} (${pct}%) | Wrong:${wrongCount} | Omitted:${omittedCount} | Scope:${scopeLabel}`,
     ...(wrongNums.length ? [`Wrong QIDs: ${wrongNums.join(", ")}`] : []),
     ...(omittedNums.length ? [`Omitted QIDs: ${omittedNums.join(", ")}`] : []),
     ``,
@@ -346,6 +353,20 @@ export function buildBlockMarkdown(
 
   for (const item of selectedItems) {
     const tag = item.status === "correct" ? "OK" : item.status === "wrong" ? "WRONG" : "OMIT";
+    if (filter === "smart" && item.status === "correct") {
+      // Compact mode for Correct Qs: include vignette + correct choice only (skip long explanation)
+      const correctChoice = item.ansList.find((_: any, i: number) => String.fromCharCode(65 + i) === item.correctLetter);
+      lines.push(
+        `## Q${item.num} | ID:${item.displayId} | OK | Ans:${item.correctLetter ?? "-"}${item.timeSec != null ? ` | ${item.timeSec}s` : ""} | ${item.subject} / ${item.system}${item.topic ? ` / ${item.topic}` : ""}`,
+      );
+      lines.push(htmlToCleanText(item.q.question));
+      if (correctChoice) {
+        lines.push(`**Correct (${item.correctLetter}):** ${htmlToCleanText(correctChoice.answer_text)}`);
+      }
+      lines.push(``, `---`, ``);
+      continue;
+    }
+
     lines.push(
       `## Q${item.num} | ID:${item.displayId} | ${tag} | My:${item.selectedLetter ?? "Omit"} | Ans:${item.correctLetter ?? "-"}${item.timeSec != null ? ` | ${item.timeSec}s` : ""}${item.mistakeReason ? ` | Tag:${item.mistakeReason}` : ""}`,
     );
