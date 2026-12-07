@@ -366,8 +366,9 @@
 mark.qbank-hl {
   color: #111827 !important;
   background-color: color-mix(in srgb, var(--hl-color, #ffeb3b) 88%, #ffffff);
-  border-radius: 3px;
-  padding: 0 2px;
+  border-radius: 2px;
+  padding: 0;
+  margin: 0;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   transition: background-color 150ms ease, color 150ms ease;
