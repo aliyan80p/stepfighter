@@ -1533,10 +1533,10 @@ async function computeWeaknessPools(
 
   const passesCooldown = (st: QState) => cutoffMs <= 0 || st.latestAttemptMs < cutoffMs;
 
-  // Repeat misses: missed 2+ times (prioritize still-wrong and highest wrongCount)
+  // Repeat misses: missed 2+ times and STILL unresolved (clears automatically once answered correctly)
   const repeatMisses = Array.from(byQ.entries())
-    .filter(([, st]) => st.wrongCount >= 2 && passesCooldown(st))
-    .sort((a, b) => Number(a[1].latestCorrect) - Number(b[1].latestCorrect) || b[1].wrongCount - a[1].wrongCount)
+    .filter(([, st]) => st.wrongCount >= 2 && !st.latestCorrect && passesCooldown(st))
+    .sort((a, b) => b[1].wrongCount - a[1].wrongCount)
     .map(([qid]) => qid);
 
   // Time traps: latest attempt wrong/omitted AND took >= 90 seconds
