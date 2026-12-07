@@ -1663,6 +1663,11 @@ export const createWeaknessDrillTest = createServerFn({ method: "POST" })
     }
     const picked = pool.slice(0, data.count);
     if (!picked.length) throw new Error("No matching questions available for this drill yet.");
+    // Shuffle the selected drill questions so they appear in a mixed order like a real exam block
+    for (let i = picked.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [picked[i], picked[j]] = [picked[j], picked[i]];
+    }
     const { data: inserted, error } = await supabase
       .from("tests")
       .insert({
