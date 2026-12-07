@@ -715,24 +715,31 @@ Keep it under 350 words. Be direct and specific.`;
 
 // ============ Improvements Required (AI Study Plan) ============
 
-async function loadAttemptContext(supabase: any, userId: string, qbankId: number) {
-  const [attempts, questions, { data: subjects }, { data: systems }, { data: tests }] = await Promise.all([
+async function loadAttemptContext(supabase: any, userId: string, qbankId: number, sources?: string[]) {
+  const effectiveSources = sources && sources.length > 0 ? sources : ["main", "AMB_main"];
+  const [rawAttempts, questions, { data: subjects }, { data: systems }, { data: rawTests }] = await Promise.all([
     fetchAllAttempts(supabase, "question_id,is_correct,selected_answer,created_at,test_id", qbankId, {
       userId,
       orderAsc: true,
     }),
-    fetchAllQuestionsBySource(supabase, "id,subject_id,system_id,title", qbankId),
+    fetchAllQuestionsBySource(supabase, "id,subject_id,system_id,title,source", qbankId, effectiveSources),
     supabase.from("subjects").select("id,name").eq("qbank_id", qbankId),
     supabase.from("systems").select("id,name").eq("qbank_id", qbankId),
     supabase.from("tests").select("id,name,question_ids,right_count,wrong_count,done,created_at,study_plan_index")
       .eq("user_id", userId).eq("qbank_id", qbankId).order("created_at", { ascending: true }).limit(5000),
   ]);
+  const validQIds = new Set<number>(questions.map((q: any) => q.id as number));
+  const attempts = rawAttempts.filter((a: any) => validQIds.has(a.question_id));
+  const tests = (rawTests ?? []).filter((t: any) => {
+    const qids = (t.question_ids ?? []) as number[];
+    return qids.length > 0 && qids.some((id) => validQIds.has(id));
+  });
   return {
     attempts,
     questions,
     subjectName: new Map<number, string>((subjects ?? []).map((s: any) => [s.id, s.name])),
     systemName: new Map<number, string>((systems ?? []).map((s: any) => [s.id, s.name])),
-    tests: tests ?? [],
+    tests,
   };
 }
 
@@ -748,10 +755,10 @@ function latestByQuestion(attempts: any[]) {
 
 export const getImprovementsOverview = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ qbankId: qb() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ qbankId: qb(), sources: z.array(z.string()).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { attempts, questions, subjectName, systemName, tests } = await loadAttemptContext(supabase, userId, data.qbankId);
+    const { attempts, questions, subjectName, systemName, tests } = await loadAttemptContext(supabase, userId, data.qbankId, data.sources);
 
     const qSub = new Map<number, number | null>(questions.map((q: any) => [q.id, q.subject_id]));
     const qSys = new Map<number, number | null>(questions.map((q: any) => [q.id, q.system_id]));
@@ -832,7 +839,63 @@ export const getImprovementsOverview = createServerFn({ method: "GET" })
       trendDelta = Math.round((avg(recent) - avg(earlier)) * 10) / 10;
     }
 
-    return { overallPct, totalAnswered: answered.length, weakAreas, perfOverTime, trendDelta };
+    // Worst Recurring Topics Board (UWorld / UWSA real medical topics with >= 1 miss)
+    const qTitle = new Map<number, string>(questions.map((q: any) => [q.id, String(q.title ?? "").trim()]));
+    const topicAgg = new Map<string, {
+      topic: string;
+      subject: string;
+      system: string;
+      correct: number;
+      total: number;
+      missedIds: number[];
+      allIds: number[];
+    }>();
+    for (const a of answered) {
+      const rawTitle = qTitle.get(a.question_id) ?? "";
+      if (!rawTitle || /^Question\s*-\s*\d+$/i.test(rawTitle)) continue;
+      const key = rawTitle.toLowerCase();
+      let entry = topicAgg.get(key);
+      if (!entry) {
+        const sid = qSub.get(a.question_id);
+        const syid = qSys.get(a.question_id);
+        entry = {
+          topic: rawTitle,
+          subject: sid != null ? (subjectName.get(sid) ?? "") : "",
+          system: syid != null ? (systemName.get(syid) ?? "") : "",
+          correct: 0,
+          total: 0,
+          missedIds: [],
+          allIds: [],
+        };
+        topicAgg.set(key, entry);
+      }
+      entry.total++;
+      entry.allIds.push(a.question_id);
+      if (a.is_correct) entry.correct++;
+      else entry.missedIds.push(a.question_id);
+    }
+    const worstTopics = Array.from(topicAgg.values())
+      .filter((t) => t.missedIds.length > 0 && t.total >= 2)
+      .map((t) => ({
+        ...t,
+        pct: Math.round((t.correct / t.total) * 100),
+      }))
+      .sort((a, b) => a.pct - b.pct || b.missedIds.length - a.missedIds.length || b.total - a.total)
+      .slice(0, 30);
+
+    // Fallback if user has fewer multi-question topics: include single-miss topics too
+    const fallbackTopics = worstTopics.length >= 5
+      ? worstTopics
+      : Array.from(topicAgg.values())
+          .filter((t) => t.missedIds.length > 0)
+          .map((t) => ({
+            ...t,
+            pct: Math.round((t.correct / t.total) * 100),
+          }))
+          .sort((a, b) => b.missedIds.length - a.missedIds.length || a.pct - b.pct)
+          .slice(0, 20);
+
+    return { overallPct, totalAnswered: answered.length, weakAreas, perfOverTime, trendDelta, worstTopics: fallbackTopics };
   });
 
 export const getCategoryStats = createServerFn({ method: "GET" })
@@ -868,10 +931,10 @@ export const getCategoryStats = createServerFn({ method: "GET" })
 
 export const getStudyPlan = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ qbankId: qb() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ qbankId: qb(), sources: z.array(z.string()).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { attempts, questions, subjectName, tests } = await loadAttemptContext(supabase, userId, data.qbankId);
+    const { attempts, questions, subjectName, tests } = await loadAttemptContext(supabase, userId, data.qbankId, data.sources);
 
     const qSub = new Map<number, number | null>(questions.map((q: any) => [q.id, q.subject_id]));
     const latest = latestByQuestion(attempts);

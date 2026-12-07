@@ -12,7 +12,7 @@ import { createCustomTest } from "@/lib/qbank.functions";
 import { Button } from "@/components/ui/button";
 import {
   Info, Flag, LineChart as LineChartIcon, Star, FileText,
-  ChevronDown, Loader2, Lock, HelpCircle, Sparkles, CheckCircle2, Play,
+  ChevronDown, Loader2, Lock, HelpCircle, Sparkles, CheckCircle2, Play, Search, Flame,
 } from "lucide-react";
 import { StatisticsByCategoryModal } from "@/components/performance/statistics-by-category-modal";
 import {
@@ -35,17 +35,25 @@ function ImprovementsPage() {
 
   const [statsOpen, setStatsOpen] = useState(false);
   const [howOpen, setHowOpen] = useState(false);
+  const [sourceScope, setSourceScope] = useState<"uworld" | "amboss" | "both">("uworld");
+  const [topicSearch, setTopicSearch] = useState("");
+  const [drillingTopic, setDrillingTopic] = useState<string | null>(null);
+
+  const selectedSources = useMemo(
+    () => (sourceScope === "uworld" ? ["main"] : sourceScope === "amboss" ? ["AMB_main"] : ["main", "AMB_main"]),
+    [sourceScope],
+  );
 
   const overview = useQuery({
-    queryKey: ["improvements-overview", qbankId],
-    queryFn: () => overviewFn({ data: { qbankId } }),
+    queryKey: ["improvements-overview", qbankId, sourceScope],
+    queryFn: () => overviewFn({ data: { qbankId, sources: selectedSources } }),
   });
   const plan = useQuery({
-    queryKey: ["study-plan", qbankId],
-    queryFn: () => planFn({ data: { qbankId } }),
+    queryKey: ["study-plan", qbankId, sourceScope],
+    queryFn: () => planFn({ data: { qbankId, sources: selectedSources } }),
   });
   const prediction = useQuery({
-    queryKey: ["prediction", qbankId, overview.data?.overallPct, plan.data?.totalQuestions],
+    queryKey: ["prediction", qbankId, sourceScope, overview.data?.overallPct, plan.data?.totalQuestions],
     queryFn: () => predictFn({
       data: {
         qbankId,
@@ -62,6 +70,7 @@ function ImprovementsPage() {
         data: {
           qbankId,
           questionIds,
+          sourceFilter: "all",
           mode: "practice",
           timed: false,
           name: `Study Plan Quiz #${index}`,
@@ -71,6 +80,38 @@ function ImprovementsPage() {
     },
     onSuccess: (r) => navigate({ to: "/test/$id", params: { id: String(r.id) } }),
   });
+
+  const drillTopic = async (topicName: string, ids: number[]) => {
+    if (!ids.length || drillingTopic) return;
+    setDrillingTopic(topicName);
+    try {
+      const r = await createFn({
+        data: {
+          qbankId,
+          questionIds: ids.slice(0, 40),
+          sourceFilter: "all",
+          mode: "practice",
+          timed: false,
+          name: `Topic Drill: ${topicName.slice(0, 80)}`,
+        },
+      });
+      navigate({ to: "/test/$id", params: { id: String(r.id) } });
+    } finally {
+      setDrillingTopic(null);
+    }
+  };
+
+  const filteredWorstTopics = useMemo(() => {
+    const list = (overview.data as any)?.worstTopics ?? [];
+    const q = topicSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (t: any) =>
+        t.topic.toLowerCase().includes(q) ||
+        t.subject.toLowerCase().includes(q) ||
+        t.system.toLowerCase().includes(q),
+    );
+  }, [overview.data, topicSearch]);
 
   const chartData = useMemo(
     () => (overview.data?.perfOverTime ?? []).map((t: any, i: number) => ({ x: i + 1, pct: t.pct, name: t.name })),
@@ -93,7 +134,30 @@ function ImprovementsPage() {
               Targeted weak-area diagnostics and sequential study plan quizzes
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg bg-card border border-border p-0.5">
+              {(
+                [
+                  { id: "uworld", label: "UWorld" },
+                  { id: "amboss", label: "AMBOSS" },
+                  { id: "both", label: "UWorld & AMBOSS" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSourceScope(opt.id)}
+                  className={cn(
+                    "px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer",
+                    sourceScope === opt.id
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
             <Button variant="outline" size="sm" onClick={() => setHowOpen((v) => !v)} className="h-9 text-xs">
               <Info className="h-3.5 w-3.5 mr-1.5" />
               How it works
@@ -182,6 +246,96 @@ function ImprovementsPage() {
             />
           )}
         </div>
+
+        {/* Worst Recurring Topics Board (UWorld real medical topics) */}
+        {sourceScope !== "amboss" && (
+          <div className="rounded-xl bg-card border border-border overflow-hidden">
+            <div className="px-4 py-3 border-b border-border bg-muted/30 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <div className="h-7 w-7 rounded-lg bg-rose-500/12 text-rose-600 dark:text-rose-400 grid place-items-center shrink-0">
+                  <Flame className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="font-semibold text-sm">Worst Recurring Topics</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Your weakest UWorld topics across all attempts — click Drill to practice missed questions
+                  </p>
+                </div>
+              </div>
+              <div className="relative w-full sm:w-56">
+                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={topicSearch}
+                  onChange={(e) => setTopicSearch(e.target.value)}
+                  placeholder="Filter topics…"
+                  className="h-8 w-full rounded-lg border border-border bg-background pl-8 pr-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+              </div>
+            </div>
+
+            {overview.isLoading ? (
+              <div className="p-6 text-xs text-muted-foreground">Loading topics…</div>
+            ) : !filteredWorstTopics.length ? (
+              <div className="p-8 text-xs text-muted-foreground text-center">
+                {topicSearch ? "No topics match your search." : "No recurring missed topics yet."}
+              </div>
+            ) : (
+              <div className="divide-y divide-border max-h-[420px] overflow-y-auto">
+                {filteredWorstTopics.map((t: any) => (
+                  <div
+                    key={t.topic}
+                    className="px-4 py-3 hover:bg-muted/30 transition-colors flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"
+                  >
+                    <div className="min-w-0 sm:w-[300px] shrink-0">
+                      <div className="text-xs sm:text-sm font-semibold leading-snug">{t.topic}</div>
+                      {(t.subject || t.system) && (
+                        <div className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                          {[t.subject, t.system].filter(Boolean).join(" · ")}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex-1 flex items-center gap-3">
+                      <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            t.pct >= 70 ? "bg-emerald-500" : t.pct >= 50 ? "bg-amber-500" : "bg-rose-500",
+                          )}
+                          style={{ width: `${Math.max(t.pct > 0 ? 4 : 0, t.pct)}%` }}
+                        />
+                      </div>
+                      <span className="text-xs text-muted-foreground tabular-nums shrink-0">
+                        {t.correct}/{t.total}
+                      </span>
+                      <span
+                        className={cn(
+                          "inline-flex justify-center w-12 rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums shrink-0",
+                          t.pct >= 70
+                            ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+                            : t.pct >= 50
+                              ? "bg-amber-500/12 text-amber-600 dark:text-amber-400"
+                              : "bg-rose-500/12 text-rose-600 dark:text-rose-400",
+                        )}
+                      >
+                        {t.pct}%
+                      </span>
+                      <button
+                        type="button"
+                        disabled={drillingTopic !== null}
+                        onClick={() => drillTopic(t.topic, t.missedIds)}
+                        className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-primary text-primary-foreground text-[11px] font-semibold hover:bg-primary/90 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Play className="h-3 w-3" />
+                        {drillingTopic === t.topic ? "…" : `Drill (${t.missedIds.length})`}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Study Plan */}
         <div className="rounded-xl bg-card border border-border overflow-hidden">
