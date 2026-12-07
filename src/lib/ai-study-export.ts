@@ -354,30 +354,25 @@ export function buildBlockMarkdown(
   for (const item of selectedItems) {
     const tag = item.status === "correct" ? "OK" : item.status === "wrong" ? "WRONG" : "OMIT";
     if (filter === "smart" && item.status === "correct") {
-      // Smart mode for Correct Qs: vignette + all choices + core explanation (excluding wrong-choice distractors) + Educational Objective
+      // Smart mode for Correct Qs: vignette + all choices + full correct-answer explanation (skipping wrong-choice distractors) + Educational Objective
       const cleanExp = item.q.explanation ? htmlToCleanText(item.q.explanation) : "";
       let coreExp = "";
       let keyPoint = "";
       if (cleanExp) {
-        const objMatch = cleanExp.match(/(?:Educational\s+objective|Learning\s+objective|Take[- ]home\s+message|Key\s+(?:learning\s+)?point)\s*:?\s*([\s\S]{20,650})$/i);
+        // 1. Extract UWorld Educational objective / Learning objective / Take-home message (no `$` anchor so trailing References don't break it)
+        const objMatch = cleanExp.match(
+          /(?:Educational\s+objective|Learning\s+objective|Take[- ]home\s+message|Key\s+(?:learning\s+)?point)\s*:?\s*([\s\S]+?)(?=\n\s*(?:References?|Copyright|\[\s*[A-H]\s*\])|$)/i,
+        );
         if (objMatch?.[1]) {
-          keyPoint = objMatch[1].split(/\n\s*\n/)[0].trim();
+          keyPoint = objMatch[1].trim().replace(/\s*\n\s*/g, " ");
         }
-        // Extract core explanation paragraphs (stop before wrong-choice distractor breakdowns like "(Choice A)" or "Incorrect answers")
-        const paras = cleanExp
-          .split(/\n\s*\n/)
-          .map((p) => p.trim())
-          .filter(Boolean);
-        const kept: string[] = [];
-        for (const p of paras) {
-          if (/^(?:\(?Choices?\s+[A-F]|Incorrect\s+(?:answers|choices)|Educational\s+objective|Learning\s+objective|Take[- ]home\s+message)/i.test(p)) {
-            break;
-          }
-          kept.push(p);
-          if (kept.join("\n\n").length >= 650 || kept.length >= 2) break;
-        }
-        coreExp = kept.join("\n\n");
-        if (coreExp.length > 750) coreExp = `${coreExp.slice(0, 747).trimEnd()}…`;
+
+        // 2. Extract core explanation: stop before UWorld "(Choice A)" OR AMBOSS "[ A ] [ 12% ]" wrong-choice sections
+        const splitBeforeWrong = cleanExp.split(
+          /(?:\n\s*(?:\[\s*[A-H]\s*\]\s*\[\s*\d+%?\s*\]|\(?Choices?\s+[A-H]\b|Incorrect\s+(?:answers|choices)|Educational\s+objective|Learning\s+objective|Take[- ]home\s+message|References?\b))/i,
+        )[0] ?? "";
+        coreExp = splitBeforeWrong.trim();
+        if (coreExp.length > 1400) coreExp = `${coreExp.slice(0, 1397).trimEnd()}…`;
       }
       lines.push(
         `## Q${item.num} | ID:${item.displayId} | OK | Ans:${item.correctLetter ?? "-"}${item.timeSec != null ? ` | ${item.timeSec}s` : ""} | ${item.subject} / ${item.system}${item.topic ? ` / ${item.topic}` : ""}`,
@@ -389,10 +384,10 @@ export function buildBlockMarkdown(
         lines.push(`${L}. ${htmlToCleanText(a.answer_text)}${suffix}`);
       });
       if (coreExp) {
-        lines.push(``, `**Explanation (Core):** ${coreExp}`);
+        lines.push(``, `**Explanation (Correct Answer):** ${coreExp}`);
       }
       if (keyPoint && !coreExp.includes(keyPoint.slice(0, 40))) {
-        lines.push(`**Key Learning Point:** ${keyPoint}`);
+        lines.push(`**Educational Objective:** ${keyPoint}`);
       }
       lines.push(``, `---`, ``);
       continue;
