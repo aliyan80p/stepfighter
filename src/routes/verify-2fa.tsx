@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate, redirect } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
-import { isSessionMfaVerified } from "@/lib/mfa-client";
+import { consumePendingOtpRequest, isSessionMfaVerified } from "@/lib/mfa-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -47,19 +47,34 @@ function Verify2FA() {
 
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
-  const [sending, setSending] = useState(true);
-  const [cooldown, setCooldown] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [cooldown, setCooldown] = useState(60);
   const [masked, setMasked] = useState<string | null>(initialMaskedEmail);
   const [sendError, setSendError] = useState<string | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const sentOnce = useRef(false);
   const verifyingRef = useRef(false);
 
-  // Send the 6-digit code in the background on mount so the input is ready immediately.
+  // Use the pre-fired OTP request from /auth if available, else dispatch silently in the background.
   useEffect(() => {
     if (sentOnce.current) return;
     sentOnce.current = true;
-    void sendCode(true);
+    const preFired = consumePendingOtpRequest();
+    if (preFired) {
+      void preFired
+        .then((r) => {
+          if (r?.maskedEmail) setMasked(r.maskedEmail);
+          setCooldown(60);
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : "Could not send code";
+          setSendError(msg);
+          const waitMatch = msg.match(/wait\s+(\d+)s/i);
+          if (waitMatch) setCooldown(Number(waitMatch[1]));
+        });
+    } else {
+      void sendCode(true);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -100,8 +115,7 @@ function Verify2FA() {
     try {
       const r = await verifyFn({ data: { code: clean } });
       if (r.ok) {
-        toast.success("Sign-in verified");
-        navigate({ to: "/dashboard" });
+        navigate({ to: "/dashboard", replace: true });
       } else {
         const msg = r.error + (r.remaining ? ` ${r.remaining} attempt(s) left.` : "");
         setVerifyError(msg);
@@ -151,9 +165,7 @@ function Verify2FA() {
           <div className="h-1 bg-primary" />
           <div className="p-6 sm:p-8">
             <div className="mx-auto h-12 w-12 rounded-full bg-primary/10 grid place-items-center mb-4">
-              {sending ? (
-                <LoaderCircle className="h-6 w-6 animate-spin text-primary" />
-              ) : masked ? (
+              {masked ? (
                 <MailCheck className="h-6 w-6 text-primary" />
               ) : (
                 <ShieldCheck className="h-6 w-6 text-primary" />
@@ -161,12 +173,7 @@ function Verify2FA() {
             </div>
             <h1 className="text-xl font-semibold text-center">Two-factor verification</h1>
             <p className="mt-2 text-sm text-muted-foreground text-center">
-              {sending ? (
-                <>
-                  Sending a 6-digit code to{" "}
-                  {masked ? <span className="font-medium text-foreground">{masked}</span> : "your email"}…
-                </>
-              ) : masked ? (
+              {masked ? (
                 <>
                   We sent a 6-digit code to{" "}
                   <span className="font-medium text-foreground">{masked}</span>. Enter it below to continue.

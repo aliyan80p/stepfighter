@@ -1,7 +1,9 @@
 import { createFileRoute, useNavigate, Link, redirect } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { isSessionMfaVerified } from "@/lib/mfa-client";
+import { isSessionMfaVerified, setPendingOtpRequest } from "@/lib/mfa-client";
+import { requestLoginOtp } from "@/lib/mfa.functions";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,6 +44,7 @@ function AuthPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [resetSent, setResetSent] = useState<string | null>(null);
   const navigate = useNavigate();
+  const requestOtpFn = useServerFn(requestLoginOtp);
 
   useEffect(() => {
     if (initialMode === "forgot") {
@@ -72,7 +75,9 @@ function AuthPage() {
       });
       if (error) throw error;
 
-      // Every new password sign-in creates a fresh session_id that requires email 2FA
+      // Kick off the 6-digit OTP email immediately in parallel with route transition
+      // so the code is already on its way before /verify-2fa even mounts.
+      setPendingOtpRequest(requestOtpFn());
       navigate({ to: "/verify-2fa" });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Something went wrong";

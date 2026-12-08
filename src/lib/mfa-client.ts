@@ -32,3 +32,16 @@ export function isSessionMfaVerified(
   const until = new Date(profile.mfa_verified_until).getTime();
   return until > Date.now() && profile.mfa_verified_session_id === sessionId;
 }
+
+/** Shared in-flight OTP dispatch promise so auth.tsx can pre-fire requestLoginOtp() before navigating to /verify-2fa. */
+let pendingOtpPromise: Promise<{ sent: boolean; maskedEmail: string }> | null = null;
+
+export function setPendingOtpRequest(p: Promise<{ sent: boolean; maskedEmail: string }>) {
+  pendingOtpPromise = p;
+}
+
+export function consumePendingOtpRequest(): Promise<{ sent: boolean; maskedEmail: string }> | null {
+  const p = pendingOtpPromise;
+  pendingOtpPromise = null;
+  return p;
+}
