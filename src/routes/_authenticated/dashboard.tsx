@@ -102,7 +102,7 @@ function Dashboard() {
               <div className="flex items-center gap-2">
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Study Dashboard</h1>
                 {activeBank && (
-                  <span className="rounded-full bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-primary/20 px-2.5 py-0.5 text-xs font-semibold">
+                  <span className="rounded-full bg-primary/12 text-primary ring-1 ring-primary/20 px-2.5 py-0.5 text-xs font-semibold">
                     {activeBank.name}
                   </span>
                 )}
@@ -150,7 +150,7 @@ function Dashboard() {
                   }}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 ${
                     active
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-primary/20 shadow-2xs"
+                      ? "bg-primary text-primary-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
                   }`}
                 >

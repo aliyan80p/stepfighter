@@ -63,14 +63,14 @@ const groups: Group[] = [
     key: "courses",
     label: "Courses",
     icon: Stethoscope,
-    iconTint: "bg-sky-500/12 text-sky-600 dark:bg-sky-500/20 dark:text-sky-300",
+    iconTint: "bg-sky-500/20 text-sky-300",
     items: [{ to: "/courses/my-courses", label: "My Courses", icon: BookMarked }],
   },
   {
     key: "qbanks",
     label: "Qbanks",
     icon: Layers,
-    iconTint: "bg-indigo-500/12 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300",
+    iconTint: "bg-indigo-500/20 text-indigo-300",
     items: [
       { to: "/tests", label: "Previous Test", icon: History },
       { to: "/new-test", label: "Generate Quiz", icon: Wand2 },
@@ -81,7 +81,7 @@ const groups: Group[] = [
     key: "self",
     label: "Self Assessments",
     icon: Award,
-    iconTint: "bg-amber-500/12 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300",
+    iconTint: "bg-amber-500/20 text-amber-300",
     items: [
       { to: "/self-assessments/assessments", label: "Assessments", icon: ClipboardCheck },
       { to: "/self-assessments/report", label: "Report", icon: LineChart },
@@ -92,7 +92,7 @@ const groups: Group[] = [
     key: "performance",
     label: "Performance",
     icon: TrendingUp,
-    iconTint: "bg-emerald-500/12 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300",
+    iconTint: "bg-emerald-500/20 text-emerald-300",
     items: [
       { to: "/performance/overall", label: "Overall", icon: PieChart },
       { to: "/performance/peer-ranking", label: "Peer Ranking", icon: Users },
@@ -106,7 +106,7 @@ const groups: Group[] = [
     key: "notes-study",
     label: "Notes and Study",
     icon: NotebookPen,
-    iconTint: "bg-rose-500/12 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300",
+    iconTint: "bg-rose-500/20 text-rose-300",
     items: [
       { to: "/notes", label: "Notes", icon: StickyNote },
       { to: "/medical-library", label: "Medical Library", icon: BookOpen },
@@ -116,7 +116,7 @@ const groups: Group[] = [
     key: "flashcards",
     label: "Flashcards",
     icon: Brain,
-    iconTint: "bg-violet-500/12 text-violet-600 dark:bg-violet-500/20 dark:text-violet-300",
+    iconTint: "bg-violet-500/20 text-violet-300",
     items: [
       { to: "/flashcards/my-decks", label: "My Decks", icon: Layers },
     ],
@@ -125,7 +125,7 @@ const groups: Group[] = [
     key: "account",
     label: "Account",
     icon: SlidersHorizontal,
-    iconTint: "bg-teal-500/12 text-teal-600 dark:bg-teal-500/20 dark:text-teal-300",
+    iconTint: "bg-teal-500/20 text-teal-300",
     items: [
       { to: "/account/settings", label: "Settings", icon: Settings },
       { to: "/account/reset", label: "Reset", icon: RotateCcw },
@@ -398,7 +398,7 @@ function AuthedLayout() {
             {isActive("/dashboard") && (
               <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-sidebar-primary" />
             )}
-            <span className="h-6 w-6 rounded-md bg-indigo-500/12 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300 flex items-center justify-center shrink-0">
+            <span className="h-6 w-6 rounded-md bg-blue-500/20 text-blue-300 flex items-center justify-center shrink-0">
               <LayoutDashboard className="h-3.5 w-3.5" />
             </span>
             Welcome
@@ -418,7 +418,7 @@ function AuthedLayout() {
               {isActive("/admin") && (
                 <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-sidebar-primary" />
               )}
-              <span className="h-6 w-6 rounded-md bg-amber-500/12 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <span className="h-6 w-6 rounded-md bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
                 <ShieldCheck className="h-3.5 w-3.5" />
               </span>
               Admin

@@ -151,7 +151,7 @@ export type UserSettings = {
 export const DEFAULT_CUSTOM_THEME: CustomThemeColors = {
   background: "#f4f7fb",
   card: "#ffffff",
-  sidebar: "#fcfdff",
+  sidebar: "#16243b",
   text: "#142033",
 };
 
@@ -588,16 +588,16 @@ export function applyUserThemeToDocument(settings: UserSettings) {
   if (theme !== "high-contrast") {
     const sidebarIsDark = theme === "custom"
       ? getReadableForeground(settings.customTheme?.sidebar ?? DEFAULT_CUSTOM_THEME.sidebar) === "#ffffff"
-      : isDark;
+      : true;
     root.style.setProperty(
       "--sidebar-accent",
       sidebarIsDark
-        ? `color-mix(in srgb, ${accent} 22%, var(--sidebar))`
+        ? `color-mix(in srgb, ${accent} 24%, var(--sidebar))`
         : `color-mix(in srgb, ${accent} 13%, var(--sidebar))`,
     );
     root.style.setProperty(
       "--sidebar-accent-foreground",
-      sidebarIsDark ? mixHex(accent, "#ffffff", 0.35) : darkenHex(accent, 0.78),
+      sidebarIsDark ? "#f8fafc" : darkenHex(accent, 0.78),
     );
   }
   root.style.setProperty("--sf-accent", accent);
