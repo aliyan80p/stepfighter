@@ -165,9 +165,9 @@ export const APP_THEMES: {
   {
     id: "light",
     label: "Crisp White",
-    description: "Clean clinical white & cool slate",
+    description: "Clean clinical white & medical blue",
     isDark: false,
-    preview: { bg: "#f8fafc", card: "#ffffff", sidebar: "#1e293b", text: "#0f172a", border: "#e2e8f0" },
+    preview: { bg: "#f8fafc", card: "#ffffff", sidebar: "#1a4b7c", text: "#0f172a", border: "#e2e8f0" },
   },
   {
     id: "ocean",
@@ -216,7 +216,7 @@ export const APP_THEMES: {
     label: "Custom Theme",
     description: "Design your own background, card & sidebar",
     isDark: false,
-    preview: { bg: "#f4f7fb", card: "#ffffff", sidebar: "#16243b", text: "#142033", border: "#cbd5e1" },
+    preview: { bg: "#f4f7fb", card: "#ffffff", sidebar: "#1a4b7c", text: "#142033", border: "#cbd5e1" },
   },
 ];
 
@@ -598,7 +598,9 @@ export function applyUserThemeToDocument(settings: UserSettings) {
     );
     root.style.setProperty(
       "--sidebar-accent-foreground",
-      sidebarIsDark ? "#ffffff" : darkenHex(accent, 0.78),
+      sidebarIsDark
+        ? "#ffffff"
+        : darkenHex(accent, accentFg === "#0f172a" ? 0.45 : 0.78),
     );
   }
   root.style.setProperty("--sf-accent", accent);
