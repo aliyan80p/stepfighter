@@ -3,6 +3,7 @@ import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware'
 import { createHash, createHmac, randomInt, timingSafeEqual } from 'crypto'
 import { z } from 'zod'
 import { internalError } from './errors'
+import { clearMfaCache, setMfaCacheVerified } from './mfa-middleware'
 
 // Persistent until sign-out: ~100 years. clearMfaVerification() resets on logout.
 const VERIFY_WINDOW_HOURS = 24 * 365 * 100
@@ -164,12 +165,14 @@ export const verifyLoginOtp = createServerFn({ method: 'POST' })
       return { ok: false, error: 'Code already used or expired. Request a new one.' as const, remaining: 0 }
     }
 
-    const verifiedUntil = new Date(Date.now() + VERIFY_WINDOW_HOURS * 60 * 60 * 1000).toISOString()
+    const verifiedUntilMs = Date.now() + VERIFY_WINDOW_HOURS * 60 * 60 * 1000
+    const verifiedUntil = new Date(verifiedUntilMs).toISOString()
     const { error: profErr } = await supabaseAdmin
       .from('profiles')
       .update({ mfa_verified_until: verifiedUntil })
       .eq('id', context.userId)
     if (profErr) throw internalError(profErr)
+    setMfaCacheVerified(context.userId, verifiedUntilMs)
     return { ok: true as const }
   })
 
@@ -184,6 +187,7 @@ export const clearMfaVerification = createServerFn({ method: 'POST' })
       .update({ mfa_verified_until: null })
       .eq('id', context.userId)
     if (error) throw internalError(error)
+    clearMfaCache(context.userId)
     return { ok: true as const }
   })
 

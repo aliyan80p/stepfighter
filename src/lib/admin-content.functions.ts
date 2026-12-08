@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireVerifiedAuth as requireSupabaseAuth } from "@/lib/mfa-middleware";
 import { internalError } from "./errors";
 import { recordChange } from "./content-changes.server";
 

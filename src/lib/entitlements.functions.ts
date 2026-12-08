@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireVerifiedAuth as requireSupabaseAuth } from "@/lib/mfa-middleware";
 
 // qbank id → slug mapping (matches public.qbanks)
 export const QBANK_ID_TO_SLUG: Record<number, string> = { 1: "step2", 2: "step1", 3: "step3" };

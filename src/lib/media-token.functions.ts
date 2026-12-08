@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireVerifiedAuth as requireSupabaseAuth } from "@/lib/mfa-middleware";
 import { assertQbankAccess } from "@/lib/entitlements.functions";
 
 export const getMediaToken = createServerFn({ method: "GET" })
