@@ -472,13 +472,22 @@ function AuthedLayout() {
             to="/subscribe-renew"
             onClick={closeAfterNav}
             className={cn(
-              "mt-2 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
+              "mt-2 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors border",
               isActive("/subscribe-renew")
-                ? "bg-primary text-primary-foreground"
-                : "bg-primary/15 text-primary hover:bg-primary/25",
+                ? "bg-sidebar-primary text-sidebar-primary-foreground border-transparent shadow-sm"
+                : "bg-white/8 text-sidebar-foreground border-white/12 hover:bg-white/14",
             )}
           >
-            <CreditCard className="h-4 w-4" />
+            <span
+              className={cn(
+                "h-6 w-6 rounded-md flex items-center justify-center shrink-0",
+                isActive("/subscribe-renew")
+                  ? "bg-white/20 text-sidebar-primary-foreground"
+                  : "bg-sky-500/20 text-sky-300",
+              )}
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+            </span>
             Subscribe or Renew
           </Link>
 
@@ -487,13 +496,22 @@ function AuthedLayout() {
               to="/upgrade"
               onClick={closeAfterNav}
               className={cn(
-                "mt-2 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
+                "mt-2 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors border",
                 isActive("/upgrade")
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-primary/15 text-primary hover:bg-primary/25",
+                  ? "bg-sidebar-primary text-sidebar-primary-foreground border-transparent shadow-sm"
+                  : "bg-white/8 text-sidebar-foreground border-white/12 hover:bg-white/14",
               )}
             >
-              <PlusCircle className="h-4 w-4" />
+              <span
+                className={cn(
+                  "h-6 w-6 rounded-md flex items-center justify-center shrink-0",
+                  isActive("/upgrade")
+                    ? "bg-white/20 text-sidebar-primary-foreground"
+                    : "bg-emerald-500/20 text-emerald-300",
+                )}
+              >
+                <PlusCircle className="h-3.5 w-3.5" />
+              </span>
               Add Course
             </Link>
           )}
