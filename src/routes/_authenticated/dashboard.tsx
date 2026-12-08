@@ -275,9 +275,8 @@ function Dashboard() {
                   <Donut
                     size={150}
                     segments={[
-                      { value: data.correctAttempts, color: "#10b981" },
-                      { value: data.incorrectAttempts, color: "#f43f5e" },
-                      { value: data.unused, color: "var(--primary)" },
+                      { value: data.answered, color: "var(--primary)" },
+                      { value: data.unused, color: "rgba(148, 163, 184, 0.25)" },
                     ]}
                     center={
                       <div className="text-center">
@@ -287,8 +286,8 @@ function Dashboard() {
                     }
                   />
                   <div className="flex-1 min-w-0 w-full space-y-2.5">
-                    <Row icon={HelpCircle} tone="blue" label="Total Questions" value={data.totalQuestions} />
-                    <Row icon={User} tone="violet" label="Used Questions" value={data.answered} />
+                    <Row icon={HelpCircle} tone="violet" label="Total Questions" value={data.totalQuestions} />
+                    <Row icon={User} tone="blue" label="Used Questions" value={data.answered} />
                     <Row icon={MinusCircle} tone="sky" label="Unused Questions" value={data.unused} />
                   </div>
                 </div>
