@@ -95,14 +95,14 @@ function Dashboard() {
         {/* Clinical Studio Command Header */}
         <div className="rounded-xl bg-card border border-border/80 p-5 flex flex-wrap items-center justify-between gap-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <div className="flex items-center gap-3.5">
-            <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-500 text-white shadow-sm ring-1 ring-indigo-500/20 grid place-items-center shrink-0">
+            <div className="h-11 w-11 rounded-xl bg-primary text-primary-foreground shadow-sm ring-1 ring-primary/25 grid place-items-center shrink-0">
               <BookOpen className="h-5 w-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Study Dashboard</h1>
                 {activeBank && (
-                  <span className="rounded-full bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-indigo-500/15 px-2.5 py-0.5 text-xs font-semibold">
+                  <span className="rounded-full bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-primary/20 px-2.5 py-0.5 text-xs font-semibold">
                     {activeBank.name}
                   </span>
                 )}
@@ -112,7 +112,7 @@ function Dashboard() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button asChild size="sm" className="gap-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white shadow-xs border-0">
+            <Button asChild size="sm" className="gap-1.5 shadow-xs">
               <Link to="/new-test">
                 <Plus className="h-4 w-4" /> Generate Quiz
               </Link>
@@ -150,7 +150,7 @@ function Dashboard() {
                   }}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 ${
                     active
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-indigo-500/20 shadow-2xs"
+                      ? "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-primary/20 shadow-2xs"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
                   }`}
                 >
@@ -164,7 +164,7 @@ function Dashboard() {
         {/* Exam Countdown & Daily Study Pace Strip */}
         <div className="rounded-xl bg-card border border-border/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-lg bg-indigo-500/12 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300 grid place-items-center shrink-0">
+            <div className="h-9 w-9 rounded-lg bg-primary/12 text-primary grid place-items-center shrink-0">
               <Calendar className="h-4 w-4" />
             </div>
             <div className="min-w-0">
@@ -362,7 +362,7 @@ const TONES: Record<string, { bg: string; text: string; pill: string }> = {
 function MiniStat({ icon: Icon, label, value, tone }: { icon: any; label: string; value: string; tone: keyof typeof TONES }) {
   const t = TONES[tone];
   return (
-    <div className="rounded-xl bg-card border border-border/80 hover:border-indigo-500/25 p-4 flex items-center gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors">
+    <div className="rounded-xl bg-card border border-border/80 hover:border-primary/30 p-4 flex items-center gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors">
       <div className={`h-10 w-10 rounded-lg grid place-items-center shrink-0 ${t.bg} ${t.text}`}>
         <Icon className="h-5 w-5" />
       </div>

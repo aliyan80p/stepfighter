@@ -346,8 +346,8 @@ function AuthedLayout() {
 
         <div className="flex items-center justify-between px-4 h-14 border-b border-sidebar-border">
           <Link to="/dashboard" className="flex items-center gap-2.5 group" onClick={closeAfterNav}>
-            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-indigo-600 to-blue-500 p-0.5 shadow-sm ring-1 ring-indigo-500/20 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
-              <Stethoscope className="h-4.5 w-4.5 text-white" />
+            <div className="h-8 w-8 rounded-lg bg-sidebar-primary text-sidebar-primary-foreground p-0.5 shadow-sm ring-1 ring-sidebar-primary/25 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
+              <Stethoscope className="h-4.5 w-4.5" />
             </div>
             <div className="leading-tight">
               <span className="font-bold tracking-tight block text-sm text-sidebar-foreground">Medical QBank</span>
