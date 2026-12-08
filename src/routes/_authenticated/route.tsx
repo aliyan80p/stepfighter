@@ -63,14 +63,14 @@ const groups: Group[] = [
     key: "courses",
     label: "Courses",
     icon: Stethoscope,
-    iconTint: "bg-sky-500/20 text-sky-300",
+    iconTint: "bg-sky-500/12 text-sky-600 dark:bg-sky-500/20 dark:text-sky-300",
     items: [{ to: "/courses/my-courses", label: "My Courses", icon: BookMarked }],
   },
   {
     key: "qbanks",
     label: "Qbanks",
     icon: Layers,
-    iconTint: "bg-indigo-500/20 text-indigo-300",
+    iconTint: "bg-indigo-500/12 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300",
     items: [
       { to: "/tests", label: "Previous Test", icon: History },
       { to: "/new-test", label: "Generate Quiz", icon: Wand2 },
@@ -81,7 +81,7 @@ const groups: Group[] = [
     key: "self",
     label: "Self Assessments",
     icon: Award,
-    iconTint: "bg-amber-500/20 text-amber-300",
+    iconTint: "bg-amber-500/12 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300",
     items: [
       { to: "/self-assessments/assessments", label: "Assessments", icon: ClipboardCheck },
       { to: "/self-assessments/report", label: "Report", icon: LineChart },
@@ -92,7 +92,7 @@ const groups: Group[] = [
     key: "performance",
     label: "Performance",
     icon: TrendingUp,
-    iconTint: "bg-emerald-500/20 text-emerald-300",
+    iconTint: "bg-emerald-500/12 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300",
     items: [
       { to: "/performance/overall", label: "Overall", icon: PieChart },
       { to: "/performance/peer-ranking", label: "Peer Ranking", icon: Users },
@@ -106,7 +106,7 @@ const groups: Group[] = [
     key: "notes-study",
     label: "Notes and Study",
     icon: NotebookPen,
-    iconTint: "bg-rose-500/20 text-rose-300",
+    iconTint: "bg-rose-500/12 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300",
     items: [
       { to: "/notes", label: "Notes", icon: StickyNote },
       { to: "/medical-library", label: "Medical Library", icon: BookOpen },
@@ -116,7 +116,7 @@ const groups: Group[] = [
     key: "flashcards",
     label: "Flashcards",
     icon: Brain,
-    iconTint: "bg-purple-500/20 text-purple-300",
+    iconTint: "bg-violet-500/12 text-violet-600 dark:bg-violet-500/20 dark:text-violet-300",
     items: [
       { to: "/flashcards/my-decks", label: "My Decks", icon: Layers },
     ],
@@ -125,7 +125,7 @@ const groups: Group[] = [
     key: "account",
     label: "Account",
     icon: SlidersHorizontal,
-    iconTint: "bg-teal-500/20 text-teal-300",
+    iconTint: "bg-teal-500/12 text-teal-600 dark:bg-teal-500/20 dark:text-teal-300",
     items: [
       { to: "/account/settings", label: "Settings", icon: Settings },
       { to: "/account/reset", label: "Reset", icon: RotateCcw },
@@ -346,12 +346,12 @@ function AuthedLayout() {
 
         <div className="flex items-center justify-between px-4 h-14 border-b border-sidebar-border">
           <Link to="/dashboard" className="flex items-center gap-2.5 group" onClick={closeAfterNav}>
-            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-primary to-sky-400 p-0.5 shadow-sm ring-1 ring-white/20 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
-              <Stethoscope className="h-5 w-5 text-white" />
+            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-indigo-600 to-blue-500 p-0.5 shadow-sm ring-1 ring-indigo-500/20 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
+              <Stethoscope className="h-4.5 w-4.5 text-white" />
             </div>
             <div className="leading-tight">
-              <span className="font-bold tracking-tight block text-sm">Medical QBank</span>
-              <span className="text-[10px] text-sidebar-foreground/60 font-medium">USMLE Prep</span>
+              <span className="font-bold tracking-tight block text-sm text-sidebar-foreground">Medical QBank</span>
+              <span className="text-[10px] text-sidebar-foreground/55 font-medium tracking-wide uppercase">USMLE Prep</span>
             </div>
           </Link>
           <div className="flex items-center gap-1">
@@ -361,10 +361,10 @@ function AuthedLayout() {
               aria-label={sidebarPinned ? "Unpin sidebar" : "Pin sidebar"}
               onClick={togglePin}
               className={cn(
-                "hidden md:flex p-1.5 rounded transition-colors",
+                "hidden md:flex p-1.5 rounded-md transition-colors",
                 sidebarPinned
-                  ? "text-primary bg-sidebar-accent/70 hover:bg-sidebar-accent"
-                  : "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                  ? "text-sidebar-primary bg-sidebar-accent hover:bg-sidebar-accent/80"
+                  : "text-sidebar-foreground/55 hover:bg-sidebar-foreground/[0.06] hover:text-sidebar-foreground",
               )}
             >
               {sidebarPinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
@@ -376,26 +376,29 @@ function AuthedLayout() {
                 setSidebarPinned(false);
                 setSidebarOpen(false);
               }}
-              className="p-1.5 rounded text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              className="p-1.5 rounded-md text-sidebar-foreground/55 hover:bg-sidebar-foreground/[0.06] hover:text-sidebar-foreground transition-colors"
             >
               <PanelLeftClose className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+        <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
           {/* Welcome / Dashboard */}
           <Link
             to="/dashboard"
             onClick={closeAfterNav}
             className={cn(
-              "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-all duration-150",
+              "relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] transition-all duration-150",
               isActive("/dashboard")
-                ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-xs border-l-2 border-sidebar-primary"
-                : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+                ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--sidebar-primary)_18%,transparent)]"
+                : "font-medium text-sidebar-foreground/80 hover:bg-sidebar-foreground/[0.045] hover:text-sidebar-foreground",
             )}
           >
-            <span className="h-6 w-6 rounded-md bg-blue-500/20 text-blue-300 flex items-center justify-center shrink-0">
+            {isActive("/dashboard") && (
+              <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-sidebar-primary" />
+            )}
+            <span className="h-6 w-6 rounded-md bg-indigo-500/12 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300 flex items-center justify-center shrink-0">
               <LayoutDashboard className="h-3.5 w-3.5" />
             </span>
             Welcome
@@ -406,32 +409,35 @@ function AuthedLayout() {
               to="/admin"
               onClick={closeAfterNav}
               className={cn(
-                "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-all duration-150",
+                "relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] transition-all duration-150",
                 isActive("/admin")
-                  ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-xs border-l-2 border-sidebar-primary"
-                  : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+                  ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--sidebar-primary)_18%,transparent)]"
+                  : "font-medium text-sidebar-foreground/80 hover:bg-sidebar-foreground/[0.045] hover:text-sidebar-foreground",
               )}
             >
-              <span className="h-6 w-6 rounded-md bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
+              {isActive("/admin") && (
+                <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-sidebar-primary" />
+              )}
+              <span className="h-6 w-6 rounded-md bg-amber-500/12 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300 flex items-center justify-center shrink-0">
                 <ShieldCheck className="h-3.5 w-3.5" />
               </span>
               Admin
             </Link>
           )}
 
-
-
           {groups.map((g) => {
             const isOpen = open[g.key];
             const groupActive = g.items.some((i) => isActive(i.to));
             return (
-              <div key={g.key} className="pt-1">
+              <div key={g.key} className="pt-0.5">
                 <button
                   type="button"
                   onClick={() => setOpen((o) => ({ ...o, [g.key]: !o[g.key] }))}
                   className={cn(
-                    "w-full flex items-center justify-between rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
-                    groupActive ? "text-sidebar-foreground" : "text-sidebar-foreground/75 hover:text-sidebar-foreground hover:bg-sidebar-accent/35",
+                    "w-full flex items-center justify-between rounded-lg px-2.5 py-2 text-[13.5px] transition-colors",
+                    groupActive
+                      ? "font-semibold text-sidebar-foreground"
+                      : "font-medium text-sidebar-foreground/75 hover:text-sidebar-foreground hover:bg-sidebar-foreground/[0.045]",
                   )}
                 >
                   <span className="flex items-center gap-2.5">
@@ -440,27 +446,30 @@ function AuthedLayout() {
                     </span>
                     {g.label}
                   </span>
-                  <ChevronDown className={cn("h-4 w-4 transition-transform duration-200", isOpen ? "" : "-rotate-90")} />
+                  <ChevronDown className={cn("h-3.5 w-3.5 text-sidebar-foreground/45 transition-transform duration-200", isOpen ? "" : "-rotate-90")} />
                 </button>
                 <div className="sf-accordion" data-open={isOpen ? "true" : "false"}>
                   <div>
-                    <div className="mt-1 ml-5 pl-3 border-l border-sidebar-border space-y-0.5 py-0.5">
-                      {g.items.map((i) => (
-                        <Link
-                          key={i.to}
-                          to={i.to}
-                          onClick={closeAfterNav}
-                          className={cn(
-                            "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors duration-150",
-                            isActive(i.to)
-                              ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-                              : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground",
-                          )}
-                        >
-                          <i.icon className="h-3.5 w-3.5 shrink-0 opacity-85" />
-                          {i.label}
-                        </Link>
-                      ))}
+                    <div className="mt-0.5 ml-5 pl-2.5 border-l border-sidebar-border space-y-0.5 py-0.5">
+                      {g.items.map((i) => {
+                        const active = isActive(i.to);
+                        return (
+                          <Link
+                            key={i.to}
+                            to={i.to}
+                            onClick={closeAfterNav}
+                            className={cn(
+                              "relative flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] transition-all duration-150",
+                              active
+                                ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--sidebar-primary)_16%,transparent)]"
+                                : "text-sidebar-foreground/70 hover:bg-sidebar-foreground/[0.045] hover:text-sidebar-foreground",
+                            )}
+                          >
+                            <i.icon className={cn("h-3.5 w-3.5 shrink-0", active ? "text-sidebar-primary opacity-100" : "opacity-65")} />
+                            {i.label}
+                          </Link>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -472,10 +481,10 @@ function AuthedLayout() {
             to="/subscribe-renew"
             onClick={closeAfterNav}
             className={cn(
-              "mt-2 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
+              "mt-3 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] font-medium transition-colors border",
               isActive("/subscribe-renew")
-                ? "bg-primary text-primary-foreground"
-                : "bg-primary/15 text-primary hover:bg-primary/25",
+                ? "bg-sidebar-primary text-sidebar-primary-foreground border-transparent shadow-xs"
+                : "bg-sidebar-accent/70 text-sidebar-accent-foreground border-sidebar-primary/15 hover:bg-sidebar-accent",
             )}
           >
             <CreditCard className="h-4 w-4" />
@@ -487,10 +496,10 @@ function AuthedLayout() {
               to="/upgrade"
               onClick={closeAfterNav}
               className={cn(
-                "mt-2 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
+                "mt-1.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] font-medium transition-colors border",
                 isActive("/upgrade")
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-primary/15 text-primary hover:bg-primary/25",
+                  ? "bg-sidebar-primary text-sidebar-primary-foreground border-transparent shadow-xs"
+                  : "bg-sidebar-accent/70 text-sidebar-accent-foreground border-sidebar-primary/15 hover:bg-sidebar-accent",
               )}
             >
               <PlusCircle className="h-4 w-4" />
@@ -499,9 +508,9 @@ function AuthedLayout() {
           )}
         </nav>
 
-        <div className="p-3 border-t border-sidebar-border">
+        <div className="p-2.5 border-t border-sidebar-border">
           <TrialBanner />
-          <Button variant="ghost" size="sm" onClick={signOut} className="w-full justify-start text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
+          <Button variant="ghost" size="sm" onClick={signOut} className="w-full justify-start text-sidebar-foreground/75 hover:bg-sidebar-foreground/[0.06] hover:text-sidebar-foreground">
             <LogOut className="h-4 w-4 mr-2" /> Logout
           </Button>
         </div>
