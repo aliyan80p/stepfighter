@@ -151,7 +151,7 @@ export type UserSettings = {
 export const DEFAULT_CUSTOM_THEME: CustomThemeColors = {
   background: "#f4f7fb",
   card: "#ffffff",
-  sidebar: "#16243b",
+  sidebar: "#1a4b7c",
   text: "#142033",
 };
 
@@ -585,6 +585,7 @@ export function applyUserThemeToDocument(settings: UserSettings) {
   root.style.setProperty("--sidebar-primary-foreground", accentFg);
   root.style.setProperty("--sidebar-ring", accent);
   // Dynamically tint sidebar active pills to match the user's chosen accent color
+  // while staying visibly lighter than the sidebar background so white text stays crisp.
   if (theme !== "high-contrast") {
     const sidebarIsDark = theme === "custom"
       ? getReadableForeground(settings.customTheme?.sidebar ?? DEFAULT_CUSTOM_THEME.sidebar) === "#ffffff"
@@ -592,12 +593,12 @@ export function applyUserThemeToDocument(settings: UserSettings) {
     root.style.setProperty(
       "--sidebar-accent",
       sidebarIsDark
-        ? `color-mix(in srgb, ${accent} 24%, var(--sidebar))`
+        ? `color-mix(in srgb, ${accent} 32%, color-mix(in srgb, #ffffff 16%, var(--sidebar)))`
         : `color-mix(in srgb, ${accent} 13%, var(--sidebar))`,
     );
     root.style.setProperty(
       "--sidebar-accent-foreground",
-      sidebarIsDark ? "#f8fafc" : darkenHex(accent, 0.78),
+      sidebarIsDark ? "#ffffff" : darkenHex(accent, 0.78),
     );
   }
   root.style.setProperty("--sf-accent", accent);

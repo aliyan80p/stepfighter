@@ -437,7 +437,7 @@ function AuthedLayout() {
                     "w-full flex items-center justify-between rounded-lg px-2.5 py-2 text-[13.5px] transition-colors",
                     groupActive
                       ? "font-semibold text-sidebar-foreground"
-                      : "font-medium text-sidebar-foreground/75 hover:text-sidebar-foreground hover:bg-sidebar-foreground/[0.045]",
+                      : "font-medium text-sidebar-foreground/90 hover:text-sidebar-foreground hover:bg-white/10",
                   )}
                 >
                   <span className="flex items-center gap-2.5">
@@ -461,8 +461,8 @@ function AuthedLayout() {
                             className={cn(
                               "relative flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] transition-all duration-150",
                               active
-                                ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--sidebar-primary)_16%,transparent)]"
-                                : "text-sidebar-foreground/70 hover:bg-sidebar-foreground/[0.045] hover:text-sidebar-foreground",
+                                ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold shadow-[inset_0_0_0_1px_rgba(255,255,255,0.18)]"
+                                : "text-sidebar-foreground/85 hover:bg-white/10 hover:text-sidebar-foreground",
                             )}
                           >
                             <i.icon className={cn("h-3.5 w-3.5 shrink-0", active ? "text-sidebar-primary opacity-100" : "opacity-65")} />
