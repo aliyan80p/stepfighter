@@ -78,7 +78,7 @@ function NotesBrowser() {
           </h1>
           <p className="text-sm text-muted-foreground">View and manage your study notes from quizzes</p>
         </div>
-        <Badge variant="default" className="text-sm px-3 py-1">{notes.length} Notes</Badge>
+        <Badge variant="default" className="text-sm px-3 py-1">{scopedNotes.length} Notes</Badge>
       </div>
 
       <div className="bg-card border rounded-lg p-4 mb-4 flex flex-wrap gap-3 items-center">

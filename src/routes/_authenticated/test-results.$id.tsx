@@ -305,25 +305,27 @@ function TestResults() {
                   <Activity className="h-3.5 w-3.5" />
                   Performance Overview
                 </span>
-                <span
-                  className={`inline-flex items-center gap-1.5 text-xs font-semibold rounded-full px-2.5 py-1 ${
-                    belowPeer
-                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                      : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                  }`}
-                >
-                  {belowPeer ? (
-                    <>
-                      <AlertTriangle className="h-3.5 w-3.5" />
-                      Needs Focus
-                    </>
-                  ) : (
-                    <>
-                      <Target className="h-3.5 w-3.5" />
-                      Above Peer Avg
-                    </>
-                  )}
-                </span>
+                {totals.peer != null && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-xs font-semibold rounded-full px-2.5 py-1 ${
+                      belowPeer
+                        ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                        : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                    }`}
+                  >
+                    {belowPeer ? (
+                      <>
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        Needs Focus
+                      </>
+                    ) : (
+                      <>
+                        <Target className="h-3.5 w-3.5" />
+                        Above Peer Avg
+                      </>
+                    )}
+                  </span>
+                )}
               </div>
 
               <div>
@@ -622,9 +624,13 @@ function IdSection({ title, ids, tone, emptyText }: { title: string; ids: number
     ? { border: "border-blue-200 dark:border-blue-900/40", bg: "bg-blue-50/50 dark:bg-blue-950/20", title: "text-blue-600 dark:text-blue-400", text: "text-foreground", btn: "border-blue-300 text-blue-600 hover:bg-blue-100 dark:hover:bg-blue-950/40" }
     : { border: "border-border", bg: "bg-muted/30", title: "text-foreground", text: "text-foreground", btn: "border-border hover:bg-muted" };
   const copy = async () => {
-    await navigator.clipboard.writeText(ids.join(", "));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(ids.join(", "));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard API unavailable
+    }
   };
   return (
     <div className={`rounded-xl border ${toneCls.border} ${toneCls.bg} p-4`}>

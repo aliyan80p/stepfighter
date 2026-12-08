@@ -247,6 +247,19 @@ export const grantAdminAccess = createServerFn({ method: "POST" })
       userId = found;
     }
 
+    // Prevent a sub-admin from demoting/modifying an existing super admin, and prevent self-demotion.
+    const { data: existingTarget } = await supabaseAdmin
+      .from("admin_access")
+      .select("is_super")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (existingTarget?.is_super && !iAmSuper) {
+      throw new Error("Only a super admin can modify a super admin");
+    }
+    if (userId === context.userId && existingTarget?.is_super && !data.isSuper) {
+      throw new Error("You cannot demote your own super-admin access");
+    }
+
     const permissions = data.permissions.filter((p) =>
       (ADMIN_PERMISSIONS as readonly string[]).includes(p),
     );

@@ -146,7 +146,9 @@ export const listPrebuiltDeckCards = createServerFn({ method: "GET" })
 
     const term = data.search?.trim();
     if (term) {
-      q = q.or(`front_html.ilike.%${term}%,back_html.ilike.%${term}%,subject.ilike.%${term}%,system.ilike.%${term}%`);
+      const like = `%${term.replace(/[%_]/g, (m) => `\\${m}`)}%`;
+      const quoted = `"${like.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+      q = q.or(`front_html.ilike.${quoted},back_html.ilike.${quoted},subject.ilike.${quoted},system.ilike.${quoted}`);
     }
 
     const { data: rows, count, error } = await q;

@@ -133,7 +133,17 @@ export const verifyLoginOtp = createServerFn({ method: 'POST' })
       : safeEqual(legacyHashCode(context.userId, data.code), stored)
     if (!matches) {
       const newAttempts = row.attempts + 1
-      await supabaseAdmin.from('login_otps').update({ attempts: newAttempts }).eq('id', row.id)
+      // Optimistic-lock on current attempts so concurrent guesses cannot bypass MAX_ATTEMPTS
+      const { data: bumped } = await supabaseAdmin
+        .from('login_otps')
+        .update({ attempts: newAttempts })
+        .eq('id', row.id)
+        .is('consumed_at', null)
+        .eq('attempts', row.attempts)
+        .select('id')
+      if (!bumped?.length) {
+        return { ok: false, error: 'Too many attempts. Request a new code.' as const, remaining: 0 }
+      }
       return {
         ok: false,
         error: 'Incorrect code.' as const,
@@ -141,8 +151,19 @@ export const verifyLoginOtp = createServerFn({ method: 'POST' })
       }
     }
 
+    // Atomically consume the OTP only if it is still unconsumed and under MAX_ATTEMPTS
+    const { data: consumed } = await supabaseAdmin
+      .from('login_otps')
+      .update({ consumed_at: new Date().toISOString() })
+      .eq('id', row.id)
+      .is('consumed_at', null)
+      .lt('attempts', MAX_ATTEMPTS)
+      .select('id')
+    if (!consumed?.length) {
+      return { ok: false, error: 'Code already used or expired. Request a new one.' as const, remaining: 0 }
+    }
+
     const verifiedUntil = new Date(Date.now() + VERIFY_WINDOW_HOURS * 60 * 60 * 1000).toISOString()
-    await supabaseAdmin.from('login_otps').update({ consumed_at: new Date().toISOString() }).eq('id', row.id)
     const { error: profErr } = await supabaseAdmin
       .from('profiles')
       .update({ mfa_verified_until: verifiedUntil })

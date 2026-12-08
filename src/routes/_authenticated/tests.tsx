@@ -144,10 +144,18 @@ function TestsList() {
       tone: "danger",
     });
     if (!ok) return;
-    await delFn({ data: { testId: id } });
-    try { window.history.pushState(window.history.state, "", window.location.href); } catch {}
-    toast.success("Test deleted");
-    qc.invalidateQueries({ queryKey: ["tests"] });
+    try {
+      await delFn({ data: { testId: id } });
+      try { window.history.pushState(window.history.state, "", window.location.href); } catch {}
+      toast.success("Test deleted");
+      qc.invalidateQueries({ queryKey: ["tests"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["pool"] });
+      qc.invalidateQueries({ queryKey: ["filters"] });
+      qc.invalidateQueries({ queryKey: ["perf-overall"] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to delete test");
+    }
   };
 
   return (
@@ -427,10 +435,14 @@ function TestsList() {
                         <Pencil className="h-3.5 w-3.5 mr-2" /> Rename quiz
                       </DropdownMenuItem>
                       <DropdownMenuItem
-                        onSelect={() => {
+                        onSelect={async () => {
                           const ids = (r.question_ids as number[]) ?? [];
-                          navigator.clipboard.writeText(ids.join(", "));
-                          toast.success(`Copied ${ids.length} question IDs`);
+                          try {
+                            await navigator.clipboard.writeText(ids.join(", "));
+                            toast.success(`Copied ${ids.length} question IDs`);
+                          } catch {
+                            toast.error("Failed to copy question IDs");
+                          }
                         }}
                       >
                         <Copy className="h-3.5 w-3.5 mr-2" /> Copy question IDs
@@ -463,10 +475,14 @@ function TestsList() {
             placeholder="Quiz name"
             onKeyDown={async (e) => {
               if (e.key === "Enter" && renaming?.name.trim()) {
-                await renFn({ data: { testId: renaming.id, name: renaming.name.trim() } });
-                toast.success("Quiz renamed");
-                qc.invalidateQueries({ queryKey: ["tests"] });
-                setRenaming(null);
+                try {
+                  await renFn({ data: { testId: renaming.id, name: renaming.name.trim() } });
+                  toast.success("Quiz renamed");
+                  qc.invalidateQueries({ queryKey: ["tests"] });
+                  setRenaming(null);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to rename quiz");
+                }
               }
             }}
           />
@@ -476,10 +492,14 @@ function TestsList() {
               disabled={!renaming?.name.trim()}
               onClick={async () => {
                 if (!renaming?.name.trim()) return;
-                await renFn({ data: { testId: renaming.id, name: renaming.name.trim() } });
-                toast.success("Quiz renamed");
-                qc.invalidateQueries({ queryKey: ["tests"] });
-                setRenaming(null);
+                try {
+                  await renFn({ data: { testId: renaming.id, name: renaming.name.trim() } });
+                  toast.success("Quiz renamed");
+                  qc.invalidateQueries({ queryKey: ["tests"] });
+                  setRenaming(null);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to rename quiz");
+                }
               }}
             >
               Save

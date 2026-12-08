@@ -38,6 +38,7 @@ export function NotesModal({ open, onClose, qbankId, questionId }: Props) {
     try {
       await saveFn({ data: { questionId, qbankId, content } });
       qc.invalidateQueries({ queryKey: ["question-note", questionId] });
+      qc.invalidateQueries({ queryKey: ["notes-list"] });
       toast.success("Note saved");
       onClose();
     } catch (e: any) {

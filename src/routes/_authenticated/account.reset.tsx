@@ -22,7 +22,7 @@ function ResetPage() {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
 
-  const { data: info } = useQuery({
+  const { data: info, isLoading: infoLoading } = useQuery({
     queryKey: ["reset-info", course.id],
     queryFn: () => infoFn({ data: { qbankId: course.id } }),
   });
@@ -134,11 +134,13 @@ function ResetPage() {
           <div className="flex justify-center pt-2">
             <Button
               onClick={onReset}
-              disabled={busy || exhausted}
+              disabled={busy || exhausted || infoLoading}
               className="bg-gradient-to-r from-rose-500 to-red-600 hover:opacity-90 text-white shadow px-8 disabled:opacity-50"
             >
               <RotateCcw className="h-4 w-4 mr-2" />
-              {exhausted
+              {infoLoading
+                ? "Loading…"
+                : exhausted
                 ? "No resets remaining"
                 : busy
                 ? "Resetting…"

@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { internalError } from "./errors";
+import { assertQbankAccess } from "./entitlements.functions";
 
 const qb = () => z.number().int().min(1);
 
@@ -272,6 +273,7 @@ export const getPeerRanking = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
+    await assertQbankAccess(context.supabase, userId, data.qbankId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const qs = await fetchAllQuestionsBySource<{ id: number; ppl_taken: number | null; corr_taken: number | null }>(
@@ -420,6 +422,7 @@ export const getPeerCategoryBreakdown = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
+    await assertQbankAccess(context.supabase, userId, data.qbankId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     // Resolve FULL question set + subject/system mapping + global question peer stats (paginated)
@@ -1042,6 +1045,7 @@ export const getAssessmentReport = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    await assertQbankAccess(supabase, userId, data.qbankId);
 
     // Resolve questions for this assessment
     const { data: qs } = await supabase
@@ -1307,7 +1311,7 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
       }),
       supabase
         .from("tests")
-        .select("id,name,created_at,right_count,total,done")
+        .select("id,name,created_at,right_count,question_ids,done")
         .eq("user_id", userId)
         .eq("qbank_id", data.qbankId)
         .eq("done", true)
@@ -1468,14 +1472,17 @@ export const getFullProgressForClaude = createServerFn({ method: "GET" })
 
     const recentTests = (testsRes.data ?? [])
       .filter((t: any) => !/^(NBME\s*\d+|SA\d+|UWorld Self Assessment)/i.test(String(t.name ?? "")))
-      .map((t: any) => ({
-        id: t.id,
-        name: t.name || `Test #${t.id}`,
-        date: new Date(t.created_at).toLocaleDateString(),
-        correct: t.right_count ?? 0,
-        total: t.total ?? 0,
-        pct: t.total ? Math.round(((t.right_count ?? 0) / t.total) * 100) : 0,
-      }));
+      .map((t: any) => {
+        const total = Array.isArray(t.question_ids) ? t.question_ids.length : 0;
+        return {
+          id: t.id,
+          name: t.name || `Test #${t.id}`,
+          date: new Date(t.created_at).toLocaleDateString(),
+          correct: t.right_count ?? 0,
+          total,
+          pct: total ? Math.round(((t.right_count ?? 0) / total) * 100) : 0,
+        };
+      });
 
     const attemptedUnique = qbankAttemptedUnique;
     const correctUnique = qbankCorrectUnique;
@@ -1699,6 +1706,7 @@ export const createWeaknessDrillTest = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    await assertQbankAccess(supabase, userId, data.qbankId);
     const pools = await computeWeaknessPools(supabase, userId, data.qbankId, data.sources, data.cooldownDays);
     const labelMap: Record<WeaknessDrillType, string> = {
       repeat_misses: "Weakness Drill: Repeat Misses (2+×)",

@@ -516,7 +516,13 @@ function TestRunnerInner({ id }: { id: string }) {
     if (typeof window === "undefined") return true;
     return window.matchMedia("(min-width: 768px)").matches;
   });
-  const [timedMode, setTimedMode] = useState(true);
+  const [timedMode, setTimedMode] = useState(false);
+  const pendingSubmitsRef = useRef<Set<Promise<unknown>>>(new Set());
+  const trackSubmit = (p: Promise<unknown>) => {
+    pendingSubmitsRef.current.add(p);
+    p.finally(() => pendingSubmitsRef.current.delete(p));
+    return p;
+  };
   // Persisted timed-mode base: allows toggling Timed on mid-block to countdown
   // from (unsolved * 90s) instead of restarting the full block allotment.
   const [timedBase, setTimedBase] = useState<{ startedAt: number; allowed: number } | null>(() => {
@@ -754,12 +760,37 @@ function TestRunnerInner({ id }: { id: string }) {
   // Base is anchored to blockStartedAt with the full allotment on first setup,
   // so a fresh test behaves identically to before.
   useEffect(() => {
+    if (modeInitFor !== data?.test?.id) return;
     if (!timedMode || total <= 0) return;
     if (timedBase) return;
     const base = { startedAt: blockStartedAt, allowed: total * 90 };
     setTimedBase(base);
     try { window.localStorage.setItem(`timedBase:${id}`, JSON.stringify(base)); } catch {}
-  }, [timedMode, total, timedBase, blockStartedAt, id]);
+  }, [modeInitFor, data?.test?.id, timedMode, total, timedBase, blockStartedAt, id]);
+
+  // Pause wall-clock timed countdown while tab is hidden when stopTimerOnBlur is enabled
+  useEffect(() => {
+    if (!userSettings.stopTimerOnBlur || !timedMode || isReview) return;
+    let hiddenAt: number | null = null;
+    const onVis = () => {
+      if (document.hidden) {
+        hiddenAt = Date.now();
+      } else if (hiddenAt != null) {
+        const delta = Date.now() - hiddenAt;
+        hiddenAt = null;
+        if (delta > 0) {
+          setTimedBase((prev) => {
+            if (!prev) return prev;
+            const shifted = { ...prev, startedAt: prev.startedAt + delta };
+            try { window.localStorage.setItem(`timedBase:${id}`, JSON.stringify(shifted)); } catch {}
+            return shifted;
+          });
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [userSettings.stopTimerOnBlur, timedMode, isReview, id]);
 
   const handleToggleTutor = (next: boolean) => {
     setTutorMode(next);
@@ -977,8 +1008,10 @@ function TestRunnerInner({ id }: { id: string }) {
     const isCorrect = question.correct_answer === selected;
     // Optimistic: mark submitted immediately, update cache, fire-and-forget the server call
     optimisticAttempt(question.id, selected, secs, isCorrect);
-    subFn({ data: { testId, questionId: question.id, selectedIndex: selected, timeSeconds: secs } })
-      .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit"));
+    trackSubmit(
+      subFn({ data: { testId, questionId: question.id, selectedIndex: selected, timeSeconds: secs } })
+        .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit")),
+    );
   };
 
   const selectAnswer = (choiceIdx: number) => {
@@ -990,8 +1023,10 @@ function TestRunnerInner({ id }: { id: string }) {
     setSubmittedSecs(secs);
     optimisticAttempt(question.id, choiceIdx, secs, isCorrect);
     try { window.localStorage.removeItem(`qStartedAt:${id}:${question.id}`); } catch {}
-    subFn({ data: { testId, questionId: question.id, selectedIndex: choiceIdx, timeSeconds: secs } })
-      .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit"));
+    trackSubmit(
+      subFn({ data: { testId, questionId: question.id, selectedIndex: choiceIdx, timeSeconds: secs } })
+        .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit")),
+    );
   };
 
   const proceedExam = async () => {
@@ -1002,9 +1037,11 @@ function TestRunnerInner({ id }: { id: string }) {
       setSubmitted(true);
       optimisticAttempt(question.id, selected, secs, isCorrect);
       try { window.localStorage.removeItem(`qStartedAt:${id}:${question.id}`); } catch {}
-      // Fire-and-forget so navigation is instant
-      subFn({ data: { testId, questionId: question.id, selectedIndex: selected, timeSeconds: secs } })
-        .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit"));
+      // Fire-and-forget so navigation is instant, but tracked so finish() waits for it
+      trackSubmit(
+        subFn({ data: { testId, questionId: question.id, selectedIndex: selected, timeSeconds: secs } })
+          .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit")),
+      );
     }
     if (idx === total - 1) {
       const ok = await confirmEndBlock();
@@ -1041,6 +1078,8 @@ function TestRunnerInner({ id }: { id: string }) {
             return { ...old, bookmarkedIds: nextSet };
           });
         }
+        qc.invalidateQueries({ queryKey: ["bookmarks"] });
+        qc.invalidateQueries({ queryKey: ["dashboard"] });
       })
       .catch((e) => {
         // Roll back on failure
@@ -1092,7 +1131,18 @@ function TestRunnerInner({ id }: { id: string }) {
         if (!ok) return;
       }
     }
-    // Optimistically seed test-results cache so closing a block opens Results in 0ms
+    // Wait for any in-flight answer submissions so the final question is saved before closing the block
+    if (pendingSubmitsRef.current.size > 0) {
+      await Promise.allSettled(Array.from(pendingSubmitsRef.current));
+    }
+
+    try {
+      await finFn({ data: { testId } });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to submit block — please try again.");
+      return;
+    }
+
     if (data) {
       const finishedData = {
         ...data,
@@ -1109,34 +1159,19 @@ function TestRunnerInner({ id }: { id: string }) {
       window.localStorage.removeItem(`blockStartedAt:${id}`);
       window.localStorage.removeItem(`timedBase:${id}`);
     } catch {}
-    const hideBlockResult = isFullReportHiddenBlock();
 
-    if (hideBlockResult) {
-      try {
-        await finFn({ data: { testId } });
-        qc.invalidateQueries({ queryKey: ["tests"] });
-        qc.invalidateQueries({ queryKey: ["dashboard"] });
-        qc.invalidateQueries({ queryKey: ["pool"] });
-        qc.invalidateQueries({ queryKey: ["filters"] });
-        qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : "Failed to save test completion");
-      }
+    qc.invalidateQueries({ queryKey: ["tests"] });
+    qc.invalidateQueries({ queryKey: ["dashboard"] });
+    qc.invalidateQueries({ queryKey: ["pool"] });
+    qc.invalidateQueries({ queryKey: ["filters"] });
+    qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
+
+    if (isFullReportHiddenBlock()) {
       toast.success("Block submitted! Complete all blocks to unlock your Full Assessment Report.");
       nav({ to: "/self-assessments/assessments", replace: true });
       return;
     }
 
-    try {
-      await finFn({ data: { testId } });
-      qc.invalidateQueries({ queryKey: ["tests"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      qc.invalidateQueries({ queryKey: ["pool"] });
-      qc.invalidateQueries({ queryKey: ["filters"] });
-      qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to save test completion");
-    }
     nav({ to: "/test-results/$id", params: { id }, replace: true });
   };
 
@@ -1159,7 +1194,7 @@ function TestRunnerInner({ id }: { id: string }) {
   // moments derived from timedBase, so a throttled tab or a skipped interval
   // tick can never miss the warning window.
   useEffect(() => {
-    if (isReview || !timedMode || !data || total <= 0 || !timedBase) return;
+    if (modeInitFor !== data?.test?.id || isReview || !timedMode || !data || total <= 0 || !timedBase) return;
     const endsAt = timedBase.startedAt + timedBase.allowed * 1000;
     const now = Date.now();
     const warnDelay = endsAt - WARN_SECONDS * 1000 - now;
@@ -1188,7 +1223,7 @@ function TestRunnerInner({ id }: { id: string }) {
     else timers.push(setTimeout(doEnd, endDelay));
 
     return () => { timers.forEach(clearTimeout); };
-  }, [timedMode, isReview, data, total, timedBase?.startedAt, timedBase?.allowed]);
+  }, [modeInitFor, timedMode, isReview, data, total, timedBase?.startedAt, timedBase?.allowed]);
 
 
   const goToQuestion = (nextIndex: number) => {
@@ -1210,9 +1245,51 @@ function TestRunnerInner({ id }: { id: string }) {
   };
 
   if (error && !String((error as Error).message).includes("ACCESS_DENIED")) {
-    return <Navigate to="/self-assessments/assessments" replace />;
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center p-8 bg-background">
+        <div className="max-w-md w-full rounded-xl border border-border bg-card p-6 text-center space-y-3 shadow-sm">
+          <div className="text-base font-semibold text-foreground">Unable to load this block</div>
+          <p className="text-xs text-muted-foreground">
+            {(error as Error)?.message || "This test may have been deleted or there was a network error."}
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-background hover:bg-muted transition-colors"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => nav({ to: "/tests" })}
+              className="px-3 py-1.5 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+            >
+              Back to Tests
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
-  if (isLoading || !data || !question) return <div className="min-h-screen w-full flex items-center justify-center p-8 bg-background"><Loader label="Loading question" /></div>;
+  if (isLoading || !data) return <div className="min-h-screen w-full flex items-center justify-center p-8 bg-background"><Loader label="Loading question" /></div>;
+  if (!question) {
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center p-8 bg-background">
+        <div className="max-w-md w-full rounded-xl border border-border bg-card p-6 text-center space-y-3 shadow-sm">
+          <div className="text-base font-semibold text-foreground">No questions in this block</div>
+          <p className="text-xs text-muted-foreground">This block has no available questions.</p>
+          <button
+            type="button"
+            onClick={() => nav({ to: "/tests" })}
+            className="px-3 py-1.5 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+          >
+            Back to Tests
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (data.test.done && isFullReportHiddenBlock()) return <Navigate to="/self-assessments/assessments" replace />;
   if (data.test.done && !isReview) return <Navigate to="/test-results/$id" params={{ id }} replace />;
 
@@ -1223,11 +1300,12 @@ function TestRunnerInner({ id }: { id: string }) {
     if (byIdx >= 0) return byIdx;
     return correctAnswerValue >= 1 && correctAnswerValue <= answers.length ? correctAnswerValue - 1 : -1;
   })();
+  const resolvedCorrectVal = correctPos >= 0 ? answers[correctPos].answer_index : correctAnswerValue;
   const selectedPos = selected != null ? answers.findIndex((a) => a.answer_index === selected) : -1;
   const answered = submitted || selected != null;
   const showAnswers = isReview || (submitted && tutorMode);
   const isBookmarked = data.bookmarkedIds.has(question.id);
-  const isCorrect = answered && selected === correctAnswerValue;
+  const isCorrect = answered && selected === resolvedCorrectVal;
   const correctLetter = correctPos >= 0 ? String.fromCharCode(65 + correctPos) : "";
   const correctText = correctPos >= 0 ? answers[correctPos]?.answer_text ?? "" : "";
 

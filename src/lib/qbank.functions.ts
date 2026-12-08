@@ -37,6 +37,7 @@ export const getDashboardStats = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const qbankId = data.qbankId;
     const sources = data.sources && data.sources.length ? data.sources : undefined;
+    if (sources) await assertQbankAccess(supabase, userId, qbankId);
 
     // Fetch (id, subject_id) ONCE (and cache for 10 min) instead of scanning twice
     const questionMeta = sources ? await getCachedSourceQuestionMeta(supabase, qbankId, sources) : null;
@@ -198,6 +199,7 @@ export const getFilters = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ qbankId: qb(), sources: z.array(z.string()).default([]) }).parse(d))
   .handler(async ({ data, context }): Promise<FiltersResult> => {
     const qbankId = data.qbankId;
+    await assertQbankAccess(context.supabase, context.userId, qbankId);
     const cacheKey = `${qbankId}:${data.sources.slice().sort().join(",")}`;
     const now = Date.now();
     const hit = filtersCache.get(cacheKey);
@@ -718,12 +720,20 @@ export const getTest = createServerFn({ method: "GET" })
         .select("id,title,question,explanation,correct_answer,subject_id,system_id,media_name,other_medias,ppl_taken,corr_taken")
         .eq("qbank_id", qbankId)
         .in("id", qIds),
-      supabase
-        .from("answers")
-        .select("id,question_id,answer_index,answer_text,correct_percentage")
-        .eq("qbank_id", qbankId)
-        .in("question_id", qIds)
-        .order("answer_index"),
+      // Chunk answers to <=150 questions per query to avoid PostgREST's 1,000-row cap on large custom tests
+      (async () => {
+        const out: any[] = [];
+        for (let i = 0; i < qIds.length; i += 150) {
+          const { data: chunk } = await supabase
+            .from("answers")
+            .select("id,question_id,answer_index,answer_text,correct_percentage")
+            .eq("qbank_id", qbankId)
+            .in("question_id", qIds.slice(i, i + 150))
+            .order("answer_index");
+          if (chunk) out.push(...chunk);
+        }
+        return { data: out };
+      })(),
       supabase
         .from("attempts")
         .select("question_id,selected_answer,is_correct,time_seconds,mistake_reason")
@@ -847,26 +857,42 @@ export const submitAnswer = createServerFn({ method: "POST" })
   }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { data: t } = await supabase.from("tests").select("qbank_id,done").eq("id", data.testId).eq("user_id", userId).single();
-    if ((t as any)?.done) {
+    const { data: t } = await supabase
+      .from("tests")
+      .select("qbank_id,done,question_ids")
+      .eq("id", data.testId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!t) {
+      throw new Error("Test not found.");
+    }
+    if ((t as any).done) {
       throw new Error("This block has already been submitted and cannot be modified.");
     }
-    const qbankId = ((t?.qbank_id ?? 1) as number);
+    const qbankId = (t.qbank_id ?? 1) as number;
+    await assertQbankAccess(supabase, userId, qbankId);
+    const testQIds = Array.isArray((t as any).question_ids) ? ((t as any).question_ids as number[]) : [];
+    if (testQIds.length > 0 && !testQIds.includes(data.questionId)) {
+      throw new Error("Question does not belong to this block.");
+    }
     // Fetch correct answer and clear any prior attempt for this question in parallel
-    const [{ data: q }] = await Promise.all([
+    const [{ data: q }, { error: delErr }] = await Promise.all([
       supabase.from("questions").select("correct_answer").eq("qbank_id", qbankId).eq("id", data.questionId).single(),
       supabase.from("attempts").delete().eq("user_id", userId).eq("test_id", data.testId).eq("question_id", data.questionId),
     ]);
+    if (delErr) throw new Error("Failed to update answer.");
     if (!q) throw new Error("Question not found");
     const isCorrect = q.correct_answer === data.selectedIndex;
-    await supabase.from("attempts").insert({
+    const { error: insErr } = await supabase.from("attempts").insert({
       user_id: userId, test_id: data.testId, question_id: data.questionId, qbank_id: qbankId,
       selected_answer: data.selectedIndex, is_correct: isCorrect, time_seconds: data.timeSeconds,
     });
+    if (insErr) throw new Error("Failed to save answer.");
     const { data: attempts } = await supabase.from("attempts").select("is_correct").eq("test_id", data.testId).eq("user_id", userId);
     const right = (attempts ?? []).filter((a) => a.is_correct).length;
     const wrong = (attempts ?? []).filter((a) => a.is_correct === false).length;
-    await supabase.from("tests").update({ right_count: right, wrong_count: wrong }).eq("id", data.testId).eq("user_id", userId);
+    const { error: updErr } = await supabase.from("tests").update({ right_count: right, wrong_count: wrong }).eq("id", data.testId).eq("user_id", userId);
+    if (updErr) throw new Error("Failed to update block score.");
     return { isCorrect, correctAnswer: q.correct_answer };
   });
 
@@ -1158,7 +1184,19 @@ export const searchQuestions = createServerFn({ method: "POST" })
     const bankIdsForLookups = qbankIds.length ? qbankIds : [qbankId];
     const [{ data: answers }, { data: subjects }, { data: systems }, { data: bookmarks }] = await Promise.all([
       ids.length
-        ? supabase.from("answers").select("qbank_id,question_id,answer_index,answer_text,correct_percentage").in("qbank_id", bankIdsForLookups).in("question_id", ids).order("answer_index")
+        ? (async () => {
+            const out: any[] = [];
+            for (let i = 0; i < ids.length; i += 150) {
+              const { data: chunk } = await supabase
+                .from("answers")
+                .select("qbank_id,question_id,answer_index,answer_text,correct_percentage")
+                .in("qbank_id", bankIdsForLookups)
+                .in("question_id", ids.slice(i, i + 150))
+                .order("answer_index");
+              if (chunk) out.push(...chunk);
+            }
+            return { data: out };
+          })()
         : Promise.resolve({ data: [] as any[] }),
       supabase.from("subjects").select("id,name").in("qbank_id", bankIdsForLookups),
       supabase.from("systems").select("id,name").in("qbank_id", bankIdsForLookups),

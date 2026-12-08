@@ -202,6 +202,8 @@ export function FlashcardsModal({ open, onClose, qbankId, questionId }: Props) {
       setFrontHtml(""); setBackHtml(""); setTagsInput(""); setCreating(false);
       setShowNewDeck(false); setNewDeckName("");
       qc.invalidateQueries({ queryKey: ["flashcards"] });
+      qc.invalidateQueries({ queryKey: ["cards"] });
+      qc.invalidateQueries({ queryKey: ["decks"] });
       toast.success("Flashcard saved");
     } catch (e: any) { toast.error(e?.message ?? "Failed to save"); }
   };
@@ -211,6 +213,8 @@ export function FlashcardsModal({ open, onClose, qbankId, questionId }: Props) {
     try {
       await delFn({ data: { id } });
       qc.invalidateQueries({ queryKey: ["flashcards"] });
+      qc.invalidateQueries({ queryKey: ["cards"] });
+      qc.invalidateQueries({ queryKey: ["decks"] });
     } catch (e: any) { toast.error(e?.message ?? "Failed to delete"); }
   };
 

@@ -77,6 +77,16 @@ export const getMyEntitlement = createServerFn({ method: "GET" })
     return compute(data as any);
   });
 
+async function isUserAdmin(supabase: any, userId: string): Promise<boolean> {
+  const { data } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .eq("role", "admin")
+    .maybeSingle();
+  return Boolean(data);
+}
+
 /**
  * Server-only: throws if the current user cannot access the given qbank id.
  * Import inside handlers; do not call from client code.
@@ -91,12 +101,17 @@ export async function assertQbankAccess(
     .select("plan,trial_started_at,trial_ends_at,paid_until,qbank_access")
     .eq("user_id", userId)
     .maybeSingle();
+  if (data) {
+    const e = compute(data as any);
+    const slug = QBANK_ID_TO_SLUG[qbankId];
+    if (e.is_active && slug && e.effective_access.includes(slug)) return;
+  }
+  if (await isUserAdmin(supabase, userId)) return;
   if (!data) throw new Error("ACCESS_DENIED: no entitlement");
   const e = compute(data as any);
   const slug = QBANK_ID_TO_SLUG[qbankId];
   if (!e.is_active) throw new Error("ACCESS_DENIED: trial_expired");
-  if (!slug || !e.effective_access.includes(slug))
-    throw new Error(`ACCESS_DENIED: no_access_to_${slug ?? qbankId}`);
+  throw new Error(`ACCESS_DENIED: no_access_to_${slug ?? qbankId}`);
 }
 
 /**
@@ -112,8 +127,11 @@ export async function assertAnyQbankAccess(
     .select("plan,trial_started_at,trial_ends_at,paid_until,qbank_access")
     .eq("user_id", userId)
     .maybeSingle();
+  if (data) {
+    const e = compute(data as any);
+    if (e.is_active && e.effective_access.length > 0) return;
+  }
+  if (await isUserAdmin(supabase, userId)) return;
   if (!data) throw new Error("ACCESS_DENIED: no entitlement");
-  const e = compute(data as any);
-  if (!e.is_active || e.effective_access.length === 0)
-    throw new Error("ACCESS_DENIED: trial_expired");
+  throw new Error("ACCESS_DENIED: trial_expired");
 }

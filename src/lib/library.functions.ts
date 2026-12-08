@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { internalError } from "./errors";
+import { assertAnyQbankAccess, assertQbankAccess } from "./entitlements.functions";
 
 const qb = () => z.number().int().positive().default(2);
 
@@ -29,6 +30,7 @@ export const getLibraryToc = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ qbankId: qb() }).parse(d))
   .handler(async ({ context }) => {
+    await assertAnyQbankAccess(context.supabase, context.userId);
     const now = Date.now();
     if (tocCache && tocCache.expiresAt > now) {
       return tocCache.rows;
@@ -87,6 +89,7 @@ export const getLibraryDoc = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.number().int() }).parse(d))
   .handler(async ({ data, context }) => {
+    await assertAnyQbankAccess(context.supabase, context.userId);
     const now = Date.now();
     const hit = docCache.get(data.id);
     if (hit && hit.expiresAt > now) {
@@ -155,6 +158,7 @@ export const getRelatedLibraryQuestions = createServerFn({ method: "GET" })
     z.object({ title: z.string().min(1), qbankId: z.number().int().positive() }).parse(d),
   )
   .handler(async ({ data, context }) => {
+    await assertQbankAccess(context.supabase, context.userId, data.qbankId);
     const cleanTitle = data.title.trim();
     const cacheKey = `${data.qbankId}:${cleanTitle.toLowerCase()}`;
     const now = Date.now();

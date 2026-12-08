@@ -21,6 +21,7 @@ export const listFlashcards = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     let q = supabase.from("flashcards").select(CARD_COLS).eq("user_id", userId).order("created_at", { ascending: false }).limit(2000);
     if (data.qbankId) q = q.eq("qbank_id", data.qbankId);
+    if (data.questionId) q = q.eq("question_id", data.questionId);
     if (data.deckId) q = q.eq("deck_id", data.deckId);
     const { data: rows, error } = await q;
     if (error) throw internalError(error);

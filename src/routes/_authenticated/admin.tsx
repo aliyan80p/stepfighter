@@ -83,7 +83,22 @@ function AdminDashboard() {
   }, [adminQ.isSuccess, isAdmin, navigate]);
 
   if (adminQ.isLoading) return <div className="p-8 text-muted-foreground text-sm">Checking access…</div>;
-  if (adminQ.isSuccess && !isAdmin) {
+  if (adminQ.isError) {
+    return (
+      <div className="p-8 max-w-md space-y-3">
+        <div className="flex items-center gap-2 text-destructive font-semibold">
+          <ShieldAlert className="h-5 w-5" /> Failed to verify admin access
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {(adminQ.error as Error)?.message || "Please check your connection and try again."}
+        </p>
+        <Button size="sm" variant="outline" onClick={() => adminQ.refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+  if (!isAdmin) {
     return (
       <div className="p-8 max-w-md">
         <div className="flex items-center gap-2 text-destructive font-semibold mb-2">

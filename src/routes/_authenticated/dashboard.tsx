@@ -42,7 +42,7 @@ function Dashboard() {
     ? (DASH_TABS.find((t) => t.id === dashTab)?.sources ?? ["main"])
     : ["main"];
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["dashboard", qbankId, activeSources.join(",")],
     queryFn: () => fn({ data: { qbankId, sources: activeSources } }),
     placeholderData: (prev) => prev,
@@ -248,7 +248,13 @@ function Dashboard() {
         </div>
 
         {/* Top KPI Row */}
-        {isLoading || !data ? (
+        {error && !data ? (
+          <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-center space-y-3">
+            <div className="text-sm font-semibold text-destructive">Failed to load dashboard stats</div>
+            <div className="text-xs text-muted-foreground">{(error as Error)?.message || "Please check your connection and try again."}</div>
+            <Button size="sm" variant="outline" onClick={() => refetch()}>Retry</Button>
+          </div>
+        ) : isLoading || !data ? (
           <DashboardSkeleton />
         ) : (
           <>

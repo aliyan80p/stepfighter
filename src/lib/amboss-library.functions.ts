@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { internalError } from "./errors";
+import { assertAnyQbankAccess } from "./entitlements.functions";
 
 /**
  * Amboss medical library. The contents list and a short text index live in the
@@ -17,6 +18,7 @@ let tocCache: { rows: AmbossNode[]; expiresAt: number } | null = null;
 export const getAmbossToc = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    await assertAnyQbankAccess(context.supabase, context.userId);
     const now = Date.now();
     if (tocCache && tocCache.expiresAt > now) return tocCache.rows;
     const page = 1000;
@@ -60,6 +62,7 @@ export const getAmbossDoc = createServerFn({ method: "GET" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
+    await assertAnyQbankAccess(context.supabase, context.userId);
     const key = data.id !== undefined ? `i${data.id}` : `l${data.lc}`;
     const now = Date.now();
     const hit = docCache.get(key);

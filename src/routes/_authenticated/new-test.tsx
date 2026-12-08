@@ -578,7 +578,7 @@ function NewTest() {
       liveQbankOptions.filter((q) =>
         courseIds.some((cid) => q.qbankId === COURSES.find((c) => c.id === cid)?.qbankId),
       ),
-    [courseIds],
+    [courseIds, liveQbankOptions],
   );
 
   const availableQbankGroups = useMemo(
@@ -1039,7 +1039,7 @@ function NewTest() {
                 onToggle={(id) => setSubjectIds((v) => v.includes(id as number) ? v.filter((x) => x !== id) : [...v, id as number])}
                 search={subjectSearch}
                 onSearch={setSubjectSearch}
-                selectAll={() => setSubjectIds((data?.subjects ?? []).map((s) => s.id))}
+                selectAll={() => setSubjectIds(subjectItems.filter((s) => (s.count ?? 0) > 0).map((s) => s.id))}
                 clearAll={() => setSubjectIds([])}
                 columns={3}
                 scrollable={subjectItems.filter((s) => (s.count ?? 0) > 0).length > 15}
@@ -1052,7 +1052,7 @@ function NewTest() {
                 onToggle={(id) => setSystemIds((v) => v.includes(id as number) ? v.filter((x) => x !== id) : [...v, id as number])}
                 search={systemSearch}
                 onSearch={setSystemSearch}
-                selectAll={() => setSystemIds(filteredSystems.map((s) => s.id))}
+                selectAll={() => setSystemIds(filteredSystems.filter((s) => (s.count ?? 0) > 0).map((s) => s.id))}
                 clearAll={() => setSystemIds([])}
                 columns={3}
               />
