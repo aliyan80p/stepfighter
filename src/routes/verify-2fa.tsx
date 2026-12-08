@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate, redirect } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
+import { isSessionMfaVerified } from "@/lib/mfa-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -26,11 +27,10 @@ export const Route = createFileRoute("/verify-2fa")({
     // flashing the verification prompt and auto-redirecting a couple seconds later.
     const { data: prof } = await supabase
       .from("profiles")
-      .select("mfa_verified_until")
+      .select("mfa_verified_until, mfa_verified_session_id")
       .eq("id", user.id)
       .maybeSingle();
-    const until = prof?.mfa_verified_until ? new Date(prof.mfa_verified_until).getTime() : 0;
-    if (until > Date.now()) {
+    if (isSessionMfaVerified(prof, data.session?.access_token)) {
       throw redirect({ to: "/dashboard" });
     }
     return { initialMaskedEmail: user.email ? maskEmailClient(user.email) : null };

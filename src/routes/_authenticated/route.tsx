@@ -43,6 +43,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { isCurrentUserAdmin } from "@/lib/admin.functions";
 import { clearMfaVerification } from "@/lib/mfa.functions";
+import { getSessionIdFromToken, isSessionMfaVerified } from "@/lib/mfa-client";
 import { getMyEntitlement, QBANK_ID_TO_SLUG } from "@/lib/entitlements.functions";
 import { QBANKS, useActiveQbankId, setActiveQbankId } from "@/lib/active-qbank";
 import { PageLoader } from "@/components/loader";
@@ -133,7 +134,7 @@ const groups: Group[] = [
 ];
 
 const AUTH_CACHE_TTL_MS = 3 * 60 * 1000;
-let cachedAuth: { user: any; mfaUntil: number; fetchedAt: number } | null = null;
+let cachedAuth: { user: any; sessionId: string; mfaUntil: number; fetchedAt: number } | null = null;
 let authListenerBound = false;
 
 function ensureAuthCacheListener() {
@@ -151,25 +152,34 @@ export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async () => {
     ensureAuthCacheListener();
     const now = Date.now();
-    if (cachedAuth && now - cachedAuth.fetchedAt < AUTH_CACHE_TTL_MS && cachedAuth.mfaUntil > now) {
+    const { data: sessData } = await supabase.auth.getSession();
+    const accessToken = sessData.session?.access_token ?? "";
+    const currentSid = getSessionIdFromToken(accessToken);
+    if (
+      cachedAuth &&
+      now - cachedAuth.fetchedAt < AUTH_CACHE_TTL_MS &&
+      cachedAuth.mfaUntil > now &&
+      currentSid &&
+      cachedAuth.sessionId === currentSid
+    ) {
       return { user: cachedAuth.user };
     }
     const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) {
+    if (error || !data.user || !currentSid) {
       cachedAuth = null;
       throw redirect({ to: "/auth" });
     }
     const { data: prof } = await supabase
       .from("profiles")
-      .select("mfa_verified_until")
+      .select("mfa_verified_until, mfa_verified_session_id")
       .eq("id", data.user.id)
       .maybeSingle();
-    const until = prof?.mfa_verified_until ? new Date(prof.mfa_verified_until).getTime() : 0;
-    if (until <= now) {
+    if (!isSessionMfaVerified(prof, accessToken)) {
       cachedAuth = null;
       throw redirect({ to: "/verify-2fa" });
     }
-    cachedAuth = { user: data.user, mfaUntil: until, fetchedAt: now };
+    const until = prof?.mfa_verified_until ? new Date(prof.mfa_verified_until).getTime() : 0;
+    cachedAuth = { user: data.user, sessionId: currentSid, mfaUntil: until, fetchedAt: now };
     return { user: data.user };
   },
   component: AuthedLayout,

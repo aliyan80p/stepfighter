@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate, Link, redirect } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { isSessionMfaVerified } from "@/lib/mfa-client";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,11 +16,10 @@ export const Route = createFileRoute("/auth")({
     if (!data.session) return;
     const { data: prof } = await supabase
       .from("profiles")
-      .select("mfa_verified_until")
+      .select("mfa_verified_until, mfa_verified_session_id")
       .eq("id", data.session.user.id)
       .maybeSingle();
-    const until = prof?.mfa_verified_until ? new Date(prof.mfa_verified_until).getTime() : 0;
-    throw redirect({ to: until > Date.now() ? "/dashboard" : "/verify-2fa" });
+    throw redirect({ to: isSessionMfaVerified(prof, data.session.access_token) ? "/dashboard" : "/verify-2fa" });
   },
   head: () => ({
     meta: [
@@ -72,17 +72,8 @@ function AuthPage() {
       });
       if (error) throw error;
 
-      let mfaVerified = false;
-      if (data.user) {
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select("mfa_verified_until")
-          .eq("id", data.user.id)
-          .maybeSingle();
-        const until = prof?.mfa_verified_until ? new Date(prof.mfa_verified_until).getTime() : 0;
-        mfaVerified = until > Date.now();
-      }
-      navigate({ to: mfaVerified ? "/dashboard" : "/verify-2fa" });
+      // Every new password sign-in creates a fresh session_id that requires email 2FA
+      navigate({ to: "/verify-2fa" });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
       setFormError(msg);

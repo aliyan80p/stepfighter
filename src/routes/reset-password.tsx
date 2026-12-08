@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { isSessionMfaVerified } from "@/lib/mfa-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -195,13 +196,15 @@ function ResetPasswordPage() {
 
       let mfaVerified = false;
       if (data.user) {
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select("mfa_verified_until")
-          .eq("id", data.user.id)
-          .maybeSingle();
-        const until = prof?.mfa_verified_until ? new Date(prof.mfa_verified_until).getTime() : 0;
-        mfaVerified = until > Date.now();
+        const [{ data: sessData }, { data: prof }] = await Promise.all([
+          supabase.auth.getSession(),
+          supabase
+            .from("profiles")
+            .select("mfa_verified_until, mfa_verified_session_id")
+            .eq("id", data.user.id)
+            .maybeSingle(),
+        ]);
+        mfaVerified = isSessionMfaVerified(prof, sessData.session?.access_token);
       }
       navigate({ to: mfaVerified ? "/dashboard" : "/verify-2fa" });
 

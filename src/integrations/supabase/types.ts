@@ -600,6 +600,7 @@ export type Database = {
           full_name: string | null
           id: string
           medical_school: string | null
+          mfa_verified_session_id: string | null
           mfa_verified_until: string | null
           selected_qbanks: string[] | null
           target_date: string | null
@@ -612,6 +613,7 @@ export type Database = {
           full_name?: string | null
           id: string
           medical_school?: string | null
+          mfa_verified_session_id?: string | null
           mfa_verified_until?: string | null
           selected_qbanks?: string[] | null
           target_date?: string | null
@@ -624,6 +626,7 @@ export type Database = {
           full_name?: string | null
           id?: string
           medical_school?: string | null
+          mfa_verified_session_id?: string | null
           mfa_verified_until?: string | null
           selected_qbanks?: string[] | null
           target_date?: string | null

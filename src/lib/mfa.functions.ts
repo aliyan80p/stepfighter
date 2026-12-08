@@ -37,17 +37,22 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 
-/** Returns whether the current session already satisfies 2FA. */
+/** Returns whether the current login session already satisfies 2FA. */
 export const getMfaStatus = createServerFn({ method: 'GET' })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    const sessionId =
+      typeof (context.claims as Record<string, unknown> | undefined)?.session_id === 'string'
+        ? String((context.claims as Record<string, unknown>).session_id)
+        : ''
+    if (!sessionId) return { verified: false }
     const { data } = await context.supabase
       .from('profiles')
-      .select('mfa_verified_until')
+      .select('mfa_verified_until, mfa_verified_session_id')
       .eq('id', context.userId)
       .maybeSingle()
     const until = data?.mfa_verified_until ? new Date(data.mfa_verified_until).getTime() : 0
-    return { verified: until > Date.now() }
+    return { verified: until > Date.now() && data?.mfa_verified_session_id === sessionId }
   })
 
 /** Generates a code, stores its hash, and emails it. Rate-limited. */
@@ -165,14 +170,22 @@ export const verifyLoginOtp = createServerFn({ method: 'POST' })
       return { ok: false, error: 'Code already used or expired. Request a new one.' as const, remaining: 0 }
     }
 
+    const sessionId =
+      typeof (context.claims as Record<string, unknown> | undefined)?.session_id === 'string'
+        ? String((context.claims as Record<string, unknown>).session_id)
+        : ''
+    if (!sessionId) {
+      return { ok: false, error: 'Session expired. Please sign in again.' as const, remaining: 0 }
+    }
+
     const verifiedUntilMs = Date.now() + VERIFY_WINDOW_HOURS * 60 * 60 * 1000
     const verifiedUntil = new Date(verifiedUntilMs).toISOString()
     const { error: profErr } = await supabaseAdmin
       .from('profiles')
-      .update({ mfa_verified_until: verifiedUntil })
+      .update({ mfa_verified_until: verifiedUntil, mfa_verified_session_id: sessionId })
       .eq('id', context.userId)
     if (profErr) throw internalError(profErr)
-    setMfaCacheVerified(context.userId, verifiedUntilMs)
+    setMfaCacheVerified(context.userId, verifiedUntilMs, sessionId)
     return { ok: true as const }
   })
 
@@ -184,7 +197,7 @@ export const clearMfaVerification = createServerFn({ method: 'POST' })
     const { supabaseAdmin } = await import('@/integrations/supabase/client.server')
     const { error } = await supabaseAdmin
       .from('profiles')
-      .update({ mfa_verified_until: null })
+      .update({ mfa_verified_until: null, mfa_verified_session_id: null })
       .eq('id', context.userId)
     if (error) throw internalError(error)
     clearMfaCache(context.userId)
