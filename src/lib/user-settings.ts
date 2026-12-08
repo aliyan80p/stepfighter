@@ -151,7 +151,7 @@ export type UserSettings = {
 export const DEFAULT_CUSTOM_THEME: CustomThemeColors = {
   background: "#f4f7fb",
   card: "#ffffff",
-  sidebar: "#1a4b7c",
+  sidebar: "#16243b",
   text: "#142033",
 };
 
@@ -165,9 +165,9 @@ export const APP_THEMES: {
   {
     id: "light",
     label: "Crisp White",
-    description: "Clean clinical white & medical blue",
+    description: "Clean clinical white & cool slate",
     isDark: false,
-    preview: { bg: "#f8fafc", card: "#ffffff", sidebar: "#1a4b7c", text: "#0f172a", border: "#e2e8f0" },
+    preview: { bg: "#f8fafc", card: "#ffffff", sidebar: "#1e293b", text: "#0f172a", border: "#e2e8f0" },
   },
   {
     id: "ocean",
@@ -216,7 +216,7 @@ export const APP_THEMES: {
     label: "Custom Theme",
     description: "Design your own background, card & sidebar",
     isDark: false,
-    preview: { bg: "#f4f7fb", card: "#ffffff", sidebar: "#1a4b7c", text: "#142033", border: "#cbd5e1" },
+    preview: { bg: "#f4f7fb", card: "#ffffff", sidebar: "#16243b", text: "#142033", border: "#cbd5e1" },
   },
 ];
 
@@ -584,25 +584,6 @@ export function applyUserThemeToDocument(settings: UserSettings) {
   root.style.setProperty("--sidebar-primary", accent);
   root.style.setProperty("--sidebar-primary-foreground", accentFg);
   root.style.setProperty("--sidebar-ring", accent);
-  // Dynamically tint sidebar active pills to match the user's chosen accent color
-  // while staying visibly lighter than the sidebar background so white text stays crisp.
-  if (theme !== "high-contrast") {
-    const sidebarIsDark = theme === "custom"
-      ? getReadableForeground(settings.customTheme?.sidebar ?? DEFAULT_CUSTOM_THEME.sidebar) === "#ffffff"
-      : true;
-    root.style.setProperty(
-      "--sidebar-accent",
-      sidebarIsDark
-        ? `color-mix(in srgb, ${accent} 32%, color-mix(in srgb, #ffffff 16%, var(--sidebar)))`
-        : `color-mix(in srgb, ${accent} 13%, var(--sidebar))`,
-    );
-    root.style.setProperty(
-      "--sidebar-accent-foreground",
-      sidebarIsDark
-        ? "#ffffff"
-        : darkenHex(accent, accentFg === "#0f172a" ? 0.45 : 0.78),
-    );
-  }
   root.style.setProperty("--sf-accent", accent);
   root.style.setProperty("--sf-nav-bg", settings.useAccentInQuizNav ? darkenHex(accent, 0.78) : "#1a4b7c");
 
