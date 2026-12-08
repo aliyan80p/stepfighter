@@ -11,15 +11,6 @@ export const SITE = {
 export const waLink = (message: string) =>
   `https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent(message)}`;
 
-export const NAV_LINKS = [
-  { to: "/", label: "Home" },
-  { to: "/features", label: "Features" },
-  { to: "/pricing", label: "Pricing" },
-  { to: "/about", label: "About" },
-  { to: "/faq", label: "FAQ" },
-  { to: "/contact", label: "Contact" },
-] as const;
-
 // Per-course subscription model (USMLE Fighter style — pick the Step you need,
 // or grab the Combo for all three).
 export type Duration = "6mo" | "12mo";
