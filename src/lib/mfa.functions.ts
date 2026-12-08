@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware'
 import { createHash, createHmac, randomInt, timingSafeEqual } from 'crypto'
 import { z } from 'zod'
+import { internalError } from './errors'
 
 // Persistent until sign-out: ~100 years. clearMfaVerification() resets on logout.
 const VERIFY_WINDOW_HOURS = 24 * 365 * 100
@@ -90,7 +91,7 @@ export const requestLoginOtp = createServerFn({ method: 'POST' })
       code_hash: hashCode(context.userId, code),
       expires_at: expiresAt,
     })
-    if (insErr) throw new Error(insErr.message)
+    if (insErr) throw internalError(insErr)
 
     const { sendTemplateEmail } = await import('@/lib/email-templates/send-email')
     const result = await sendTemplateEmail('login-otp', email, {
@@ -168,7 +169,7 @@ export const verifyLoginOtp = createServerFn({ method: 'POST' })
       .from('profiles')
       .update({ mfa_verified_until: verifiedUntil })
       .eq('id', context.userId)
-    if (profErr) throw new Error(profErr.message)
+    if (profErr) throw internalError(profErr)
     return { ok: true as const }
   })
 
@@ -182,7 +183,7 @@ export const clearMfaVerification = createServerFn({ method: 'POST' })
       .from('profiles')
       .update({ mfa_verified_until: null })
       .eq('id', context.userId)
-    if (error) throw new Error(error.message)
+    if (error) throw internalError(error)
     return { ok: true as const }
   })
 

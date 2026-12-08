@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { timingSafeEqual } from 'crypto'
 import { render } from '@react-email/render'
 import { createFileRoute } from '@tanstack/react-router'
 import { TEMPLATES } from '@/lib/email-templates/registry'
@@ -18,10 +19,12 @@ export const Route = createFileRoute("/lovable/email/transactional/preview")({
           )
         }
 
-        // Verify the caller is authorized with LOVABLE_API_KEY
+        // Verify the caller is authorized with LOVABLE_API_KEY (constant-time)
         const authHeader = request.headers.get('Authorization')
-        const token = authHeader?.replace(/^Bearer\s+/i, '')
-        if (token !== apiKey) {
+        const token = authHeader?.replace(/^Bearer\s+/i, '') ?? ''
+        const aBuf = Buffer.from(token)
+        const bBuf = Buffer.from(apiKey)
+        if (aBuf.length !== bBuf.length || !timingSafeEqual(aBuf, bBuf)) {
           return Response.json({ error: 'Unauthorized' }, { status: 401 })
         }
 

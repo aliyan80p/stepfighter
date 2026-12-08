@@ -174,7 +174,7 @@ function rangeResponse(data: Buffer, contentType: string, range: string | null):
   const headers = new Headers();
   headers.set("Content-Type", contentType);
   headers.set("Accept-Ranges", "bytes");
-  headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  headers.set("Cache-Control", "private, max-age=3600");
   headers.set("Content-Disposition", "inline");
   const bodyFrom = (chunk: Uint8Array): ArrayBuffer => {
     const copy = new Uint8Array(chunk.byteLength);
@@ -210,7 +210,7 @@ function upstreamMediaResponse(res: Response, fallbackContentType: string): Resp
       : upstreamType;
   headers.set("Content-Type", resolvedType);
   headers.set("Accept-Ranges", res.headers.get("accept-ranges") || "bytes");
-  headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  headers.set("Cache-Control", "private, max-age=3600");
   headers.set("Content-Disposition", "inline");
   const contentLength = res.headers.get("content-length");
   const contentRange = res.headers.get("content-range");
@@ -599,7 +599,7 @@ export const Route = createFileRoute("/api/media/$")({
             plainUrlCache.set(cacheKey, { url: dbUrl, exp: Date.now() + 1000 * 60 * 60 * 24 * 30 });
             return new Response(null, {
               status: 302,
-              headers: { Location: dbUrl, "Cache-Control": "public, max-age=86400" },
+              headers: { Location: dbUrl, "Cache-Control": "private, max-age=3600" },
             });
           }
         }
@@ -611,7 +611,7 @@ export const Route = createFileRoute("/api/media/$")({
             void persistPlainUrl(qbankId, name, signed.url, signed.expiresAt, supaUrl, srk);
             return new Response(null, {
               status: 302,
-              headers: { Location: signed.url, "Cache-Control": "public, max-age=86400" },
+              headers: { Location: signed.url, "Cache-Control": "private, max-age=3600" },
             });
           }
         }

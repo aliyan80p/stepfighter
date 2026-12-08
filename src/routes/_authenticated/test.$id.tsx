@@ -861,13 +861,25 @@ function TestRunnerInner({ id }: { id: string }) {
   const savedHighlights = useMemo<Record<string, string>>(() => {
     if (!question) return {};
     const cloud = (data as any)?.highlightsByQ?.[question.id] as Record<string, string> | undefined;
+    let chosen: Record<string, string> = cloud ?? {};
     try {
       const raw = localStorage.getItem(`qbank-hl-${question.id}`);
       const local = raw ? JSON.parse(raw) : {};
       const localObj = local && typeof local === "object" ? local : {};
       // Prefer local if present, else restore from Supabase cloud backup
-      return Object.keys(localObj).length > 0 ? localObj : (cloud ?? {});
-    } catch { return cloud ?? {}; }
+      if (Object.keys(localObj).length > 0) chosen = localObj;
+    } catch { chosen = cloud ?? {}; }
+    // Sanitize cached highlight HTML to strip any scripts/event handlers while preserving <mark class="qbank-hl">
+    const clean: Record<string, string> = {};
+    for (const [k, v] of Object.entries(chosen)) {
+      if (typeof v !== "string") continue;
+      clean[k] = v
+        .replace(/<\s*(script|iframe|object|embed|form|meta|link|base)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+        .replace(/<\s*(script|iframe|object|embed|meta|link|base)\b[^>]*\/?>/gi, "")
+        .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+        .replace(/\b(href|src)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, '$1="#"');
+    }
+    return clean;
   }, [question?.id, submitted, (data as any)?.highlightsByQ]);
 
   // Click-to-open exhibit modal for any image in the question/explanation.

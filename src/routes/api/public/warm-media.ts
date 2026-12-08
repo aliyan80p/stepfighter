@@ -1,5 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { timingSafeEqual } from "crypto";
 import { contentTypeFromBytes, decryptImdMedia } from "@/lib/imd-media-crypto";
+
+function safeSecretEqual(a: string, b: string | undefined): boolean {
+  if (!a || !b) return false;
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 
 const PLAIN_BUCKET = "qbank-media-plain";
 const ENC_BUCKET = "qbank-media";
@@ -136,7 +144,7 @@ export const Route = createFileRoute("/api/public/warm-media")({
         const supaUrl = process.env.SUPABASE_URL!;
         const srk = process.env.SUPABASE_SERVICE_ROLE_KEY!;
         const provided = request.headers.get("x-warm-secret") ?? "";
-        let ok = provided !== "" && provided === process.env.WARM_MEDIA_SECRET;
+        let ok = safeSecretEqual(provided, process.env.WARM_MEDIA_SECRET);
         if (!ok && provided) {
           // Fall back to DB-stored secret (used by pg_cron)
           try {
@@ -146,7 +154,7 @@ export const Route = createFileRoute("/api/public/warm-media")({
             );
             if (r.ok) {
               const rows = (await r.json()) as Array<{ value: string }>;
-              if (rows[0]?.value && rows[0].value === provided) ok = true;
+              if (safeSecretEqual(provided, rows[0]?.value)) ok = true;
             }
           } catch {}
         }
@@ -157,9 +165,12 @@ export const Route = createFileRoute("/api/public/warm-media")({
         if (!qbankId || !(qbankId in SLUGS)) {
           return new Response("qbank_id required (1|2|3)", { status: 400 });
         }
-        const limit = Math.min(Number(url.searchParams.get("limit") ?? "40"), 200);
-        const offset = Number(url.searchParams.get("offset") ?? "0");
-        const concurrency = Math.min(Number(url.searchParams.get("concurrency") ?? "8"), 24);
+        const rawLimit = Number(url.searchParams.get("limit") ?? "40");
+        const rawOffset = Number(url.searchParams.get("offset") ?? "0");
+        const rawConc = Number(url.searchParams.get("concurrency") ?? "8");
+        const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 40;
+        const offset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0;
+        const concurrency = Number.isFinite(rawConc) ? Math.min(Math.max(Math.trunc(rawConc), 1), 24) : 8;
         const prefix = SLUGS[qbankId];
 
         // Load existing storage names for this qbank prefix

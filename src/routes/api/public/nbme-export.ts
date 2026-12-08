@@ -1,5 +1,13 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { createClient } from '@supabase/supabase-js'
+import { timingSafeEqual } from 'crypto'
+
+function safeTokenEqual(a: string | null, b: string | undefined): boolean {
+  if (!a || !b) return false
+  const x = Buffer.from(a)
+  const y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
+}
 
 /**
  * Admin-only export of NBME question content.
@@ -18,9 +26,9 @@ export const Route = createFileRoute('/api/public/nbme-export')({
     handlers: {
       GET: async ({ request }) => {
         const url = new URL(request.url)
-        const token = url.searchParams.get('token')
+        const token = request.headers.get('x-export-token') ?? url.searchParams.get('token')
         const expected = process.env.NBME_EXPORT_TOKEN
-        if (!expected || token !== expected) {
+        if (!safeTokenEqual(token, expected)) {
           return new Response('unauthorized', { status: 401 })
         }
 
