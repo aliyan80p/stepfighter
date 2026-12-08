@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate, redirect } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
-import { consumePendingOtpRequest, isSessionMfaVerified } from "@/lib/mfa-client";
+import { consumePendingOtpRequest, isSessionMfaVerified, markJustVerifiedMfa } from "@/lib/mfa-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -115,6 +115,10 @@ function Verify2FA() {
     try {
       const r = await verifyFn({ data: { code: clean } });
       if (r.ok) {
+        const { data: sessData } = await supabase.auth.getSession();
+        if (sessData.session) {
+          markJustVerifiedMfa(sessData.session.user, sessData.session.access_token);
+        }
         navigate({ to: "/dashboard", replace: true });
       } else {
         const msg = r.error + (r.remaining ? ` ${r.remaining} attempt(s) left.` : "");
@@ -213,9 +217,7 @@ function Verify2FA() {
               />
               <Button type="submit" className="w-full" disabled={loading || code.length !== 6}>
                 {loading ? (
-                  <span className="inline-flex items-center gap-2">
-                    <LoaderCircle className="h-4 w-4 animate-spin" /> Verifying…
-                  </span>
+                  <LoaderCircle className="h-4 w-4 animate-spin" />
                 ) : (
                   "Verify & continue"
                 )}

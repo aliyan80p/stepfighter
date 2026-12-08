@@ -43,7 +43,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { isCurrentUserAdmin } from "@/lib/admin.functions";
 import { clearMfaVerification } from "@/lib/mfa.functions";
-import { getSessionIdFromToken, isSessionMfaVerified } from "@/lib/mfa-client";
+import { clearJustVerifiedMfa, getJustVerifiedMfa, getSessionIdFromToken, isSessionMfaVerified } from "@/lib/mfa-client";
 import { getMyEntitlement, QBANK_ID_TO_SLUG } from "@/lib/entitlements.functions";
 import { QBANKS, useActiveQbankId, setActiveQbankId } from "@/lib/active-qbank";
 import { PageLoader } from "@/components/loader";
@@ -143,6 +143,7 @@ function ensureAuthCacheListener() {
   supabase.auth.onAuthStateChange((event) => {
     if (event === "SIGNED_OUT" || event === "USER_UPDATED" || event === "SIGNED_IN") {
       cachedAuth = null;
+      clearJustVerifiedMfa();
     }
   });
 }
@@ -163,6 +164,11 @@ export const Route = createFileRoute("/_authenticated")({
       cachedAuth.sessionId === currentSid
     ) {
       return { user: cachedAuth.user };
+    }
+    const justUser = getJustVerifiedMfa(currentSid);
+    if (justUser && currentSid) {
+      cachedAuth = { user: justUser, sessionId: currentSid, mfaUntil: now + AUTH_CACHE_TTL_MS, fetchedAt: now };
+      return { user: justUser };
     }
     const { data, error } = await supabase.auth.getUser();
     if (error || !data.user || !currentSid) {

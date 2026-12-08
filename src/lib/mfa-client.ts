@@ -45,3 +45,25 @@ export function consumePendingOtpRequest(): Promise<{ sent: boolean; maskedEmail
   pendingOtpPromise = null;
   return p;
 }
+
+/** Short-lived in-memory marker set right after verifyLoginOtp() succeeds so _authenticated/route.tsx opens /dashboard in 0ms without 2 extra round-trips. */
+let justVerifiedMfa: { sessionId: string; user: any; at: number } | null = null;
+
+export function markJustVerifiedMfa(user: any, accessToken: string | null | undefined) {
+  const sessionId = getSessionIdFromToken(accessToken);
+  if (!sessionId || !user) return;
+  justVerifiedMfa = { sessionId, user, at: Date.now() };
+}
+
+export function getJustVerifiedMfa(sessionId: string): any | null {
+  if (!justVerifiedMfa || !sessionId) return null;
+  if (justVerifiedMfa.sessionId !== sessionId || Date.now() - justVerifiedMfa.at > 60_000) {
+    justVerifiedMfa = null;
+    return null;
+  }
+  return justVerifiedMfa.user;
+}
+
+export function clearJustVerifiedMfa() {
+  justVerifiedMfa = null;
+}
