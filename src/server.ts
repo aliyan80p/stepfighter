@@ -82,7 +82,29 @@ async function serveStaticAsset(request: Request, env: unknown): Promise<Respons
   if (pathname === "/" || pathname.startsWith("/api/")) return undefined;
   try {
     const response = await assets.fetch(request);
-    if (response.status === 404) return undefined;
+    if (response.status === 404) {
+      // Never fall through to SSR HTML for missing hashed JS/CSS chunks — returning
+      // HTML for a module script breaks Vite's chunk loader and causes MIME errors.
+      if (pathname.startsWith("/assets/")) {
+        return new Response("Asset not found", {
+          status: 404,
+          headers: {
+            "content-type": "text/plain; charset=utf-8",
+            "cache-control": "no-store",
+          },
+        });
+      }
+      return undefined;
+    }
+    if (pathname.startsWith("/assets/") && response.status === 200) {
+      const headers = new Headers(response.headers);
+      headers.set("cache-control", "public, max-age=31536000, immutable");
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    }
     return response;
   } catch {
     return undefined;

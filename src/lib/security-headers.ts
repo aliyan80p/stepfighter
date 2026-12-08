@@ -58,6 +58,11 @@ export function withSecurityHeaders(response: Response, request: Request): Respo
   const type = headers.get("content-type") ?? "";
   if (type.includes("text/html")) {
     headers.set("Content-Security-Policy", csp());
+    // Never cache HTML documents at browser or Cloudflare edge so every page
+    // load always references the current deploy's hashed JS/CSS chunks.
+    if (!headers.has("Cache-Control")) {
+      headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
+    }
   }
 
   return new Response(response.body, {

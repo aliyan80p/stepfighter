@@ -204,7 +204,14 @@ function RootComponent() {
       e.preventDefault();
       tryAutoReloadOnce();
     };
+    const onUnhandledRejection = (e: PromiseRejectionEvent) => {
+      if (isStaleChunkError(e.reason)) {
+        e.preventDefault();
+        tryAutoReloadOnce();
+      }
+    };
     window.addEventListener("vite:preloadError", onPreloadError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
     // Register the media cache SW so refreshing a question doesn't refetch
     // images/videos/audio that were already downloaded on a prior view.
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
@@ -212,6 +219,7 @@ function RootComponent() {
     }
     return () => {
       window.removeEventListener("vite:preloadError", onPreloadError);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
       sub.subscription.unsubscribe();
     };
   }, [router, queryClient]);
