@@ -28,6 +28,7 @@ import {
   QUIZ_THEME_OPTIONS,
   TUTOR_INTERFACE_STYLES,
   ACCENT_PRESETS,
+  SIDEBAR_COLOR_PRESETS,
   FONT_FAMILIES,
   getFontStack,
   resolveQuizTheme,
@@ -203,6 +204,125 @@ function SettingsPage() {
                     key={preset.id}
                     type="button"
                     onClick={() => set({ accentColor: preset.hex })}
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                      active
+                        ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary"
+                        : "border-border bg-card text-muted-foreground hover:bg-muted"
+                    }`}
+                  >
+                    <span
+                      className="h-3.5 w-3.5 rounded-full border border-black/15 shrink-0"
+                      style={{ background: preset.hex }}
+                    />
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-border space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-sm">Sidebar Color</div>
+                <div className="text-xs text-muted-foreground">Customize the left navigation sidebar background independently of your theme.</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-xs text-muted-foreground" htmlFor="custom-sidebar-picker">
+                  Custom:
+                </label>
+                <input
+                  id="custom-sidebar-picker"
+                  type="color"
+                  value={s.sidebarColor || "#1a4b7c"}
+                  onChange={(e) => set({ sidebarColor: e.target.value })}
+                  className="h-8 w-10 rounded-md border border-border cursor-pointer bg-transparent p-0.5"
+                />
+                {s.sidebarColor && (
+                  <button
+                    type="button"
+                    onClick={() => set({ sidebarColor: "" })}
+                    className="text-xs text-muted-foreground hover:text-foreground underline"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {SIDEBAR_COLOR_PRESETS.map((preset) => {
+                const active = (s.sidebarColor || "").toLowerCase() === preset.hex.toLowerCase();
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => set({ sidebarColor: preset.hex })}
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                      active
+                        ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary"
+                        : "border-border bg-card text-muted-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {preset.hex && (
+                      <span
+                        className="h-3.5 w-3.5 rounded-full border border-black/20 shrink-0"
+                        style={{ background: preset.hex }}
+                      />
+                    )}
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-border space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-sm">Dashboard Donut &amp; Percentage Color</div>
+                <div className="text-xs text-muted-foreground">Customize the QBank Usage ring &amp; donut percentage color on your dashboard.</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-xs text-muted-foreground" htmlFor="custom-donut-picker">
+                  Custom:
+                </label>
+                <input
+                  id="custom-donut-picker"
+                  type="color"
+                  value={s.donutColor || "#2563eb"}
+                  onChange={(e) => set({ donutColor: e.target.value })}
+                  className="h-8 w-10 rounded-md border border-border cursor-pointer bg-transparent p-0.5"
+                />
+                {s.donutColor && (
+                  <button
+                    type="button"
+                    onClick={() => set({ donutColor: "" })}
+                    className="text-xs text-muted-foreground hover:text-foreground underline"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => set({ donutColor: "" })}
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                  !s.donutColor
+                    ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary"
+                    : "border-border bg-card text-muted-foreground hover:bg-muted"
+                }`}
+              >
+                Default
+              </button>
+              {ACCENT_PRESETS.map((preset) => {
+                const active = (s.donutColor || "").toLowerCase() === preset.hex.toLowerCase();
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => set({ donutColor: preset.hex })}
                     className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
                       active
                         ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary"

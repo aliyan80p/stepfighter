@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { getDashboardStats } from "@/lib/qbank.functions";
 import { useActiveQbankId, QBANKS } from "@/lib/active-qbank";
+import { useHydratedSettings } from "@/lib/user-settings";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { DashboardSkeleton } from "@/components/loader";
@@ -27,6 +28,8 @@ const DASH_TAB_KEY = "sf:dash:source:v1";
 
 function Dashboard() {
   const qc = useQueryClient();
+  const userSettings = useHydratedSettings();
+  const customDonut = userSettings.donutColor || "";
   const fn = useServerFn(getDashboardStats);
   const qbankId = useActiveQbankId();
   const activeBank = QBANKS.find((q) => q.id === qbankId);
@@ -277,11 +280,11 @@ function Dashboard() {
                     segments={[
                       { value: data.correctAttempts, color: "hsl(142 71% 45%)" },
                       { value: data.incorrectAttempts, color: "hsl(0 84% 60%)" },
-                      { value: data.unused, color: "hsl(217 91% 60%)" },
+                      { value: data.unused, color: customDonut || "hsl(217 91% 60%)" },
                     ]}
                     center={
                       <div className="text-center">
-                        <div className="text-2xl font-bold tabular-nums">{data.usedPct}%</div>
+                        <div className="text-2xl font-bold tabular-nums" style={customDonut ? { color: customDonut } : undefined}>{data.usedPct}%</div>
                         <div className="text-[10px] text-muted-foreground uppercase">Used</div>
                       </div>
                     }
@@ -307,7 +310,7 @@ function Dashboard() {
                     ]}
                     center={
                       <div className="text-center">
-                        <div className="text-2xl font-bold tabular-nums">{data.correctPct}%</div>
+                        <div className="text-2xl font-bold tabular-nums" style={customDonut ? { color: customDonut } : undefined}>{data.correctPct}%</div>
                         <div className="text-[10px] text-muted-foreground uppercase">Correct</div>
                       </div>
                     }

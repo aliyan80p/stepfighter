@@ -85,6 +85,8 @@ export type UserSettings = {
   appTheme: AppTheme;
   customTheme: CustomThemeColors;
   accentColor: string;
+  sidebarColor: string; // "" = use theme default
+  donutColor: string;   // "" = use default donut colors
   useAccentInQuizNav: boolean;
   uiRadius: UiRadius;
   imagesAutoZoom: boolean;
@@ -237,6 +239,16 @@ export const QUIZ_THEME_OPTIONS: {
   { id: "custom", label: "Custom", swatchBg: "conic-gradient(#38bdf8, #a855f7, #f472b6, #facc15, #38bdf8)", swatchBorder: "#94a3b8" },
 ];
 
+export const SIDEBAR_COLOR_PRESETS: { id: string; label: string; hex: string }[] = [
+  { id: "default", label: "Theme Default", hex: "" },
+  { id: "medical-blue", label: "Medical Blue", hex: "#1a4b7c" },
+  { id: "navy", label: "Deep Navy", hex: "#16243b" },
+  { id: "slate", label: "Midnight Slate", hex: "#0f172a" },
+  { id: "emerald", label: "Deep Emerald", hex: "#133329" },
+  { id: "charcoal", label: "Warm Charcoal", hex: "#1f242d" },
+  { id: "white", label: "Crisp White", hex: "#ffffff" },
+];
+
 export const ACCENT_PRESETS: { id: string; label: string; hex: string }[] = [
   { id: "usmle-navy", label: "USMLE Navy", hex: "#1a4b7c" },
   { id: "royal-blue", label: "Royal Blue", hex: "#2563eb" },
@@ -351,6 +363,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   appTheme: "light",
   customTheme: { ...DEFAULT_CUSTOM_THEME },
   accentColor: "#2563eb",
+  sidebarColor: "",
+  donutColor: "",
   useAccentInQuizNav: true,
   uiRadius: "rounded",
   imagesAutoZoom: false,
@@ -587,6 +601,26 @@ export function applyUserThemeToDocument(settings: UserSettings) {
   root.style.setProperty("--sf-accent", accent);
   root.style.setProperty("--sf-nav-bg", settings.useAccentInQuizNav ? darkenHex(accent, 0.78) : "#1a4b7c");
 
+  // Optional user-customized sidebar background color (overrides built-in theme sidebar)
+  const customSidebar = settings.sidebarColor && parseHexRgb(settings.sidebarColor) ? settings.sidebarColor : "";
+  if (customSidebar && theme !== "high-contrast") {
+    const sbFg = getReadableForeground(customSidebar);
+    const sbIsDark = sbFg === "#ffffff";
+    root.style.setProperty("--sidebar", customSidebar);
+    root.style.setProperty("--sidebar-foreground", sbIsDark ? "#f8fafc" : "#0f172a");
+    root.style.setProperty(
+      "--sidebar-accent",
+      sbIsDark
+        ? `color-mix(in srgb, ${accent} 30%, color-mix(in srgb, #ffffff 16%, ${customSidebar}))`
+        : `color-mix(in srgb, ${accent} 13%, ${customSidebar})`,
+    );
+    root.style.setProperty(
+      "--sidebar-accent-foreground",
+      sbIsDark ? "#ffffff" : darkenHex(accent, accentFg === "#0f172a" ? 0.45 : 0.78),
+    );
+    root.style.setProperty("--sidebar-border", sbIsDark ? "rgba(255, 255, 255, 0.14)" : "rgba(15, 23, 42, 0.12)");
+  }
+
   const radius = UI_RADIUS_VALUE[settings.uiRadius] ?? UI_RADIUS_VALUE.rounded;
   root.style.setProperty("--radius", radius);
 
@@ -720,6 +754,8 @@ export function resetAppearanceSettings() {
     appTheme: DEFAULT_SETTINGS.appTheme,
     customTheme: { ...DEFAULT_CUSTOM_THEME },
     accentColor: DEFAULT_SETTINGS.accentColor,
+    sidebarColor: DEFAULT_SETTINGS.sidebarColor,
+    donutColor: DEFAULT_SETTINGS.donutColor,
     useAccentInQuizNav: DEFAULT_SETTINGS.useAccentInQuizNav,
     uiRadius: DEFAULT_SETTINGS.uiRadius,
     defaultTheme: DEFAULT_SETTINGS.defaultTheme,
