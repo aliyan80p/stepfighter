@@ -289,7 +289,7 @@ function SettingsPage() {
                 <input
                   id="custom-donut-picker"
                   type="color"
-                  value={s.donutColor || "#2563eb"}
+                  value={s.donutColor || "#1a4b7c"}
                   onChange={(e) => set({ donutColor: e.target.value })}
                   className="h-8 w-10 rounded-md border border-border cursor-pointer bg-transparent p-0.5"
                 />

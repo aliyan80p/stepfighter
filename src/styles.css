@@ -69,8 +69,8 @@
   --card-foreground: oklch(0.2 0.03 250);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.2 0.03 250);
-  --primary: oklch(0.62 0.19 260);
-  --primary-foreground: oklch(0.99 0.003 250);
+  --primary: #1a4b7c;
+  --primary-foreground: #ffffff;
   --secondary: oklch(0.96 0.01 250);
   --secondary-foreground: oklch(0.25 0.03 250);
   --muted: oklch(0.96 0.008 250);
@@ -81,7 +81,7 @@
   --destructive-foreground: oklch(0.99 0.003 250);
   --border: oklch(0.9 0.01 250);
   --input: oklch(0.92 0.01 250);
-  --ring: oklch(0.62 0.19 260);
+  --ring: #1a4b7c;
   --chart-1: oklch(0.62 0.19 260);
   --chart-2: oklch(0.7 0.17 160);
   --chart-3: oklch(0.78 0.15 85);
@@ -89,19 +89,19 @@
   --chart-5: oklch(0.65 0.22 25);
   --sidebar: oklch(0.24 0.04 255);
   --sidebar-foreground: oklch(0.95 0.01 250);
-  --sidebar-primary: oklch(0.55 0.2 260);
-  --sidebar-primary-foreground: oklch(0.99 0.003 250);
+  --sidebar-primary: #1a4b7c;
+  --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: oklch(0.32 0.06 260);
   --sidebar-accent-foreground: oklch(0.98 0.01 250);
 
 
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.62 0.19 260);
+  --sidebar-ring: #1a4b7c;
   --sf-font-app: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --sf-font-reading: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --sf-line-height: 1.65;
   --sf-strike-color: #ef4444;
-  --sf-accent: #2563eb;
+  --sf-accent: #1a4b7c;
   --sf-nav-bg: #1a4b7c;
 }
 

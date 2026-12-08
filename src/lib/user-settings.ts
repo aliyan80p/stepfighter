@@ -362,7 +362,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   darkMode: false,
   appTheme: "light",
   customTheme: { ...DEFAULT_CUSTOM_THEME },
-  accentColor: "#2563eb",
+  accentColor: "#1a4b7c",
   sidebarColor: "",
   donutColor: "",
   useAccentInQuizNav: true,
