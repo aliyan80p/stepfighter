@@ -335,7 +335,7 @@ function AuthedLayout() {
             </div>
             <div className="leading-tight">
               <span className="font-bold tracking-tight block text-sm">Medical QBank</span>
-              <span className="text-[10px] text-sidebar-foreground/60 font-medium">Medical QBank</span>
+              <span className="text-[10px] text-sidebar-foreground/60 font-medium">USMLE Prep</span>
             </div>
           </Link>
           <div className="flex items-center gap-1">
@@ -517,9 +517,9 @@ function AuthedLayout() {
             </button>
             <Link to="/dashboard" className="flex items-center gap-2 min-w-0">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground font-bold text-xs">
-                SF
+                MQ
               </div>
-              <span className="font-semibold truncate">QBank</span>
+              <span className="font-semibold truncate">Medical QBank</span>
             </Link>
           </div>
         )}

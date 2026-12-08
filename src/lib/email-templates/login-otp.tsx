@@ -11,13 +11,13 @@ interface Props {
 const Email = ({ code, minutes = 10 }: Props) => (
   <Html lang="en" dir="ltr">
     <Head />
-    <Preview>Your StepFighter sign-in code is {code}</Preview>
+    <Preview>Your Medical QBank sign-in code is {code}</Preview>
     <Body style={main}>
       <Container style={container}>
         <BrandHeader />
         <Heading style={h1}>Your sign-in code</Heading>
         <Text style={text}>
-          Use this code to finish signing in to StepFighter. It expires in {minutes} minutes.
+          Use this code to finish signing in to Medical QBank. It expires in {minutes} minutes.
         </Text>
         <div style={codeBox}>{code}</div>
         <Text style={footer}>
@@ -30,7 +30,7 @@ const Email = ({ code, minutes = 10 }: Props) => (
 
 export const template = {
   component: Email,
-  subject: (d: Record<string, any>) => `Your StepFighter sign-in code: ${d.code}`,
+  subject: (d: Record<string, any>) => `Your Medical QBank sign-in code: ${d.code}`,
   displayName: 'Login 2FA Code',
   previewData: { code: '482913', minutes: 10 },
 } satisfies TemplateEntry

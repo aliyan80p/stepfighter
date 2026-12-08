@@ -437,7 +437,7 @@ export function BackupSettingsTab() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `stepfighter-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `medical-qbank-backup-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();

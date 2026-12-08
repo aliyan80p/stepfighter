@@ -10,12 +10,12 @@ export const BrandHeader = () => (
   <Section style={wrap}>
     <Img
       src={LOGO_URL}
-      alt="StepFighter"
+      alt="Medical QBank"
       width="56"
       height="56"
       style={img}
     />
-    <Text style={name}>StepFighter</Text>
+    <Text style={name}>Medical QBank</Text>
   </Section>
 )
 

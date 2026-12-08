@@ -20,7 +20,7 @@ function Terms() {
       <article className="max-w-3xl mx-auto px-4 py-16 prose prose-lg prose-slate prose-headings:text-[#0d2b4e] prose-headings:font-bold prose-h2:text-2xl prose-h2:mt-10 prose-h2:mb-3 prose-h2:border-b prose-h2:border-slate-200 prose-h2:pb-2 prose-p:text-[17px] prose-p:leading-relaxed prose-li:text-[17px] prose-a:text-[#0d2b4e] prose-a:underline">
         <h1 className="!text-4xl font-bold text-[#0d2b4e] !mb-2">Terms of Service</h1>
         <p className="text-sm text-slate-500">Last updated: {new Date().toLocaleDateString()}</p>
-        <p>This page is maintained by the Medical QBank team to describe the terms governing use of the Medical QBank platform (the "Service") at stepfighter.app.</p>
+        <p>This page is maintained by the Medical QBank team to describe the terms governing use of the Medical QBank platform (the "Service").</p>
 
         <h2>1. Acceptance of Terms</h2>
         <p>By creating an account or using the Service, you agree to these Terms. If you do not agree, do not use the Service.</p>
