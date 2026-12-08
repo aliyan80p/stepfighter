@@ -277,7 +277,7 @@ function Dashboard() {
                     segments={[
                       { value: data.correctAttempts, color: "#10b981" },
                       { value: data.incorrectAttempts, color: "#f43f5e" },
-                      { value: data.unused, color: "#6366f1" },
+                      { value: data.unused, color: "var(--primary)" },
                     ]}
                     center={
                       <div className="text-center">
@@ -351,7 +351,7 @@ function Dashboard() {
 }
 
 const TONES: Record<string, { bg: string; text: string; pill: string }> = {
-  blue:   { bg: "bg-indigo-500/12 dark:bg-indigo-500/20",   text: "text-indigo-600 dark:text-indigo-300",   pill: "bg-indigo-500/12 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 ring-1 ring-indigo-500/15" },
+  blue:   { bg: "bg-primary/12",                            text: "text-primary",                           pill: "bg-primary/12 text-primary ring-1 ring-primary/20" },
   green:  { bg: "bg-emerald-500/12 dark:bg-emerald-500/20", text: "text-emerald-600 dark:text-emerald-300", pill: "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 ring-1 ring-emerald-500/15" },
   amber:  { bg: "bg-amber-500/12 dark:bg-amber-500/20",     text: "text-amber-600 dark:text-amber-300",     pill: "bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 ring-1 ring-amber-500/15" },
   violet: { bg: "bg-violet-500/12 dark:bg-violet-500/20",   text: "text-violet-600 dark:text-violet-300",   pill: "bg-violet-500/12 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300 ring-1 ring-violet-500/15" },
