@@ -374,6 +374,14 @@ mark.qbank-hl {
   transition: background-color 150ms ease, color 150ms ease;
 }
 mark.qbank-hl * { color: inherit !important; }
+/* Defensive guard: hide any legacy <mark> accidentally inserted as a direct child of a table/tr/tbody so it never generates a phantom table cell */
+.qbank-html table > mark.qbank-hl,
+.qbank-html tbody > mark.qbank-hl,
+.qbank-html thead > mark.qbank-hl,
+.qbank-html tfoot > mark.qbank-hl,
+.qbank-html tr > mark.qbank-hl {
+  display: none !important;
+}
 /* Fallback for legacy saved marks without inline --hl-color */
 mark.qbank-hl[data-color="#ffeb3b"] { --hl-color: #ffeb3b; }
 mark.qbank-hl[data-color="#4ade80"] { --hl-color: #4ade80; }

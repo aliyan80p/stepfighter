@@ -10,6 +10,19 @@
 const MARK_TAG = "MARK";
 const MARK_CLASS = "qbank-hl";
 const SKIP_SELECTOR = "img,video,audio,svg,canvas,iframe,.qbank-inline-media-wrap";
+// Structural containers where inserting an inline <mark> child creates anonymous
+// table cells/rows or breaks list layout (e.g., whitespace text nodes between </td> and <td>).
+const STRUCTURAL_PARENT_TAGS = new Set([
+  "TABLE",
+  "THEAD",
+  "TBODY",
+  "TFOOT",
+  "TR",
+  "COLGROUP",
+  "UL",
+  "OL",
+  "DL",
+]);
 
 function isSkippable(node: Node): boolean {
   if (node.nodeType !== Node.ELEMENT_NODE) return false;
@@ -216,6 +229,11 @@ export function highlightRange(
   }
 
   for (const s of slices.reverse()) {
+    const parentTag = s.node.parentElement?.tagName;
+    if (parentTag && STRUCTURAL_PARENT_TAGS.has(parentTag)) continue;
+    const selectedText = s.node.data.slice(s.localStart, s.localEnd);
+    // Never wrap pure-whitespace nodes (e.g., indentation/newlines between elements or table cells)
+    if (!/\S/.test(selectedText)) continue;
     const middle = sliceTextNode(s.node, s.localStart, s.localEnd);
     const mark = document.createElement("mark");
     mark.className = MARK_CLASS;
