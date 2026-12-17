@@ -483,6 +483,26 @@ function TestRunnerInner({ id }: { id: string }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [struck, setStruck] = useState<Set<number>>(new Set());
   const [submitted, setSubmitted] = useState(false);
+  // Track questions selected in Exam mode (without clicking Submit in Tutor mode)
+  // so switching Exam -> Tutor keeps the option selected without spoiling the answer.
+  const examOnlyQidsRef = useRef<Set<number>>(
+    (() => {
+      if (typeof window === "undefined") return new Set<number>();
+      try {
+        const raw = window.sessionStorage.getItem(`examOnlyQids:${id}`);
+        const arr = raw ? JSON.parse(raw) : [];
+        return new Set<number>(Array.isArray(arr) ? arr.filter((n) => typeof n === "number") : []);
+      } catch {
+        return new Set<number>();
+      }
+    })(),
+  );
+  const tutorSubmittedQidsRef = useRef<Set<number>>(new Set());
+  const persistExamOnlyQids = () => {
+    try {
+      window.sessionStorage.setItem(`examOnlyQids:${id}`, JSON.stringify(Array.from(examOnlyQidsRef.current)));
+    } catch {}
+  };
   const [startedAt, setStartedAt] = useState(Date.now());
   // Frozen seconds captured at submit — used for the "Time Taken" display so it
   // never falls back to 0 if the query cache is briefly missing time_seconds.
@@ -741,7 +761,8 @@ function TestRunnerInner({ id }: { id: string }) {
 
   useEffect(() => {
     setSelected(priorAttempt?.selected_answer ?? null);
-    setSubmitted(!!priorAttempt);
+    const isUnrevealedExam = question?.id != null && examOnlyQidsRef.current.has(question.id);
+    setSubmitted(!!priorAttempt && !(tutorMode && isUnrevealedExam));
     // Persist per-question start time so refresh doesn't reset the timer
     let start = Date.now();
     const qid = question?.id;
@@ -793,6 +814,17 @@ function TestRunnerInner({ id }: { id: string }) {
   }, [userSettings.stopTimerOnBlur, timedMode, isReview, id]);
 
   const handleToggleTutor = (next: boolean) => {
+    if (next && !tutorMode && question?.id != null) {
+      // Switching Exam -> Tutor: if this question was only answered/selected in Exam mode
+      // (never explicitly submitted in Tutor mode), keep the choice selected but do NOT reveal yet.
+      if ((submitted || !!priorAttempt) && !tutorSubmittedQidsRef.current.has(question.id)) {
+        examOnlyQidsRef.current.add(question.id);
+        persistExamOnlyQids();
+        setSubmitted(false);
+      }
+    } else if (!next && tutorMode && priorAttempt) {
+      setSubmitted(true);
+    }
     setTutorMode(next);
     try { window.localStorage.setItem(`test:${id}:tutorMode`, next ? "1" : "0"); } catch {}
   };
@@ -1013,6 +1045,9 @@ function TestRunnerInner({ id }: { id: string }) {
   const submit = async () => {
     if (!question) return;
     const secs = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+    examOnlyQidsRef.current.delete(question.id);
+    persistExamOnlyQids();
+    tutorSubmittedQidsRef.current.add(question.id);
     setSubmitted(true);
     setSubmittedSecs(secs);
     try { window.localStorage.removeItem(`qStartedAt:${id}:${question.id}`); } catch {}
@@ -1031,6 +1066,8 @@ function TestRunnerInner({ id }: { id: string }) {
     if (!question || isReview || tutorMode) return;
     const secs = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
     const isCorrect = question.correct_answer === choiceIdx;
+    examOnlyQidsRef.current.add(question.id);
+    persistExamOnlyQids();
     setSubmitted(true);
     setSubmittedSecs(secs);
     optimisticAttempt(question.id, choiceIdx, secs, isCorrect);
@@ -1165,6 +1202,7 @@ function TestRunnerInner({ id }: { id: string }) {
     }
     try {
       window.sessionStorage.setItem(`sf:test-done:${id}`, "1");
+      window.sessionStorage.removeItem(`examOnlyQids:${id}`);
       window.localStorage.removeItem(`test:${id}:idx`);
       window.localStorage.removeItem(`test:${id}:tutorMode`);
       window.localStorage.removeItem(`test:${id}:timedMode`);
