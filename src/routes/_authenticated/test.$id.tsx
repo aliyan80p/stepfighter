@@ -1,4 +1,4 @@
-import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useRef, useLayoutEffect, useMemo } from "react";
@@ -439,10 +439,12 @@ function ToggleSwitch({
 
 function TestRunner() {
   const { id } = Route.useParams();
-  return <TestRunnerInner key={id} id={id} />;
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr });
+  const initialOmittedOnly = new URLSearchParams(searchStr).get("omittedOnly") === "1";
+  return <TestRunnerInner key={`${id}:${initialOmittedOnly ? "omitted" : "normal"}`} id={id} initialOmittedOnly={initialOmittedOnly} />;
 }
 
-function TestRunnerInner({ id }: { id: string }) {
+function TestRunnerInner({ id, initialOmittedOnly }: { id: string; initialOmittedOnly: boolean }) {
   const testId = Number(id);
   const nav = useNavigate();
   const getFn = useServerFn(getTest);
@@ -453,10 +455,7 @@ function TestRunnerInner({ id }: { id: string }) {
   const saveHlFn = useServerFn(saveQuestionHighlights);
   const setMistakeFn = useServerFn(setAttemptMistakeReason);
   const [mistakeReasonsByQ, setMistakeReasonsByQ] = useState<Record<number, MistakeReason | null>>({});
-  const [omittedOnly, setOmittedOnly] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    return new URLSearchParams(window.location.search).get("omittedOnly") === "1";
-  });
+  const [omittedOnly, setOmittedOnly] = useState<boolean>(initialOmittedOnly);
   const [timeUpModal, setTimeUpModal] = useState<{ omittedCount: number } | null>(null);
   const qc = useQueryClient();
 
@@ -476,6 +475,7 @@ function TestRunnerInner({ id }: { id: string }) {
 
 
   const [idx, setIdx] = useState(() => {
+    if (initialOmittedOnly) return 0;
     if (typeof window === "undefined") return 0;
     const qp = new URLSearchParams(window.location.search).get("q");
     if (qp != null) {
@@ -558,7 +558,7 @@ function TestRunnerInner({ id }: { id: string }) {
       return raw ? JSON.parse(raw) : null;
     } catch { return null; }
   });
-  const [tutorMode, setTutorMode] = useState(true);
+  const [tutorMode, setTutorMode] = useState(!initialOmittedOnly);
   const [exhibitSrc, setExhibitSrc] = useState<string | null>(null);
   const [exhibitZoom, setExhibitZoom] = useState(1);
   const [mediaModalIndex, setMediaModalIndex] = useState<number | null>(null);
@@ -687,7 +687,9 @@ function TestRunnerInner({ id }: { id: string }) {
     });
   }, [data?.questions, data?.attemptsByQ, omittedOnly]);
 
-  const question = activeQuestions[idx];
+  const total = activeQuestions.length;
+  const safeIdx = total > 0 ? Math.min(Math.max(0, idx), total - 1) : 0;
+  const question = activeQuestions[safeIdx];
   const mediaToken = useMediaToken(data?.qbankId);
   const allMediaItems = getQuestionMedia(question, data?.qbankId ?? 1)
     .map((item) => ({ ...item, url: withMediaToken(item.url, mediaToken) }));
@@ -706,7 +708,6 @@ function TestRunnerInner({ id }: { id: string }) {
   const tutorIface: TutorInterfaceStyle = userSettings.tutorInterface === "nbme-fred" ? "nbme-fred" : "uworld";
   const isWebFred = isSelfAssessment || tutorIface === "nbme-fred";
   const isUworldUI = !isWebFred;
-  const total = activeQuestions.length;
 
   const effectiveTheme: ResolvedQuizTheme = isSelfAssessment && !saThemeOverride ? "light" : theme;
   const baseThemeStyles = getQuizPalette(effectiveTheme, userSettings.customTheme);
@@ -1136,11 +1137,15 @@ function TestRunnerInner({ id }: { id: string }) {
         req.catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit")),
       );
     }
-    if (idx === total - 1) {
-      const ok = await confirmEndBlock();
-      if (ok) await finish();
+    if (safeIdx === total - 1) {
+      if (omittedOnly) {
+        await finish({ force: true });
+      } else {
+        const ok = await confirmEndBlock();
+        if (ok) await finish();
+      }
     } else {
-      goToQuestion(idx + 1);
+      goToQuestion(safeIdx + 1);
     }
   };
 
@@ -1428,7 +1433,7 @@ function TestRunnerInner({ id }: { id: string }) {
   const resolvedCorrectVal = correctPos >= 0 ? answers[correctPos].answer_index : correctAnswerValue;
   const selectedPos = selected != null ? answers.findIndex((a) => a.answer_index === selected) : -1;
   const answered = submitted || selected != null;
-  const showAnswers = isReview || (submitted && tutorMode);
+  const showAnswers = !omittedOnly && (isReview || (submitted && tutorMode));
   const isBookmarked = data.bookmarkedIds.has(question.id);
   const isCorrect = answered && selected === resolvedCorrectVal;
   const correctLetter = correctPos >= 0 ? String.fromCharCode(65 + correctPos) : "";
