@@ -62,6 +62,16 @@ import { attachMediaAnchorHandlers } from "@/lib/media-anchors";
 import { Loader } from "@/components/loader";
 
 export const Route = createFileRoute("/_authenticated/test/$id")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    q: search.q != null ? String(search.q) : undefined,
+    omittedOnly:
+      search.omittedOnly === "1" ||
+      search.omittedOnly === 1 ||
+      search.omittedOnly === true ||
+      search.omittedOnly === '"1"'
+        ? "1"
+        : undefined,
+  }),
   component: TestRunner,
 });
 
@@ -439,8 +449,10 @@ function ToggleSwitch({
 
 function TestRunner() {
   const { id } = Route.useParams();
+  const search = Route.useSearch();
   const searchStr = useRouterState({ select: (s) => s.location.searchStr });
-  const initialOmittedOnly = new URLSearchParams(searchStr).get("omittedOnly") === "1";
+  const rawParam = new URLSearchParams(searchStr).get("omittedOnly")?.replace(/^"|"$/g, "");
+  const initialOmittedOnly = search.omittedOnly === "1" || rawParam === "1";
   return <TestRunnerInner key={`${id}:${initialOmittedOnly ? "omitted" : "normal"}`} id={id} initialOmittedOnly={initialOmittedOnly} />;
 }
 
