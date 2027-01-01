@@ -1073,16 +1073,14 @@ export const getAssessmentReport = createServerFn({ method: "GET" })
     // User's attempts on these questions (chronological)
     const { data: attempts } = await supabase
       .from("attempts")
-      .select("question_id,is_correct,selected_answer,mistake_reason,created_at")
+      .select("question_id,is_correct,selected_answer,time_seconds,created_at")
       .eq("user_id", userId).eq("qbank_id", data.qbankId)
       .in("question_id", qids)
       .order("created_at", { ascending: true })
       .limit(100000);
     const rows = attempts ?? [];
 
-    const isOvertime = (r: any) =>
-      typeof r?.mistake_reason === "string" &&
-      (r.mistake_reason === "overtime_solved" || r.mistake_reason.startsWith("overtime_solved:"));
+    const isOvertime = (r: any) => typeof r?.time_seconds === "number" && r.time_seconds < 0;
 
     // Latest attempt per question -> adjusted score (includes overtime-solved omitted Qs)
     // AND official timed score (excludes overtime-solved Qs, counting them as omitted).

@@ -58,15 +58,14 @@ function TestResults() {
     return data.questions.map((q, idx) => {
       const a = data.attemptsByQ[q.id];
       const status: Status = !a || a.selected_answer == null ? "omitted" : a.is_correct ? "correct" : "wrong";
-      const rawReason = String((a as any)?.mistake_reason ?? "");
-      const isOvertime = rawReason === "overtime_solved" || rawReason.startsWith("overtime_solved:");
+      const isOvertime = typeof (a as any)?.time_seconds === "number" && (a as any).time_seconds < 0;
       // Real peer accuracy from Supabase `questions.corr_taken / ppl_taken`
       // (skip NBME/CMS placeholder rows where ppl_taken=100 and corr_taken<=1)
       const ppl = Number((q as any).ppl_taken ?? 0);
       const corr = Number((q as any).corr_taken ?? 0);
       const isPlaceholder = ppl === 100 && corr <= 1;
       const others = !isPlaceholder && ppl > 0 ? Math.round((corr / ppl) * 1000) / 10 : null;
-      const time = (a as any)?.time_seconds ?? 0;
+      const time = Math.abs((a as any)?.time_seconds ?? 0);
       const qDashMatch = (q.title ?? "").trim().match(/^Question\s*-\s*(\d+)$/i);
       const displayId = qDashMatch ? Number(qDashMatch[1]) : q.id;
       const topic = qDashMatch ? "—" : (q.title?.trim() || "—");

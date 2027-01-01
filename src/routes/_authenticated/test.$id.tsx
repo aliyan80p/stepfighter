@@ -687,8 +687,7 @@ function TestRunnerInner({ id, initialOmittedOnly }: { id: string; initialOmitte
   }, []);
 
   const isOvertimeAttempt = (att: any) =>
-    typeof att?.mistake_reason === "string" &&
-    (att.mistake_reason === "overtime_solved" || att.mistake_reason.startsWith("overtime_solved:"));
+    typeof att?.time_seconds === "number" && att.time_seconds < 0;
 
   const activeQuestions = useMemo(() => {
     if (!data?.questions) return [];
@@ -806,7 +805,7 @@ function TestRunnerInner({ id, initialOmittedOnly }: { id: string; initialOmitte
       else window.localStorage.setItem(key, String(start));
     }
     setStartedAt(start);
-    setSubmittedSecs(typeof (priorAttempt as any)?.time_seconds === "number" ? (priorAttempt as any).time_seconds : null);
+    setSubmittedSecs(typeof (priorAttempt as any)?.time_seconds === "number" ? Math.abs((priorAttempt as any).time_seconds) : null);
   }, [idx, question?.id, priorAttempt?.selected_answer, id]);
 
   // Initialize / persist timedBase whenever timedMode turns on without one.
@@ -1085,8 +1084,7 @@ function TestRunnerInner({ id, initialOmittedOnly }: { id: string; initialOmitte
             question_id: questionId,
             selected_answer: selectedIndex,
             is_correct: isCorrect,
-            time_seconds: secs,
-            ...(isOvertime ? { mistake_reason: "overtime_solved" } : {}),
+            time_seconds: isOvertime ? -Math.max(1, Math.round(Math.abs(secs))) : secs,
           },
         },
       };
@@ -2601,7 +2599,7 @@ function TestRunnerInner({ id, initialOmittedOnly }: { id: string; initialOmitte
                   <div className="leading-tight">
                     <div className="text-xs font-bold tabular-nums">{(() => {
                       const t = (priorAttempt as any)?.time_seconds;
-                      const s = typeof t === "number" ? t : (submittedSecs ?? Math.max(0, Math.round((Date.now() - startedAt) / 1000)));
+                      const s = typeof t === "number" ? Math.abs(t) : (submittedSecs ?? Math.max(0, Math.round((Date.now() - startedAt) / 1000)));
                       return s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${String(s).padStart(2, "0")} secs`;
                     })()}</div>
                     <div className="text-[11px] opacity-65">Time Spent</div>

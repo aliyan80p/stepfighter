@@ -939,16 +939,16 @@ export const toggleBookmark = createServerFn({ method: "POST" })
 
 export type MistakeReason = "knowledge_gap" | "misread" | "second_guessed" | "time_pressure";
 
-const OVERTIME_PREFIX = "overtime_solved";
-function isOvertimeReason(reason: string | null | undefined): boolean {
-  return typeof reason === "string" && (reason === OVERTIME_PREFIX || reason.startsWith(`${OVERTIME_PREFIX}:`));
+function isOvertimeAttemptRow(row: { time_seconds?: number | null } | null | undefined): boolean {
+  return typeof row?.time_seconds === "number" && row.time_seconds < 0;
 }
 
 /**
  * Submit an answer for an omitted question AFTER a timed block was auto-submitted.
  * Preserves the original `tests.right_count` / `tests.wrong_count` (Official Timed Score)
- * and tags the attempt with `overtime_solved` so both Official Timed Score and
- * Untimed Adjusted Score can be displayed side-by-side.
+ * and stores negative `time_seconds` (< 0) as the overtime marker so both Official Timed
+ * Score and Untimed Adjusted Score can be displayed side-by-side without colliding with
+ * `mistake_reason`'s CHECK constraint.
  */
 export const submitOmittedAnswer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -982,12 +982,12 @@ export const submitOmittedAnswer = createServerFn({ method: "POST" })
     // Ensure we NEVER overwrite a question that was already answered during the timed block
     const { data: existingRows } = await supabase
       .from("attempts")
-      .select("id,selected_answer,mistake_reason")
+      .select("id,selected_answer,time_seconds")
       .eq("user_id", userId)
       .eq("test_id", data.testId)
       .eq("question_id", data.questionId);
     const hasTimedAnswer = (existingRows ?? []).some(
-      (r: any) => r.selected_answer != null && !isOvertimeReason(r.mistake_reason),
+      (r: any) => r.selected_answer != null && !isOvertimeAttemptRow(r),
     );
     if (hasTimedAnswer) {
       throw new Error("This question was already answered during the timed block.");
@@ -1001,6 +1001,7 @@ export const submitOmittedAnswer = createServerFn({ method: "POST" })
     if (!q) throw new Error("Question not found");
 
     const isCorrect = q.correct_answer === data.selectedIndex;
+    const overtimeSecs = -Math.max(1, Math.round(Math.abs(data.timeSeconds ?? 1)));
     const { error: insErr } = await supabase.from("attempts").insert({
       user_id: userId,
       test_id: data.testId,
@@ -1008,10 +1009,9 @@ export const submitOmittedAnswer = createServerFn({ method: "POST" })
       qbank_id: qbankId,
       selected_answer: data.selectedIndex,
       is_correct: isCorrect,
-      time_seconds: data.timeSeconds,
-      mistake_reason: OVERTIME_PREFIX,
+      time_seconds: overtimeSecs,
     });
-    if (insErr) throw new Error("Failed to save omitted answer.");
+    if (insErr) throw new Error(`Failed to save omitted answer: ${insErr.message}`);
     // Intentionally do NOT modify tests.right_count / tests.wrong_count so the Official Timed Score stays intact.
     return { ok: true, isCorrect };
   });
@@ -1029,7 +1029,7 @@ export const setAttemptMistakeReason = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const { data: existing, error: selErr } = await supabase
       .from("attempts")
-      .select("id,mistake_reason")
+      .select("id")
       .eq("user_id", userId)
       .eq("test_id", data.testId)
       .eq("question_id", data.questionId)
@@ -1038,13 +1038,9 @@ export const setAttemptMistakeReason = createServerFn({ method: "POST" })
       .maybeSingle();
     if (selErr) throw selErr;
     if (existing?.id) {
-      const wasOvertime = isOvertimeReason((existing as any).mistake_reason);
-      const nextReason = wasOvertime
-        ? (data.reason ? `${OVERTIME_PREFIX}:${data.reason}` : OVERTIME_PREFIX)
-        : data.reason;
       const { error } = await supabase
         .from("attempts")
-        .update({ mistake_reason: nextReason })
+        .update({ mistake_reason: data.reason })
         .eq("id", existing.id)
         .eq("user_id", userId);
       if (error) throw error;
@@ -1361,10 +1357,10 @@ export const listAssessmentBlocks = createServerFn({ method: "GET" })
     if (doneTestIds.length > 0) {
       const { data: otRows } = await supabase
         .from("attempts")
-        .select("test_id,is_correct,selected_answer,mistake_reason")
+        .select("test_id,is_correct,selected_answer,time_seconds")
         .eq("user_id", userId)
         .in("test_id", doneTestIds)
-        .like("mistake_reason", `${OVERTIME_PREFIX}%`);
+        .lt("time_seconds", 0);
       for (const r of otRows ?? []) {
         if (r.selected_answer == null || r.test_id == null) continue;
         const cur = overtimeByTest.get(r.test_id) ?? { solved: 0, right: 0 };
