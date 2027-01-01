@@ -702,7 +702,7 @@ function TestRunnerInner({ id, initialOmittedOnly }: { id: string; initialOmitte
     (() => {
       try { return window.sessionStorage.getItem(`sf:test-done:${id}`) === "1"; } catch { return false; }
     })();
-  const isReview = !omittedOnly && (!!data?.test.done || locallyFinished);
+  const isReview = !omittedOnly && !timeUpModal && (!!data?.test.done || locallyFinished);
   const isSelfAssessment = !isReview && /\bBlock #\d+$/i.test(String((data?.test as { name?: string | null } | undefined)?.name ?? ""));
   const isExamUI = isSelfAssessment;
   const tutorIface: TutorInterfaceStyle = userSettings.tutorInterface === "nbme-fred" ? "nbme-fred" : "uworld";
@@ -1260,6 +1260,18 @@ function TestRunnerInner({ id, initialOmittedOnly }: { id: string; initialOmitte
       return;
     }
 
+    // Check BEFORE updating local query cache to done:true so isReview never flashes ✓/✕ behind the modal
+    const latestData = data ? ((qc.getQueryData(["test", testId]) as typeof data | undefined) ?? data) : null;
+    const timeoutOmittedCount =
+      opts?.fromTimeout && latestData
+        ? latestData.questions.filter(
+            (q) => !latestData.attemptsByQ[q.id] || latestData.attemptsByQ[q.id].selected_answer == null,
+          ).length
+        : 0;
+    if (timeoutOmittedCount > 0) {
+      setTimeUpModal({ omittedCount: timeoutOmittedCount });
+    }
+
     if (data) {
       const finishedData = {
         ...data,
@@ -1269,7 +1281,9 @@ function TestRunnerInner({ id, initialOmittedOnly }: { id: string; initialOmitte
       qc.setQueryData(["test", testId], finishedData);
     }
     try {
-      window.sessionStorage.setItem(`sf:test-done:${id}`, "1");
+      if (timeoutOmittedCount === 0) {
+        window.sessionStorage.setItem(`sf:test-done:${id}`, "1");
+      }
       window.sessionStorage.removeItem(`examOnlyQids:${id}`);
       window.localStorage.removeItem(`test:${id}:idx`);
       window.localStorage.removeItem(`test:${id}:tutorMode`);
@@ -1284,16 +1298,9 @@ function TestRunnerInner({ id, initialOmittedOnly }: { id: string; initialOmitte
     qc.invalidateQueries({ queryKey: ["filters"] });
     qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
 
-    // If time expired with omitted questions, offer to solve them untimed (zero spoilers) before showing any score/answers
-    if (opts?.fromTimeout && data) {
-      const latestData = (qc.getQueryData(["test", testId]) as typeof data | undefined) ?? data;
-      const omittedCount = latestData.questions.filter(
-        (q) => !latestData.attemptsByQ[q.id] || latestData.attemptsByQ[q.id].selected_answer == null,
-      ).length;
-      if (omittedCount > 0) {
-        setTimeUpModal({ omittedCount });
-        return;
-      }
+    // If time expired with omitted questions, stay on the zero-spoiler modal until the user chooses
+    if (timeoutOmittedCount > 0) {
+      return;
     }
 
     if (isFullReportHiddenBlock()) {
@@ -3128,6 +3135,7 @@ function TestRunnerInner({ id, initialOmittedOnly }: { id: string; initialOmitte
               <button
                 type="button"
                 onClick={() => {
+                  try { window.sessionStorage.setItem(`sf:test-done:${id}`, "1"); } catch {}
                   setTimeUpModal(null);
                   if (isFullReportHiddenBlock()) {
                     toast.success("Block submitted! Complete all blocks to unlock your Full Assessment Report.");
