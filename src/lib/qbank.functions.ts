@@ -55,7 +55,7 @@ export const getDashboardStats = createServerFn({ method: "GET" })
       for (let from = 0; ; from += PAGE) {
         const { data: batch, error } = await supabase
           .from("attempts")
-          .select("is_correct,question_id,selected_answer,created_at")
+          .select("is_correct,question_id,selected_answer,created_at,test_id")
           .eq("user_id", userId)
           .eq("qbank_id", qbankId)
           .order("created_at", { ascending: true })
@@ -88,7 +88,7 @@ export const getDashboardStats = createServerFn({ method: "GET" })
 
     const testsQ = supabase
       .from("tests")
-      .select(sources ? "id,done,name,question_ids" : "id,done")
+      .select("id,done,name,question_ids")
       .eq("user_id", userId)
       .eq("qbank_id", qbankId);
     const profileQ = supabase
@@ -121,11 +121,46 @@ export const getDashboardStats = createServerFn({ method: "GET" })
     const totalQ = countRes?.count ?? subjects.reduce((sum, s) => sum + (s.count ?? 0), 0);
 
 
+    // Filter tests by source using actual question_ids intersection (works for "main" UWorld tests too)
+    let testsFiltered = testsRaw ?? [];
+    if (sources && sourceQIdSet) {
+      testsFiltered = testsFiltered.filter((t: any) => {
+        const qids: number[] = Array.isArray(t.question_ids) ? t.question_ids : [];
+        if (qids.length > 0) {
+          return qids.some((id) => sourceQIdSet!.has(id));
+        }
+        const nm: string = t.name ?? "";
+        return sources.some((s) => nm.startsWith(`${s} Block #`) || nm.startsWith(`${s} `));
+      });
+    }
+    const testsCreated = testsFiltered.length;
+    const testsCompleted = testsFiltered.filter((t: any) => t.done).length;
+    const testsSuspended = testsCreated - testsCompleted;
+
+    // Count omitted questions in completed tests that have no row in `attempts` yet,
+    // so "omitted counted as wrong, UWorld-style" is accurate before AND after solving omitted Qs.
+    const attemptedTestQ = new Set<string>();
+    for (const a of allAttempts) {
+      if (a.test_id != null) attemptedTestQ.add(`${a.test_id}:${a.question_id}`);
+    }
+    let implicitOmitted = 0;
+    for (const t of testsFiltered as any[]) {
+      if (!t.done) continue;
+      const qids: number[] = Array.isArray(t.question_ids) ? t.question_ids : [];
+      const seenInTest = new Set<number>();
+      for (const qid of qids) {
+        if (seenInTest.has(qid)) continue;
+        seenInTest.add(qid);
+        if (sourceQIdSet && !sourceQIdSet.has(qid)) continue;
+        if (!attemptedTestQ.has(`${t.id}:${qid}`)) implicitOmitted++;
+      }
+    }
+
     const uniqueDone = new Set((attempts ?? []).map((a) => a.question_id)).size;
     const correct = (attempts ?? []).filter((a) => a.is_correct).length;
     const incorrect = (attempts ?? []).filter((a) => a.is_correct === false && a.selected_answer != null).length;
-    const omitted = (attempts ?? []).filter((a) => a.selected_answer == null).length;
-    const total = (attempts ?? []).length;
+    const omitted = (attempts ?? []).filter((a) => a.selected_answer == null).length + implicitOmitted;
+    const total = (attempts ?? []).length + implicitOmitted;
 
     // Answer changes: for questions attempted more than once, compare each attempt to the previous one
     const perQ = new Map<number, { correct: boolean; answered: boolean }[]>();
@@ -145,22 +180,6 @@ export const getDashboardStats = createServerFn({ method: "GET" })
         else if (!prev.correct && !cur.correct) i2i++;
       }
     }
-
-    // Filter tests by source using actual question_ids intersection (works for "main" UWorld tests too)
-    let testsFiltered = testsRaw ?? [];
-    if (sources && sourceQIdSet) {
-      testsFiltered = testsFiltered.filter((t: any) => {
-        const qids: number[] = Array.isArray(t.question_ids) ? t.question_ids : [];
-        if (qids.length > 0) {
-          return qids.some((id) => sourceQIdSet!.has(id));
-        }
-        const nm: string = t.name ?? "";
-        return sources.some((s) => nm.startsWith(`${s} Block #`) || nm.startsWith(`${s} `));
-      });
-    }
-    const testsCreated = testsFiltered.length;
-    const testsCompleted = testsFiltered.filter((t: any) => t.done).length;
-    const testsSuspended = testsCreated - testsCompleted;
 
     return {
       totalQuestions: totalQ ?? 0,

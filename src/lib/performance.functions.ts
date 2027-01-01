@@ -123,20 +123,66 @@ export const getPerformanceGraphs = createServerFn({ method: "GET" })
       sourceQIdSet = new Set(qs.map((r) => r.id));
     }
 
-    const rawAttempts = await fetchAllAttempts<{
+    const [rawAttempts, { data: completedTests }] = await Promise.all([
+      fetchAllAttempts<{
+        question_id: number;
+        is_correct: boolean | null;
+        selected_answer: number | null;
+        created_at: string;
+        time_seconds: number | null;
+        test_id: number | null;
+      }>(supabase, "question_id,is_correct,selected_answer,created_at,time_seconds,test_id", data.qbankId, {
+        userId,
+        sinceIso: since.toISOString(),
+        orderAsc: true,
+      }),
+      supabase
+        .from("tests")
+        .select("id,question_ids,created_at")
+        .eq("user_id", userId)
+        .eq("qbank_id", data.qbankId)
+        .eq("done", true)
+        .gte("created_at", since.toISOString())
+        .limit(2000),
+    ]);
+
+    // Include omitted questions from completed tests that have no row in `attempts` yet
+    // so subject/system/daily % accurately count omitted as wrong before and after overtime solving.
+    const attemptedTestQ = new Set<string>();
+    for (const a of rawAttempts) {
+      if (a.test_id != null) attemptedTestQ.add(`${a.test_id}:${a.question_id}`);
+    }
+    const implicitOmittedRows: Array<{
       question_id: number;
       is_correct: boolean | null;
       selected_answer: number | null;
       created_at: string;
       time_seconds: number | null;
-    }>(supabase, "question_id,is_correct,selected_answer,created_at,time_seconds", data.qbankId, {
-      userId,
-      sinceIso: since.toISOString(),
-      orderAsc: true,
-    });
+      test_id: number | null;
+    }> = [];
+    for (const t of completedTests ?? []) {
+      const qids = Array.isArray(t.question_ids) ? (t.question_ids as number[]) : [];
+      const seenInTest = new Set<number>();
+      for (const qid of qids) {
+        if (seenInTest.has(qid)) continue;
+        seenInTest.add(qid);
+        if (!attemptedTestQ.has(`${t.id}:${qid}`)) {
+          implicitOmittedRows.push({
+            question_id: qid,
+            is_correct: false,
+            selected_answer: null,
+            created_at: t.created_at as string,
+            time_seconds: null,
+            test_id: Number(t.id),
+          });
+        }
+      }
+    }
+
+    const allAttempts = [...rawAttempts, ...implicitOmittedRows];
     const attempts = sourceQIdSet
-      ? rawAttempts.filter((a) => sourceQIdSet!.has(a.question_id))
-      : rawAttempts;
+      ? allAttempts.filter((a) => sourceQIdSet!.has(a.question_id))
+      : allAttempts;
 
     // question -> subject/system map (chunked in 500s to avoid URI limits)
     const attemptedIds = Array.from(new Set(attempts.map((a) => a.question_id)));
@@ -234,6 +280,7 @@ export const getPerformanceGraphs = createServerFn({ method: "GET" })
     const cumulative: { date: string; answered: number }[] = [];
     const byDate = new Map<string, number[]>();
     for (const a of attempts ?? []) {
+      if (a.selected_answer == null) continue;
       const key = new Date(a.created_at).toISOString().slice(0, 10);
       const arr = byDate.get(key) ?? [];
       arr.push(a.question_id);
