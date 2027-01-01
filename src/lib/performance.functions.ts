@@ -1061,6 +1061,8 @@ export const getAssessmentReport = createServerFn({ method: "GET" })
       return {
         totalQuestions: 0, totalCorrect: 0, totalIncorrect: 0, totalOmitted: 0,
         scorePct: 0, passingPct: 65,
+        timedCorrect: 0, timedIncorrect: 0, timedOmitted: 0, timedScorePct: 0,
+        overtimeSolved: 0, overtimeRight: 0,
         percentile: 0, peerCount: 0,
         chance: "borderline" as const,
         answerChanges: { correctToCorrect: 0, correctToIncorrect: 0, incorrectToCorrect: 0, incorrectToIncorrect: 0 },
@@ -1071,24 +1073,39 @@ export const getAssessmentReport = createServerFn({ method: "GET" })
     // User's attempts on these questions (chronological)
     const { data: attempts } = await supabase
       .from("attempts")
-      .select("question_id,is_correct,selected_answer,created_at")
+      .select("question_id,is_correct,selected_answer,mistake_reason,created_at")
       .eq("user_id", userId).eq("qbank_id", data.qbankId)
       .in("question_id", qids)
       .order("created_at", { ascending: true })
       .limit(100000);
     const rows = attempts ?? [];
 
-    // Latest attempt per question -> correct/incorrect/omitted
+    const isOvertime = (r: any) =>
+      typeof r?.mistake_reason === "string" &&
+      (r.mistake_reason === "overtime_solved" || r.mistake_reason.startsWith("overtime_solved:"));
+
+    // Latest attempt per question -> adjusted score (includes overtime-solved omitted Qs)
+    // AND official timed score (excludes overtime-solved Qs, counting them as omitted).
     const latest = new Map<number, any>();
     for (const a of rows) latest.set(a.question_id, a);
     let correct = 0, incorrect = 0;
+    let timedCorrect = 0, timedIncorrect = 0;
+    let overtimeSolved = 0, overtimeRight = 0;
     for (const a of latest.values()) {
       if (a.selected_answer == null) continue;
       if (a.is_correct) correct++; else incorrect++;
+      if (isOvertime(a)) {
+        overtimeSolved++;
+        if (a.is_correct) overtimeRight++;
+      } else {
+        if (a.is_correct) timedCorrect++; else timedIncorrect++;
+      }
     }
-    const attemptedQuestionCount = Array.from(latest.values()).filter((a) => a.selected_answer != null).length;
+    const attemptedQuestionCount = correct + incorrect;
     const omitted = totalQuestions - attemptedQuestionCount;
+    const timedOmitted = totalQuestions - (timedCorrect + timedIncorrect);
     const scorePct = totalQuestions ? Math.round((correct / totalQuestions) * 100) : 0;
+    const timedScorePct = totalQuestions ? Math.round((timedCorrect / totalQuestions) * 100) : 0;
 
     // Answer changes across chronological attempts per question
     const byQ = new Map<number, any[]>();
@@ -1188,6 +1205,8 @@ export const getAssessmentReport = createServerFn({ method: "GET" })
     return {
       totalQuestions, totalCorrect: correct, totalIncorrect: incorrect, totalOmitted: omitted,
       scorePct, passingPct: 65,
+      timedCorrect, timedIncorrect, timedOmitted, timedScorePct,
+      overtimeSolved, overtimeRight,
       percentile, peerCount: peerScores.length,
       chance,
       answerChanges: { correctToCorrect: cc, correctToIncorrect: ci, incorrectToCorrect: ic, incorrectToIncorrect: ii },
@@ -1589,10 +1608,14 @@ async function computeWeaknessPools(
     st.latestCorrect = isCorrect;
     st.latestTimeSec = t;
     if (tsMs > st.latestAttemptMs) st.latestAttemptMs = tsMs;
-    if (a.mistake_reason && a.mistake_reason in reasonCounts) {
-      st.latestReason = a.mistake_reason;
-      reasonCounts[a.mistake_reason]++;
-      reasonQIds[a.mistake_reason].add(qid);
+    const cleanReason =
+      typeof a.mistake_reason === "string" && a.mistake_reason.startsWith("overtime_solved:")
+        ? a.mistake_reason.slice("overtime_solved:".length)
+        : a.mistake_reason;
+    if (cleanReason && cleanReason in reasonCounts) {
+      st.latestReason = cleanReason;
+      reasonCounts[cleanReason]++;
+      reasonQIds[cleanReason].add(qid);
     }
   }
 

@@ -289,7 +289,10 @@ export function buildBlockMarkdown(
     const qDash = rawTitle.match(/^Question\s*-\s*(\d+)$/i);
     const displayId = qDash ? Number(qDash[1]) : q.id;
     const cleanTopic = qDash ? "" : rawTitle;
-    const mistakeReason = att?.mistake_reason ? (MISTAKE_LABELS[att.mistake_reason] ?? att.mistake_reason) : null;
+    const rawReason = att?.mistake_reason
+      ? String(att.mistake_reason).replace(/^overtime_solved:?/, "")
+      : "";
+    const mistakeReason = rawReason ? (MISTAKE_LABELS[rawReason] ?? rawReason) : null;
 
     return {
       num: idx + 1,

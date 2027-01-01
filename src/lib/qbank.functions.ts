@@ -939,6 +939,83 @@ export const toggleBookmark = createServerFn({ method: "POST" })
 
 export type MistakeReason = "knowledge_gap" | "misread" | "second_guessed" | "time_pressure";
 
+const OVERTIME_PREFIX = "overtime_solved";
+function isOvertimeReason(reason: string | null | undefined): boolean {
+  return typeof reason === "string" && (reason === OVERTIME_PREFIX || reason.startsWith(`${OVERTIME_PREFIX}:`));
+}
+
+/**
+ * Submit an answer for an omitted question AFTER a timed block was auto-submitted.
+ * Preserves the original `tests.right_count` / `tests.wrong_count` (Official Timed Score)
+ * and tags the attempt with `overtime_solved` so both Official Timed Score and
+ * Untimed Adjusted Score can be displayed side-by-side.
+ */
+export const submitOmittedAnswer = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      testId: z.number().int().positive(),
+      questionId: z.number().int().positive(),
+      selectedIndex: z.number().int(),
+      timeSeconds: z.number().optional(),
+    }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: t } = await supabase
+      .from("tests")
+      .select("qbank_id,done,question_ids")
+      .eq("id", data.testId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!t) throw new Error("Test not found.");
+    if (!(t as any).done) {
+      throw new Error("This block is still in progress.");
+    }
+    const qbankId = (t.qbank_id ?? 1) as number;
+    await assertQbankAccess(supabase, userId, qbankId);
+    const testQIds = Array.isArray((t as any).question_ids) ? ((t as any).question_ids as number[]) : [];
+    if (testQIds.length > 0 && !testQIds.includes(data.questionId)) {
+      throw new Error("Question does not belong to this block.");
+    }
+
+    // Ensure we NEVER overwrite a question that was already answered during the timed block
+    const { data: existingRows } = await supabase
+      .from("attempts")
+      .select("id,selected_answer,mistake_reason")
+      .eq("user_id", userId)
+      .eq("test_id", data.testId)
+      .eq("question_id", data.questionId);
+    const hasTimedAnswer = (existingRows ?? []).some(
+      (r: any) => r.selected_answer != null && !isOvertimeReason(r.mistake_reason),
+    );
+    if (hasTimedAnswer) {
+      throw new Error("This question was already answered during the timed block.");
+    }
+
+    const [{ data: q }, { error: delErr }] = await Promise.all([
+      supabase.from("questions").select("correct_answer").eq("qbank_id", qbankId).eq("id", data.questionId).single(),
+      supabase.from("attempts").delete().eq("user_id", userId).eq("test_id", data.testId).eq("question_id", data.questionId),
+    ]);
+    if (delErr) throw new Error("Failed to update omitted answer.");
+    if (!q) throw new Error("Question not found");
+
+    const isCorrect = q.correct_answer === data.selectedIndex;
+    const { error: insErr } = await supabase.from("attempts").insert({
+      user_id: userId,
+      test_id: data.testId,
+      question_id: data.questionId,
+      qbank_id: qbankId,
+      selected_answer: data.selectedIndex,
+      is_correct: isCorrect,
+      time_seconds: data.timeSeconds,
+      mistake_reason: OVERTIME_PREFIX,
+    });
+    if (insErr) throw new Error("Failed to save omitted answer.");
+    // Intentionally do NOT modify tests.right_count / tests.wrong_count so the Official Timed Score stays intact.
+    return { ok: true, isCorrect };
+  });
+
 export const setAttemptMistakeReason = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -952,7 +1029,7 @@ export const setAttemptMistakeReason = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const { data: existing, error: selErr } = await supabase
       .from("attempts")
-      .select("id")
+      .select("id,mistake_reason")
       .eq("user_id", userId)
       .eq("test_id", data.testId)
       .eq("question_id", data.questionId)
@@ -961,9 +1038,13 @@ export const setAttemptMistakeReason = createServerFn({ method: "POST" })
       .maybeSingle();
     if (selErr) throw selErr;
     if (existing?.id) {
+      const wasOvertime = isOvertimeReason((existing as any).mistake_reason);
+      const nextReason = wasOvertime
+        ? (data.reason ? `${OVERTIME_PREFIX}:${data.reason}` : OVERTIME_PREFIX)
+        : data.reason;
       const { error } = await supabase
         .from("attempts")
-        .update({ mistake_reason: data.reason })
+        .update({ mistake_reason: nextReason })
         .eq("id", existing.id)
         .eq("user_id", userId);
       if (error) throw error;
@@ -1273,18 +1354,49 @@ export const listAssessmentBlocks = createServerFn({ method: "GET" })
       const b = parseInt(m[1], 10);
       if (!byBlock.has(b)) byBlock.set(b, t);
     }
-    return blocks.map((b) => ({
-      ...b,
-      test: byBlock.get(b.blockIndex)
-        ? {
-            id: byBlock.get(b.blockIndex).id as number,
-            done: !!byBlock.get(b.blockIndex).done,
-            right: byBlock.get(b.blockIndex).right_count as number,
-            wrong: byBlock.get(b.blockIndex).wrong_count as number,
-            createdAt: byBlock.get(b.blockIndex).created_at as string,
-          }
-        : null,
-    }));
+    const doneTestIds = Array.from(byBlock.values())
+      .filter((t) => !!t.done)
+      .map((t) => t.id as number);
+    const overtimeByTest = new Map<number, { solved: number; right: number }>();
+    if (doneTestIds.length > 0) {
+      const { data: otRows } = await supabase
+        .from("attempts")
+        .select("test_id,is_correct,selected_answer,mistake_reason")
+        .eq("user_id", userId)
+        .in("test_id", doneTestIds)
+        .like("mistake_reason", `${OVERTIME_PREFIX}%`);
+      for (const r of otRows ?? []) {
+        if (r.selected_answer == null || r.test_id == null) continue;
+        const cur = overtimeByTest.get(r.test_id) ?? { solved: 0, right: 0 };
+        cur.solved += 1;
+        if (r.is_correct) cur.right += 1;
+        overtimeByTest.set(r.test_id, cur);
+      }
+    }
+    return blocks.map((b) => {
+      const t = byBlock.get(b.blockIndex);
+      if (!t) return { ...b, test: null };
+      const total = b.questionIds.length;
+      const right = (t.right_count ?? 0) as number;
+      const wrong = (t.wrong_count ?? 0) as number;
+      const timedOmitted = t.done ? Math.max(0, total - right - wrong) : 0;
+      const ot = overtimeByTest.get(t.id as number) ?? { solved: 0, right: 0 };
+      const remainingOmitted = t.done ? Math.max(0, timedOmitted - ot.solved) : 0;
+      return {
+        ...b,
+        test: {
+          id: t.id as number,
+          done: !!t.done,
+          right,
+          wrong,
+          timedOmitted,
+          overtimeSolved: ot.solved,
+          overtimeRight: ot.right,
+          remainingOmitted,
+          createdAt: t.created_at as string,
+        },
+      };
+    });
   });
 
 export const startAssessmentBlock = createServerFn({ method: "POST" })

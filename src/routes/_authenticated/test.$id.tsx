@@ -2,7 +2,7 @@ import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useRef, useLayoutEffect, useMemo } from "react";
-import { getTest, submitAnswer, toggleBookmark, finishTest, saveQuestionHighlights, setAttemptMistakeReason, type MistakeReason } from "@/lib/qbank.functions";
+import { getTest, submitAnswer, submitOmittedAnswer, toggleBookmark, finishTest, saveQuestionHighlights, setAttemptMistakeReason, type MistakeReason } from "@/lib/qbank.functions";
 import { rewriteMedia, withMediaToken } from "@/lib/media";
 import { useMediaToken } from "@/lib/use-media-token";
 import {
@@ -447,11 +447,17 @@ function TestRunnerInner({ id }: { id: string }) {
   const nav = useNavigate();
   const getFn = useServerFn(getTest);
   const subFn = useServerFn(submitAnswer);
+  const subOmittedFn = useServerFn(submitOmittedAnswer);
   const bmFn = useServerFn(toggleBookmark);
   const finFn = useServerFn(finishTest);
   const saveHlFn = useServerFn(saveQuestionHighlights);
   const setMistakeFn = useServerFn(setAttemptMistakeReason);
   const [mistakeReasonsByQ, setMistakeReasonsByQ] = useState<Record<number, MistakeReason | null>>({});
+  const [omittedOnly, setOmittedOnly] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("omittedOnly") === "1";
+  });
+  const [timeUpModal, setTimeUpModal] = useState<{ omittedCount: number } | null>(null);
   const qc = useQueryClient();
 
   const { data, isLoading, error } = useQuery({
@@ -668,7 +674,20 @@ function TestRunnerInner({ id }: { id: string }) {
     };
   }, []);
 
-  const question = data?.questions[idx];
+  const isOvertimeAttempt = (att: any) =>
+    typeof att?.mistake_reason === "string" &&
+    (att.mistake_reason === "overtime_solved" || att.mistake_reason.startsWith("overtime_solved:"));
+
+  const activeQuestions = useMemo(() => {
+    if (!data?.questions) return [];
+    if (!omittedOnly) return data.questions;
+    return data.questions.filter((q) => {
+      const a = data.attemptsByQ[q.id];
+      return !a || a.selected_answer == null || isOvertimeAttempt(a);
+    });
+  }, [data?.questions, data?.attemptsByQ, omittedOnly]);
+
+  const question = activeQuestions[idx];
   const mediaToken = useMediaToken(data?.qbankId);
   const allMediaItems = getQuestionMedia(question, data?.qbankId ?? 1)
     .map((item) => ({ ...item, url: withMediaToken(item.url, mediaToken) }));
@@ -681,13 +700,13 @@ function TestRunnerInner({ id }: { id: string }) {
     (() => {
       try { return window.sessionStorage.getItem(`sf:test-done:${id}`) === "1"; } catch { return false; }
     })();
-  const isReview = !!data?.test.done || locallyFinished;
+  const isReview = !omittedOnly && (!!data?.test.done || locallyFinished);
   const isSelfAssessment = !isReview && /\bBlock #\d+$/i.test(String((data?.test as { name?: string | null } | undefined)?.name ?? ""));
   const isExamUI = isSelfAssessment;
   const tutorIface: TutorInterfaceStyle = userSettings.tutorInterface === "nbme-fred" ? "nbme-fred" : "uworld";
   const isWebFred = isSelfAssessment || tutorIface === "nbme-fred";
   const isUworldUI = !isWebFred;
-  const total = data?.questions.length ?? 0;
+  const total = activeQuestions.length;
 
   const effectiveTheme: ResolvedQuizTheme = isSelfAssessment && !saThemeOverride ? "light" : theme;
   const baseThemeStyles = getQuizPalette(effectiveTheme, userSettings.customTheme);
@@ -716,8 +735,8 @@ function TestRunnerInner({ id }: { id: string }) {
 
   // Preload next question's images in the background so switching questions feels instant.
   useEffect(() => {
-    if (!mediaToken || !data?.questions?.length) return;
-    const nextQ = data.questions[idx + 1];
+    if (!mediaToken || !data || !activeQuestions.length) return;
+    const nextQ = activeQuestions[idx + 1];
     if (!nextQ) return;
     const urls = new Set<string>();
     for (const item of getQuestionMedia(nextQ, data.qbankId ?? 1)) {
@@ -814,6 +833,10 @@ function TestRunnerInner({ id }: { id: string }) {
   }, [userSettings.stopTimerOnBlur, timedMode, isReview, id]);
 
   const handleToggleTutor = (next: boolean) => {
+    if (omittedOnly) {
+      toast.info("Answers stay hidden while solving omitted questions.");
+      return;
+    }
     if (next && !tutorMode && question?.id != null) {
       // Switching Exam -> Tutor: if this question was only answered/selected in Exam mode
       // (never explicitly submitted in Tutor mode), keep the choice selected but do NOT reveal yet.
@@ -830,6 +853,7 @@ function TestRunnerInner({ id }: { id: string }) {
   };
 
   const handleToggleTimed = (next: boolean) => {
+    if (omittedOnly) return;
     setTimedMode(next);
     try { window.localStorage.setItem(`test:${id}:timedMode`, next ? "1" : "0"); } catch {}
     if (!next) return;
@@ -855,10 +879,23 @@ function TestRunnerInner({ id }: { id: string }) {
   }, [userSettings.autoNightMode, userSettings.nightStart, userSettings.nightEnd, question?.id]);
 
 
+  // Force blind untimed Exam mode whenever solving omitted questions
+  useEffect(() => {
+    if (!omittedOnly) return;
+    setTutorMode(false);
+    setTimedMode(false);
+  }, [omittedOnly]);
+
   // Initialize tutor/exam + timed toggles from saved localStorage preference (if toggled) or the test record once per test
   useEffect(() => {
     if (!data?.test) return;
     if (modeInitFor === data.test.id) return;
+    if (omittedOnly) {
+      setTutorMode(false);
+      setTimedMode(false);
+      setModeInitFor(data.test.id);
+      return;
+    }
     let savedTutor: string | null = null;
     let savedTimed: string | null = null;
     if (typeof window !== "undefined") {
@@ -1023,7 +1060,7 @@ function TestRunnerInner({ id }: { id: string }) {
   }, [mediaToken, question?.id, submitted]);
 
 
-  const optimisticAttempt = (questionId: number, selectedIndex: number, secs: number, isCorrect: boolean) => {
+  const optimisticAttempt = (questionId: number, selectedIndex: number, secs: number, isCorrect: boolean, isOvertime = false) => {
     qc.setQueryData(["test", testId], (old: any) => {
       if (!old) return old;
       return {
@@ -1036,6 +1073,7 @@ function TestRunnerInner({ id }: { id: string }) {
             selected_answer: selectedIndex,
             is_correct: isCorrect,
             time_seconds: secs,
+            ...(isOvertime ? { mistake_reason: "overtime_solved" } : {}),
           },
         },
       };
@@ -1063,18 +1101,22 @@ function TestRunnerInner({ id }: { id: string }) {
 
   const selectAnswer = (choiceIdx: number) => {
     setSelected(choiceIdx);
-    if (!question || isReview || tutorMode) return;
+    if (!question || isReview || (tutorMode && !omittedOnly)) return;
     const secs = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
     const isCorrect = question.correct_answer === choiceIdx;
-    examOnlyQidsRef.current.add(question.id);
-    persistExamOnlyQids();
+    if (!omittedOnly) {
+      examOnlyQidsRef.current.add(question.id);
+      persistExamOnlyQids();
+    }
     setSubmitted(true);
     setSubmittedSecs(secs);
-    optimisticAttempt(question.id, choiceIdx, secs, isCorrect);
+    optimisticAttempt(question.id, choiceIdx, secs, isCorrect, omittedOnly);
     try { window.localStorage.removeItem(`qStartedAt:${id}:${question.id}`); } catch {}
+    const req = omittedOnly
+      ? subOmittedFn({ data: { testId, questionId: question.id, selectedIndex: choiceIdx, timeSeconds: secs } })
+      : subFn({ data: { testId, questionId: question.id, selectedIndex: choiceIdx, timeSeconds: secs } });
     trackSubmit(
-      subFn({ data: { testId, questionId: question.id, selectedIndex: choiceIdx, timeSeconds: secs } })
-        .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit")),
+      req.catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit")),
     );
   };
 
@@ -1084,12 +1126,14 @@ function TestRunnerInner({ id }: { id: string }) {
       const secs = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
       const isCorrect = question.correct_answer === selected;
       setSubmitted(true);
-      optimisticAttempt(question.id, selected, secs, isCorrect);
+      optimisticAttempt(question.id, selected, secs, isCorrect, omittedOnly);
       try { window.localStorage.removeItem(`qStartedAt:${id}:${question.id}`); } catch {}
       // Fire-and-forget so navigation is instant, but tracked so finish() waits for it
+      const req = omittedOnly
+        ? subOmittedFn({ data: { testId, questionId: question.id, selectedIndex: selected, timeSeconds: secs } })
+        : subFn({ data: { testId, questionId: question.id, selectedIndex: selected, timeSeconds: secs } });
       trackSubmit(
-        subFn({ data: { testId, questionId: question.id, selectedIndex: selected, timeSeconds: secs } })
-          .catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit")),
+        req.catch((e) => toast.error(e instanceof Error ? e.message : "Failed to submit")),
       );
     }
     if (idx === total - 1) {
@@ -1166,7 +1210,26 @@ function TestRunnerInner({ id }: { id: string }) {
       tone: "danger",
     });
 
-  const finish = async (opts?: { force?: boolean }) => {
+  const finish = async (opts?: { force?: boolean; fromTimeout?: boolean }) => {
+    if (omittedOnly) {
+      if (pendingSubmitsRef.current.size > 0) {
+        await Promise.allSettled(Array.from(pendingSubmitsRef.current));
+      }
+      qc.invalidateQueries({ queryKey: ["test", testId] });
+      qc.invalidateQueries({ queryKey: ["test-results", id] });
+      qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
+      qc.invalidateQueries({ queryKey: ["assessment-report"] });
+      qc.invalidateQueries({ queryKey: ["assessment-report-blocks"] });
+      if (isFullReportHiddenBlock()) {
+        toast.success("Omitted questions saved! Complete remaining blocks to unlock your Full Assessment Report.");
+        nav({ to: "/self-assessments/assessments", replace: true });
+        return;
+      }
+      toast.success("Omitted questions saved — showing both Timed & Adjusted scores.");
+      nav({ to: "/test-results/$id", params: { id }, replace: true });
+      return;
+    }
+
     if (!opts?.force && userSettings.confirmOmission && !isReview && data) {
       const answeredCount = data.questions.reduce((n, q) => n + (data.attemptsByQ[q.id] ? 1 : 0), 0);
       const omitted = total - answeredCount;
@@ -1216,6 +1279,18 @@ function TestRunnerInner({ id }: { id: string }) {
     qc.invalidateQueries({ queryKey: ["filters"] });
     qc.invalidateQueries({ queryKey: ["assessment-blocks"] });
 
+    // If time expired with omitted questions, offer to solve them untimed (zero spoilers) before showing any score/answers
+    if (opts?.fromTimeout && data) {
+      const latestData = (qc.getQueryData(["test", testId]) as typeof data | undefined) ?? data;
+      const omittedCount = latestData.questions.filter(
+        (q) => !latestData.attemptsByQ[q.id] || latestData.attemptsByQ[q.id].selected_answer == null,
+      ).length;
+      if (omittedCount > 0) {
+        setTimeUpModal({ omittedCount });
+        return;
+      }
+    }
+
     if (isFullReportHiddenBlock()) {
       toast.success("Block submitted! Complete all blocks to unlock your Full Assessment Report.");
       nav({ to: "/self-assessments/assessments", replace: true });
@@ -1262,7 +1337,7 @@ function TestRunnerInner({ id }: { id: string }) {
       if (autoEndedRef.current) return;
       autoEndedRef.current = true;
       toast.message("Time's up — submitting your block.");
-      finish({ force: true });
+      finish({ force: true, fromTimeout: true });
 
     };
 
@@ -1340,8 +1415,8 @@ function TestRunnerInner({ id }: { id: string }) {
       </div>
     );
   }
-  if (data.test.done && isFullReportHiddenBlock()) return <Navigate to="/self-assessments/assessments" replace />;
-  if (data.test.done && !isReview) return <Navigate to="/test-results/$id" params={{ id }} replace />;
+  if (!omittedOnly && !timeUpModal && data.test.done && isFullReportHiddenBlock()) return <Navigate to="/self-assessments/assessments" replace />;
+  if (!omittedOnly && !timeUpModal && data.test.done && !isReview) return <Navigate to="/test-results/$id" params={{ id }} replace />;
 
   const correctAnswerValue = question.correct_answer;
   const correctPos = (() => {
@@ -1816,7 +1891,7 @@ function TestRunnerInner({ id }: { id: string }) {
             <br />
             Status
           </div>
-          {data.questions.map((q, i) => {
+          {activeQuestions.map((q, i) => {
             const att = data.attemptsByQ[q.id];
             const hideResult = !isReview && !tutorMode;
             const status = att
@@ -2076,7 +2151,7 @@ function TestRunnerInner({ id }: { id: string }) {
             </div>
           )}
 
-          {data.questions.map((q, i) => {
+          {activeQuestions.map((q, i) => {
             const att = data.attemptsByQ[q.id];
             const hideResult = !isReview && !tutorMode;
             const status = att
@@ -2176,6 +2251,21 @@ function TestRunnerInner({ id }: { id: string }) {
                 : undefined,
             }}
           >
+            {omittedOnly && (
+              <div className="mb-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
+                <span className="font-semibold">
+                  Solving Omitted Questions ({idx + 1} of {total}) — Untimed &bull; Answers Hidden &bull; Official Timed Score Preserved
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void finish({ force: true })}
+                  className="px-2.5 py-1 rounded-md bg-amber-600 text-white font-semibold hover:bg-amber-700 transition-colors"
+                >
+                  Finish Omitted
+                </button>
+              </div>
+            )}
+
             {/* NBME Mark Question bar (in-pane for NBME style; UWorld uses top-bar Mark) */}
             {isWebFred && (
               <div className="mb-3 flex items-center justify-between gap-2">
@@ -2517,10 +2607,11 @@ function TestRunnerInner({ id }: { id: string }) {
                     { id: "time_pressure", label: "Time Pressure" },
                   ] as const
                 ).map((opt) => {
+                  const rawReason = String((priorAttempt as any)?.mistake_reason ?? "").replace(/^overtime_solved:?/, "");
                   const activeReason =
                     question.id in mistakeReasonsByQ
                       ? mistakeReasonsByQ[question.id]
-                      : (((priorAttempt as any)?.mistake_reason as MistakeReason | null | undefined) ?? null);
+                      : ((rawReason || null) as MistakeReason | null);
                   const isActive = activeReason === opt.id;
                   return (
                     <button
@@ -2994,6 +3085,60 @@ function TestRunnerInner({ id }: { id: string }) {
       <LabValuesPanel open={showLabValues} onClose={() => setShowLabValues(false)} />
 
       <MediaExhibitModal content={anchorExhibit} onClose={() => setAnchorExhibit(null)} />
+
+      {timeUpModal && (
+        <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card text-card-foreground p-6 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 grid place-items-center shrink-0">
+                <Clock className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold">Time&apos;s Up — Block Submitted</h2>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Your <strong>Official Timed Score</strong> has been locked in. You had{" "}
+                  <strong>{timeUpModal.omittedCount} omitted question{timeUpModal.omittedCount === 1 ? "" : "s"}</strong>{" "}
+                  remaining when time expired.
+                </p>
+              </div>
+            </div>
+            <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs text-muted-foreground leading-relaxed">
+              Want to solve those {timeUpModal.omittedCount} omitted question{timeUpModal.omittedCount === 1 ? "" : "s"} untimed before seeing any answers? You&apos;ll see <strong>both</strong> your Official Timed Score and your Untimed Adjusted Score side-by-side.
+            </div>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setTimeUpModal(null);
+                  setOmittedOnly(true);
+                  setTutorMode(false);
+                  setTimedMode(false);
+                  setIdx(0);
+                  toast.info("Untimed Omitted Mode — answers stay hidden until you finish.");
+                }}
+                className="w-full h-10 rounded-lg bg-primary text-primary-foreground text-xs sm:text-sm font-semibold hover:bg-primary/90 transition-colors"
+              >
+                Solve {timeUpModal.omittedCount} Omitted Question{timeUpModal.omittedCount === 1 ? "" : "s"} (Untimed, No Spoilers)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTimeUpModal(null);
+                  if (isFullReportHiddenBlock()) {
+                    toast.success("Block submitted! Complete all blocks to unlock your Full Assessment Report.");
+                    nav({ to: "/self-assessments/assessments", replace: true });
+                  } else {
+                    nav({ to: "/test-results/$id", params: { id }, replace: true });
+                  }
+                }}
+                className="w-full h-9 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium transition-colors"
+              >
+                {isFullReportHiddenBlock() ? "Return to Assessment Blocks" : "View Results Now"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmDialog}
     </div>

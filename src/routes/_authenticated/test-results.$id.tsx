@@ -57,7 +57,9 @@ function TestResults() {
     if (!data) return [];
     return data.questions.map((q, idx) => {
       const a = data.attemptsByQ[q.id];
-      const status: Status = !a ? "omitted" : a.is_correct ? "correct" : "wrong";
+      const status: Status = !a || a.selected_answer == null ? "omitted" : a.is_correct ? "correct" : "wrong";
+      const rawReason = String((a as any)?.mistake_reason ?? "");
+      const isOvertime = rawReason === "overtime_solved" || rawReason.startsWith("overtime_solved:");
       // Real peer accuracy from Supabase `questions.corr_taken / ppl_taken`
       // (skip NBME/CMS placeholder rows where ppl_taken=100 and corr_taken<=1)
       const ppl = Number((q as any).ppl_taken ?? 0);
@@ -76,6 +78,7 @@ function TestResults() {
         system: (q.system_id != null && data.systemMap[q.system_id]) || "—",
         topic,
         status,
+        isOvertime,
         others,
         time,
       };
@@ -86,6 +89,13 @@ function TestResults() {
     const correct = rows.filter((r) => r.status === "correct").length;
     const wrong = rows.filter((r) => r.status === "wrong").length;
     const omitted = rows.filter((r) => r.status === "omitted").length;
+    const overtimeRows = rows.filter((r) => r.isOvertime && r.status !== "omitted");
+    const overtimeSolved = overtimeRows.length;
+    const overtimeRight = overtimeRows.filter((r) => r.status === "correct").length;
+    const timedCorrect = rows.filter((r) => r.status === "correct" && !r.isOvertime).length;
+    const timedWrong = rows.filter((r) => r.status === "wrong" && !r.isOvertime).length;
+    const timedOmitted = Math.max(0, rows.length - timedCorrect - timedWrong);
+    const timedScore = rows.length ? (timedCorrect / rows.length) * 100 : 0;
     const score = rows.length ? (correct / rows.length) * 100 : 0;
     const peerRows = rows.filter((r): r is typeof r & { others: number } => r.others != null);
     const peer = peerRows.length ? peerRows.reduce((s, r) => s + r.others, 0) / peerRows.length : null;
@@ -106,7 +116,10 @@ function TestResults() {
     const best = sorted[0];
     const worst = sorted[sorted.length - 1];
     const mostOmitted = [...subjectStats].sort((a, b) => b.omitted - a.omitted)[0];
-    return { correct, wrong, omitted, score, peer, best, worst, mostOmitted };
+    return {
+      correct, wrong, omitted, score, peer, best, worst, mostOmitted,
+      overtimeSolved, overtimeRight, timedCorrect, timedWrong, timedOmitted, timedScore,
+    };
   }, [rows]);
 
   const filtered = useMemo(() => {
@@ -279,6 +292,21 @@ function TestResults() {
           >
             Link Project
           </Button>
+          {totals.omitted > 0 && (
+            <Button
+              size="sm"
+              onClick={() =>
+                navigate({
+                  to: "/test/$id",
+                  params: { id },
+                  search: { omittedOnly: "1" } as any,
+                })
+              }
+              className="bg-amber-500 hover:bg-amber-600 text-white"
+            >
+              Solve {totals.omitted} Omitted (Untimed)
+            </Button>
+          )}
           <Button size="sm" onClick={() => navigate({ to: "/test/$id", params: { id } })}>
             <CheckCircle2 className="h-4 w-4 mr-1.5" /> Review
           </Button>
@@ -330,7 +358,7 @@ function TestResults() {
 
               <div>
                 <div className="text-xs uppercase tracking-wider text-muted-foreground font-medium">
-                  Overall Score
+                  {totals.overtimeSolved > 0 ? "Adjusted Score (With Omitted Solved)" : "Overall Score"}
                 </div>
                 <div className="flex items-baseline gap-3 mt-0.5">
                   <span className="text-5xl font-extrabold tracking-tight text-foreground tabular-nums">
@@ -341,6 +369,32 @@ function TestResults() {
                     {totals.correct} / {rows.length} correct
                   </span>
                 </div>
+                {totals.overtimeSolved > 0 && (
+                  <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-md">
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                        Official Timed Score
+                      </div>
+                      <div className="text-base font-bold tabular-nums text-amber-700 dark:text-amber-300 mt-0.5">
+                        {totals.timedScore.toFixed(1)}%{" "}
+                        <span className="text-[11px] font-medium opacity-80">
+                          ({totals.timedCorrect}/{rows.length}, {totals.timedOmitted} omitted)
+                        </span>
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                        From Omitted Solved
+                      </div>
+                      <div className="text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
+                        +{totals.overtimeRight}/{totals.overtimeSolved}{" "}
+                        <span className="text-[11px] font-medium opacity-80">
+                          (+{(totals.score - totals.timedScore).toFixed(1)}%)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <p className="text-sm text-muted-foreground mt-2 max-w-md leading-relaxed">
                   {totals.peer == null
                     ? "Review your missed and omitted questions below to lock in key concepts."
@@ -538,6 +592,11 @@ function TestResults() {
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] text-muted-foreground bg-muted rounded px-1.5 py-0.5 tabular-nums">#{r.index}</span>
                   <span className="font-semibold text-sm tabular-nums">{r.displayId}</span>
+                  {r.isOvertime && (
+                    <span className="text-[10px] font-semibold rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 px-1.5 py-0.5">
+                      Overtime
+                    </span>
+                  )}
                 </div>
                 <div className="text-sm truncate" title={r.subject}>{r.subject}</div>
                 <div className="text-sm truncate" title={r.system}>{r.system}</div>

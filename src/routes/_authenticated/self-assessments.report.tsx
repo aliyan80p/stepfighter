@@ -211,11 +211,44 @@ function ReportPage() {
 }
 
 function OverallTab({ data, blocks }: { data: any; blocks: any[] }) {
+  const hasOvertime = (data.overtimeSolved ?? 0) > 0;
   return (
     <div className="space-y-4">
+      {/* Dual Score Comparison when omitted questions were solved untimed */}
+      {hasOvertime && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                Official Timed Score (Real Exam Pacing)
+              </div>
+              <div className="text-xs text-muted-foreground mt-0.5">
+                {data.timedCorrect} correct &bull; {data.timedIncorrect} incorrect &bull; {data.timedOmitted} omitted at time-up
+              </div>
+            </div>
+            <div className="text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-300">
+              {data.timedScorePct}%
+            </div>
+          </div>
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                Adjusted Score (After Solving {data.overtimeSolved} Omitted)
+              </div>
+              <div className="text-xs text-muted-foreground mt-0.5">
+                +{data.overtimeRight} additional correct (+{Math.max(0, (data.scorePct ?? 0) - (data.timedScorePct ?? 0))}%) &bull; {data.totalOmitted} still omitted
+              </div>
+            </div>
+            <div className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+              {data.scorePct}%
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* KPI Totals */}
       <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
-        <KpiCard icon={Award} tone="blue" label="Overall Score" value={`${data.scorePct}%`} />
+        <KpiCard icon={Award} tone="blue" label={hasOvertime ? "Adjusted Score" : "Overall Score"} value={`${data.scorePct}%`} />
         <KpiCard icon={CheckCircle2} tone="green" label="Total Correct" value={String(data.totalCorrect)} />
         <KpiCard icon={XCircle} tone="rose" label="Total Incorrect" value={String(data.totalIncorrect)} />
         <KpiCard icon={MinusCircle} tone="slate" label="Total Omitted" value={String(data.totalOmitted)} />
@@ -235,7 +268,10 @@ function OverallTab({ data, blocks }: { data: any; blocks: any[] }) {
               const done = Boolean(b.test?.done);
               const total = b.questionIds?.length ?? 0;
               const right = b.test?.right ?? 0;
+              const otSolved = b.test?.overtimeSolved ?? 0;
+              const otRight = b.test?.overtimeRight ?? 0;
               const pct = done && total > 0 ? Math.round((right / total) * 100) : null;
+              const adjPct = done && total > 0 && otSolved > 0 ? Math.round(((right + otRight) / total) * 100) : null;
               return (
                 <div
                   key={b.blockIndex}
@@ -249,9 +285,17 @@ function OverallTab({ data, blocks }: { data: any; blocks: any[] }) {
                     <span className="text-[11px] text-muted-foreground tabular-nums">{total} Qs</span>
                   </div>
                   {done && pct !== null ? (
-                    <div className="flex items-baseline justify-between">
-                      <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{pct}%</span>
-                      <span className="text-[11px] text-muted-foreground tabular-nums">{right}/{total}</span>
+                    <div className="space-y-0.5">
+                      <div className="flex items-baseline justify-between">
+                        <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{pct}%</span>
+                        <span className="text-[11px] text-muted-foreground tabular-nums">{adjPct !== null ? "Timed " : ""}{right}/{total}</span>
+                      </div>
+                      {adjPct !== null && (
+                        <div className="flex items-baseline justify-between text-[11px] font-semibold text-primary">
+                          <span>+Omitted: {adjPct}%</span>
+                          <span className="tabular-nums">{right + otRight}/{total}</span>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="text-xs text-muted-foreground">{b.test ? "In progress" : "Not started"}</div>

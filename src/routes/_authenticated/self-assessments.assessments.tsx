@@ -360,17 +360,28 @@ function AssessmentsPage() {
         {current && blocks.length > 0 && (() => {
           const allDone = completedBlocks.size === blocks.length;
           const totalRight = blocks.reduce((s, b) => s + (b.test?.done ? (b.test.right ?? 0) : 0), 0);
+          const totalOvertimeSolved = blocks.reduce((s, b) => s + (b.test?.done ? (b.test.overtimeSolved ?? 0) : 0), 0);
+          const totalOvertimeRight = blocks.reduce((s, b) => s + (b.test?.done ? (b.test.overtimeRight ?? 0) : 0), 0);
+          const totalAdjustedRight = totalRight + totalOvertimeRight;
           const totalQs = blocks.reduce((s, b) => s + b.questionIds.length, 0);
           const overallPct = totalQs > 0 ? Math.round((totalRight / totalQs) * 1000) / 10 : 0;
+          const adjustedPct = totalQs > 0 ? Math.round((totalAdjustedRight / totalQs) * 1000) / 10 : 0;
           const reportKey = `${activeQbank.slug}-${current.source.toLowerCase()}`;
 
           if (allDone) {
             return (
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
                     <CheckCircle2 className="h-4 w-4" />
-                    All {blocks.length} Blocks Completed — Overall Score: {overallPct}% ({totalRight} / {totalQs})
+                    <span>
+                      All {blocks.length} Blocks Completed — Timed Score: {overallPct}% ({totalRight} / {totalQs})
+                    </span>
+                    {totalOvertimeSolved > 0 && (
+                      <span className="rounded-md bg-primary/15 text-primary px-2 py-0.5 text-xs font-semibold">
+                        With Omitted Solved: {adjustedPct}% ({totalAdjustedRight} / {totalQs})
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-1.5 text-[11px]">
                     {blocks.map((b) => {
@@ -467,6 +478,14 @@ function AssessmentsPage() {
                       t?.done && b.questionIds.length > 0
                         ? Math.round(((t.right ?? 0) / b.questionIds.length) * 100)
                         : null;
+                    const overtimeSolved = t?.overtimeSolved ?? 0;
+                    const overtimeRight = t?.overtimeRight ?? 0;
+                    const remainingOmitted = t?.remainingOmitted ?? 0;
+                    const adjustedRight = (t?.right ?? 0) + overtimeRight;
+                    const adjustedPct =
+                      t?.done && b.questionIds.length > 0 && overtimeSolved > 0
+                        ? Math.round((adjustedRight / b.questionIds.length) * 100)
+                        : null;
                     return (
                       <tr key={b.blockIndex} className="hover:bg-muted/30 transition-colors">
                         <Td>
@@ -481,15 +500,29 @@ function AssessmentsPage() {
                           </span>
                         </Td>
                         <Td>
-                          <span className={cn("inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold", stBadge)}>
-                            {st}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className={cn("inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold", stBadge)}>
+                              {st}
+                            </span>
+                            {t?.done && remainingOmitted > 0 && (
+                              <span className="inline-flex rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 text-[10px] font-semibold">
+                                {remainingOmitted} omitted
+                              </span>
+                            )}
+                          </div>
                         </Td>
                         <Td className="tabular-nums">
                           {canShowScore && blockPct !== null ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-xs font-semibold">
-                              {blockPct}% <span className="text-[11px] opacity-75">({t!.right}/{b.questionIds.length})</span>
-                            </span>
+                            <div className="flex flex-col gap-1 items-start">
+                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-xs font-semibold">
+                                {adjustedPct !== null ? "Timed: " : ""}{blockPct}% <span className="text-[11px] opacity-75">({t!.right}/{b.questionIds.length})</span>
+                              </span>
+                              {adjustedPct !== null && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-primary/12 text-primary px-2 py-0.5 text-[11px] font-semibold">
+                                  +Omitted: {adjustedPct}% <span className="opacity-75">({adjustedRight}/{b.questionIds.length})</span>
+                                </span>
+                              )}
+                            </div>
                           ) : t?.done ? (
                             <span className="text-[11px] text-muted-foreground italic">Hidden until all done</span>
                           ) : (
@@ -498,6 +531,21 @@ function AssessmentsPage() {
                         </Td>
                         <Td className="text-right">
                           <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            {t?.done && remainingOmitted > 0 && (
+                              <button
+                                onClick={() =>
+                                  nav({
+                                    to: "/test/$id",
+                                    params: { id: String(t.id) },
+                                    search: { omittedOnly: "1" } as any,
+                                  })
+                                }
+                                title="Solve omitted questions untimed without seeing any answers"
+                                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-amber-500 text-white hover:bg-amber-600 text-xs font-semibold transition-colors"
+                              >
+                                <Play className="h-3 w-3" /> Solve {remainingOmitted} Omitted
+                              </button>
+                            )}
                             <button
                               onClick={() => handleStart(b.blockIndex)}
                               disabled={locked || (Boolean(t?.done) && !canShowScore)}
